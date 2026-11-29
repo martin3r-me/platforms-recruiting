@@ -499,6 +499,23 @@ final class ThemenAuswahlHandlerTest extends TestCase
         $this->assertSame('hr_abwesend', $this->gesendet[0]['vorlage']);
     }
 
+    public function test_abwesenheit_greift_nicht_auf_der_dispo_nummer(): void
+    {
+        // Sheran 28.11.2026: Nachricht an die Dispo-Nummer bekam die
+        // HR-Abwesenheitsnotiz (ueber die HR-Nummer). Gegenprobe: derselbe
+        // Eingang auf dem HR-Kanal schickt sie.
+        $this->abwesenheitAn();
+        [$thread, $msg] = $this->eingang();
+        $dispo = CommsChannel::query()->findOrFail(self::$dispoKanalId);
+
+        $this->ooo()->handle($dispo, $thread->fresh(), $msg);
+        $this->assertCount(0, $this->gesendet, 'Dispo-Nummer: keine HR-Abwesenheit.');
+
+        $this->ooo()->handle($this->kanal, $thread->fresh(), $msg);
+        $this->assertCount(1, $this->gesendet);
+        $this->assertSame('hr_abwesend', $this->gesendet[0]['vorlage']);
+    }
+
     public function test_ooo_vorlage_geht_raus_auch_wenn_die_themen_tabelle_fehlt(): void
     {
         // Schlussreview m1: Deploy ohne migrate (npm-Falle im Forge-Skript) —

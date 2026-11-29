@@ -11,12 +11,19 @@ use Platform\Recruiting\Models\RecApplicant;
 use Platform\Recruiting\Models\RecApplicantSettings;
 use Platform\Recruiting\Models\RecConversationTopic;
 use Platform\Recruiting\Models\RecEmployee;
+use Platform\Recruiting\Services\Comms\Forward\ForwardHrThreadLookup;
 
 /**
  * HR-Abwesenheitsmodus: schickt bei aktivem OOO automatisch das konfigurierte
  * Abwesenheits-Template auf eingehende Nachrichten zurueck. Gedrosselt auf
  * 1x/24h je Konversation. Gilt fuer Bewerber-, Mitarbeiter- und kontextlose
  * Threads — nie fuer Fremd-Kontexte (Helpdesk, Sales, ...).
+ *
+ * Nur auf der HR-Nummer: die Abwesenheit ist die von HR. Eingang auf Dispo-
+ * oder sonstigen Nummern bekam sonst die HR-Notiz — und zwar ueber die
+ * HR-Nummer, weil der Versand immer ueber das Recruiting-Konto laeuft
+ * (Sheran, 28.11.2026). Gleiche Kanal-Pruefung wie die Themen-Frage;
+ * Dispo-Kanaele zaehlen nie als HR (ForwardHrThreadLookup).
  *
  * Der Send wird mit is_auto_reply=true markiert und zaehlt damit NICHT als
  * Antwort im "verpasst"-Zaehler (InboxQuery).
@@ -34,6 +41,10 @@ final class OooAutoReplyHandler
         }
 
         $teamId = (int) $channel->team_id;
+        if (!self::istHrKanal($teamId, (int) $channel->id)) {
+            return;
+        }
+
         $settings = RecApplicantSettings::getOrCreateForTeam($teamId);
 
         if (!$this->istAktiv($settings)) {
@@ -114,6 +125,17 @@ final class OooAutoReplyHandler
                 'recipient' => $phone,
             ],
         );
+    }
+
+    /** Eingang auf der HR-Nummer (Recruiting-Kanal-Set ohne Dispo-Kanaele)? */
+    public static function istHrKanal(int $teamId, int $channelId): bool
+    {
+        $hr = array_diff(
+            array_map('intval', RecruitingChannelResolver::channelIds($teamId)),
+            ForwardHrThreadLookup::dispoChannelIds(),
+        );
+
+        return in_array($channelId, $hr, true);
     }
 
     /**
