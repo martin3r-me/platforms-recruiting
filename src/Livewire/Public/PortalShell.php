@@ -77,6 +77,10 @@ class PortalShell extends Component
     /** Kurzmeldung der Stempel-Kachel (Spec 2026-11-16 §3); nur der Server setzt sie. */
     #[Locked] public ?string $stempelMeldung = null;
 
+    /** Vorschuss (Markus/Clara 20.11.2026): Eingabe je Anstellung (Euro-Text) und Ergebnis der letzten Anforderung. */
+    public array $vorschussEuro = [];
+    #[Locked] public ?string $vorschussMeldung = null;
+
     /** Eingaben der Anmeldung — bewusst NICHT gesperrt, sie kommen ja vom Menschen. */
     public string $birthDate = '';
     public string $idLast4 = '';
@@ -1156,6 +1160,42 @@ class PortalShell extends Component
         $this->stempelAusfuehren($employee, $assignmentId, true);
     }
 
+    /** Vorschuss anfordern — die Anstellung muss zur Person der Sitzung gehören (prüft der Dienst). */
+    public function vorschussAnfordern(int $anstellungId): void
+    {
+        $this->vorschussMeldung = null;
+        $employee = $this->berechtigterMitarbeiter();
+        if (!$employee) {
+            return;
+        }
+        try {
+            $this->vorschussMeldung = app(\Platform\Recruiting\Services\Vorschuss\VorschussPortal::class)
+                ->anfordern($employee, $anstellungId, (string) ($this->vorschussEuro[$anstellungId] ?? ''), now(), $this->duzen);
+            $this->vorschussEuro = [];
+        } catch (\Throwable $e) {
+            try {
+                Log::warning('recruiting.portal.vorschuss_fehlgeschlagen', ['employee_id' => $employee->id, 'exception' => $e]);
+            } catch (\Throwable) {
+            }
+            $this->vorschussMeldung = 'Das geht gerade nicht.';
+        }
+    }
+
+    /** @return list<array<string,mixed>>|null null = Vorschuss aus; ein Fehler kostet nur diesen Kasten */
+    private function vorschuss(RecEmployee $employee): ?array
+    {
+        try {
+            return app(\Platform\Recruiting\Services\Vorschuss\VorschussPortal::class)->uebersicht($employee, now(), $this->duzen);
+        } catch (\Throwable $e) {
+            try {
+                Log::warning('recruiting.portal.vorschuss_anzeige_fehlgeschlagen', ['employee_id' => $employee->id, 'exception' => $e]);
+            } catch (\Throwable) {
+            }
+
+            return null;
+        }
+    }
+
     /** „Gehen“ stempeln — gleiche Wache wie stempelKommen(). */
     public function stempelGehen(int $assignmentId): void
     {
@@ -1485,6 +1525,8 @@ class PortalShell extends Component
             'stempelZeilen'     => $employee !== null ? $this->stempelZeilen($employee) : [],
             // Meine Zeiten (Spec 2026-11-16 §3): leer bei Schalter aus, Sperre oder ohne Datensaetze.
             'meineZeiten'       => $employee !== null ? $this->meineZeiten($employee) : [],
+            // Vorschuss (Markus/Clara 20.11.2026): null bei Schalter aus.
+            'vorschuss'         => $employee !== null ? $this->vorschuss($employee) : null,
             // Karte „N neue Einsätze“ (Spec 2026-11-13 §6.5); nur verified (berechtigterMitarbeiter).
             'neueAngebote'      => $employee !== null ? $this->neueAngebote($employee) : 0,
             // Karte „Portal als App“ (Spec 6.6/6.7): Push-Teil nur mit Push-Dienst, Schluessel nur dann.

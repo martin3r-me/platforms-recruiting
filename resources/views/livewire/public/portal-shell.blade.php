@@ -562,6 +562,9 @@
 
                 {{-- Meine Zeiten (Spec 2026-11-16 §3): gibt ohne Zeilen nichts aus. --}}
                 @include('recruiting::livewire.public._meine-zeiten', ['meineZeiten' => $meineZeiten, 'duzen' => $duzen])
+
+                {{-- Vorschuss (Markus/Clara 20.11.2026): nichts bei ausgeschaltetem Vorschuss. --}}
+                @include('recruiting::livewire.public._vorschuss', ['vorschuss' => $vorschuss, 'vorschussMeldung' => $vorschussMeldung, 'duzen' => $duzen])
             </div>
 
             {{-- ---------------- DOKUMENTE ---------------- --}}

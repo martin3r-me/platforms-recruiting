@@ -29,6 +29,7 @@ class VorschussTest extends ZeitTestCase
             '2026_05_20_000001_create_rec_employees_table',
             '2026_05_22_000001_add_personnel_number_to_rec_employees',
             '2026_10_21_000001_add_is_test_to_rec_employees',
+            '2026_08_24_000004_add_portal_lock_to_rec_employees',
             '2026_05_21_000002_create_rec_employee_hr_data_table',
             '2026_05_21_000003_add_full_hr_field_set_to_rec_employees_and_hr_data',
             '2026_10_19_000001_add_zas_lohn_to_hr_data',
@@ -277,6 +278,45 @@ class VorschussTest extends ZeitTestCase
         $this->assertStringContainsString('RheinGedeck GmbH: 2 Vorschüsse, 120,50 €', $text);
         $this->assertStringContainsString('keine gültige Bankverbindung', $html);
         $this->assertStringNotContainsString('DE89', $text . $html, 'keine IBAN in der Mail');
+    }
+
+    private function portal(array $gruppe): \Platform\Recruiting\Services\Vorschuss\VorschussPortal
+    {
+        $id = new class extends \Platform\Recruiting\Services\Zas\Dispo\DispoIdentityResolver {
+            public array $gruppe = [];
+            public function groupFor(int $employeeId): array { return $this->gruppe; }
+        };
+        $id->gruppe = $gruppe;
+
+        return new \Platform\Recruiting\Services\Vorschuss\VorschussPortal($this->einst, $this->rechner(), $this->dienst(), $id);
+    }
+
+    public function test_portal_je_anstellung_und_nur_eigene(): void
+    {
+        $rg = $this->ma(901, 'RG901');
+        $this->ma(902, 'MA902', grund: 0.0);   // MA ohne Lohn aus ZAS
+        $this->ma(950, 'RG950');               // fremde Person
+        $this->schicht(901, '2026-11-05', 300); // 5 h → 60 €
+        $this->schicht(950, '2026-11-05', 300);
+        $p = $this->portal([901, 902]);
+
+        $u = $p->uebersicht($rg, now(), true);
+        $this->assertSame(['RheinGedeck GmbH', 'MA Dienstleistungen für die Gastronomie UG (haftungsbeschränkt)'], array_column($u, 'firma'));
+        $this->assertSame('60,00', $u[0]['verfuegbar']);
+        $this->assertNull($u[0]['hinweis']);
+        $this->assertNull($u[1]['verfuegbar']);
+        $this->assertStringContainsString('nicht möglich', $u[1]['hinweis']);
+
+        $this->assertSame('Das geht gerade nicht.', $p->anfordern($rg, 950, '10', now(), true), 'fremde Anstellung');
+        $this->assertSame(0, RecVorschuss::query()->count());
+        $this->assertStringContainsString('höher', $p->anfordern($rg, 901, '60,01', now(), true));
+        $this->assertStringContainsString('Betrag in Euro', $p->anfordern($rg, 901, 'viel', now(), false));
+        $this->assertStringContainsString('geprüft', $p->anfordern($rg, 901, '40', now(), true));
+        $this->assertSame(['40,00', 'wird geprüft'], [$p->uebersicht($rg, now(), true)[0]['eintraege'][0]['betrag'], $p->uebersicht($rg, now(), true)[0]['eintraege'][0]['status']]);
+        $this->assertSame('20,00', $p->uebersicht($rg, now(), true)[0]['verfuegbar']);
+
+        $this->einst->an = false;
+        $this->assertNull($p->uebersicht($rg, now(), true), 'ausgeschaltet: kein Kasten');
     }
 
     public function test_entscheiden_nicht_wenn_schon_in_einer_sepa_datei(): void
