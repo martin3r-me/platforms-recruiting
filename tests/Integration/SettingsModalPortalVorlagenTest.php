@@ -288,6 +288,145 @@ class SettingsModalPortalVorlagenTest extends TestCase
         $this->assertSame(array_keys(PortalVorlagen::FELDNAMEN), self::SCHLUESSEL, 'FELDNAMEN und Sektion laufen auseinander');
     }
 
+    /**
+     * Einstellungen-Seite (30.11.2026): jede Sektion der Bewerber-Einstellungen erscheint in genau den
+     * Bereichen, in die sie gehört — gerendert mit der ECHTEN Vorlage je Bereich und Reiter.
+     */
+    public function testJedeSektionErscheintNurInIhremBereich(): void
+    {
+        $marken = [
+            // [Reiter, Text, Bereiche, in denen er erscheinen MUSS]
+            ['general', 'Informelle Anrede (Duzen)', ['alle', 'bewerbung']],
+            ['general', 'Standard-Ansprechpartner', ['alle', 'bewerbung']],
+            ['general', 'Ersteller automatisch als Besitzer zuweisen', ['alle', 'bewerbung']],
+            ['general', 'Schulungszertifikate ausstellen', ['alle', 'mitarbeiter']],
+            ['general', 'Mitarbeiterkonto &amp; Erinnerungen', ['alle', 'mitarbeiter']],
+            ['payroll', 'Lohnrelevante Felder', ['alle', 'mitarbeiter']],
+            ['payroll', 'Vertragsprüfung bei Einsätzen', ['alle', 'disposition']],
+        ];
+        foreach (['alle', 'bewerbung', 'mitarbeiter', 'disposition'] as $bereich) {
+            foreach ($marken as [$tab, $text, $soll]) {
+                $html = $this->rendereBereich($bereich, $tab);
+                $this->assertSame(
+                    in_array($bereich, $soll, true),
+                    str_contains($html, $text),
+                    "Bereich {$bereich}, Reiter {$tab}: „{$text}“ " . (in_array($bereich, $soll, true) ? 'fehlt' : 'erscheint fälschlich'),
+                );
+            }
+        }
+    }
+
+    public function testReiterknoepfeJeBereich(): void
+    {
+        $knopf = fn (string $html, string $tab) => str_contains($html, "\$wire.set('activeTab', '{$tab}')");
+        $erwartet = [
+            'alle'        => ['general', 'service-hours', 'auto-pilot', 'sources', 'intake-channels', 'payroll', 'comms'],
+            'bewerbung'   => ['general', 'service-hours', 'auto-pilot', 'sources', 'intake-channels'],
+            'mitarbeiter' => ['general', 'payroll', 'comms'],
+            'disposition' => [],
+        ];
+        foreach ($erwartet as $bereich => $sichtbar) {
+            $html = $this->rendereBereich($bereich, $bereich === 'disposition' ? 'payroll' : 'general');
+            foreach (['general', 'service-hours', 'auto-pilot', 'sources', 'intake-channels', 'payroll', 'comms'] as $tab) {
+                $this->assertSame(in_array($tab, $sichtbar, true), $knopf($html, $tab), "Bereich {$bereich}: Reiter {$tab}");
+            }
+        }
+    }
+
+    public function testAlleReiterRendernInJedemBereichOhneFehler(): void
+    {
+        foreach (['alle', 'bewerbung', 'mitarbeiter', 'disposition'] as $bereich) {
+            foreach (['general', 'service-hours', 'auto-pilot', 'sources', 'intake-channels', 'payroll', 'comms'] as $tab) {
+                $this->assertIsString($this->rendereBereich($bereich, $tab));
+            }
+        }
+    }
+
+    public function testEingebettetOeffnetSofortUndStartetImRichtigenReiter(): void
+    {
+        $this->zeile(['use_informal_address' => true]);
+        $m = new ApplicantSettingsModal();
+        $m->mount(true, 'disposition');
+        $this->assertSame('payroll', $m->activeTab);
+        $this->assertTrue($m->settings['use_informal_address']);
+        $w = new ApplicantSettingsModal();
+        $w->mount(true, 'mitarbeiter');
+        $this->assertSame('general', $w->activeTab);
+        $x = new ApplicantSettingsModal();
+        $x->mount(true, 'quatsch');
+        $this->assertSame('alle', $x->bereich);
+    }
+
+    public function testSpeichernAusDemBereichDispositionSchreibtDieVertragspruefung(): void
+    {
+        $this->zeile(['use_informal_address' => true, 'dispo_escalation_time_1' => '13:00']);
+        $m = new ApplicantSettingsModal();
+        $m->mount(true, 'disposition');
+        $m->settings['contract_check_companies'] = ['RG'];
+        $m->save();
+
+        $roh = $this->roheSettings();
+        $this->assertSame(['RG'], $roh['contract_check_companies']);
+        $this->assertTrue($roh['use_informal_address'], 'Bewerbung unverändert');
+        $this->assertSame('13:00', $roh['dispo_escalation_time_1'], 'Dispo unverändert');
+        $this->assertTrue($m->gespeichert);
+    }
+
+    private function rendereBereich(string $bereich, string $tab): string
+    {
+        $probe = new class extends ApplicantSettingsModal {
+            public array $availableWhatsAppTemplates = [];
+            public array $availableStatuses = [];
+            public array $availableWhatsAppAccounts = [];
+            public array $openPostings = [];
+            public array $payrollFieldGroups = ['Probe' => ['iban' => 'IBAN']];
+            public string $metaButtonUrl = 'https://example.test/z/{{1}}';
+        };
+        $probe->activeTab = $tab;
+        $probe->bereich = $bereich;
+
+        $compiler = new class(new Filesystem(), sys_get_temp_dir()) extends BladeCompiler {
+            protected function compileComponentTags($value)
+            {
+                return $value;
+            }
+        };
+        $php = $compiler->compileString((string) file_get_contents(dirname(__DIR__, 2) . '/' . self::BLADE));
+        $datei = sys_get_temp_dir() . '/settings-bereich-' . getmypid() . '-' . uniqid() . '.php';
+        file_put_contents($datei, $php);
+
+        $daten = [
+            '__env' => new ViewFactory(new EngineResolver(), new FileViewFinder(new Filesystem(), []), new Dispatcher()),
+            'errors' => new \Illuminate\Support\ViewErrorBag(),
+        ];
+        foreach ((new \ReflectionObject($probe))->getProperties(\ReflectionProperty::IS_PUBLIC) as $eig) {
+            if (!$eig->isStatic() && $eig->isInitialized($probe)) {
+                $daten[$eig->getName()] = $eig->getValue($probe);
+            }
+        }
+        $daten['teamUsers'] = [];
+        $daten['serviceHours'] = [];
+
+        $lauf = function (string $__pfad, array $__daten): string {
+            extract($__daten);
+            ob_start();
+            try {
+                include $__pfad;
+            } catch (\Throwable $e) {
+                ob_end_clean();
+                throw $e;
+            }
+
+            return (string) ob_get_clean();
+        };
+
+        try {
+            return \Closure::bind($lauf, $probe, get_class($probe))($datei, $daten);
+        } finally {
+            @unlink($datei);
+        }
+    }
+
     // -----------------------------------------------------------------
 
     /**

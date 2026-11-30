@@ -171,4 +171,68 @@ class VorschussEinstellungenTest extends TestCase
             \Platform\Recruiting\Services\Zas\Dispo\DispoAccess::flush();
         }
     }
+
+    private static function seite(?string $email, string $tab = 'bewerbung'): \Platform\Recruiting\Livewire\Einstellungen\Index
+    {
+        $c = new class extends \Platform\Recruiting\Livewire\Einstellungen\Index {
+            public mixed $testNutzer = null;
+            protected function nutzer(): mixed
+            {
+                return $this->testNutzer;
+            }
+        };
+        $c->testNutzer = $email === null ? null : (object) ['email' => $email];
+        $c->tab = $tab;
+        $c->mount();
+
+        return $c;
+    }
+
+    public function test_einstellungen_seite_sperrt_eingeschraenkte_konten(): void
+    {
+        self::einstellungen(['dispo_event_only_emails' => ['event@rg.de'], 'dispo_training_leader_emails' => ['tl@rg.de']]);
+        \Platform\Recruiting\Services\Zas\Dispo\DispoAccess::flush();
+        try {
+            foreach (['event@rg.de', 'tl@rg.de', null] as $email) {
+                try {
+                    self::seite($email);
+                    $this->fail('403 erwartet für ' . var_export($email, true));
+                } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+                    $this->assertSame(403, $e->getStatusCode());
+                }
+            }
+            $this->assertSame('mitarbeiter', self::seite('anna@rg.de', 'mitarbeiter')->tab);
+            $this->assertSame('bewerbung', self::seite('anna@rg.de', 'unbekannt')->tab, 'unbekannter Reiter → Bewerbung');
+        } finally {
+            \Platform\Recruiting\Services\Zas\Dispo\DispoAccess::flush();
+        }
+    }
+
+    public function test_jeder_reiter_bindet_die_richtigen_kaesten_ein(): void
+    {
+        $quelle = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/einstellungen/index.blade.php');
+        $php = (new \Illuminate\View\Compilers\BladeCompiler(new \Illuminate\Filesystem\Filesystem(), sys_get_temp_dir()))->compileString($quelle);
+        $php = (string) preg_replace('/<\?php echo \$__env->make\(\'recruiting::anleitungen\._hilfe\'.*?\?>/s', '', $php);
+        $erwartet = [
+            'bewerbung'   => ['applicant-settings-modal :eingebettet="true" bereich="bewerbung"'],
+            'disposition' => ['dispo.settings :eingebettet="true" bereich="disposition"', 'applicant-settings-modal :eingebettet="true" bereich="disposition"'],
+            'mitarbeiter' => ['applicant-settings-modal :eingebettet="true" bereich="mitarbeiter"', 'dispo.settings :eingebettet="true" bereich="mitarbeiter"', 'recruiting.vorschuss.einstellungen'],
+            'zugriffe'    => ['dispo.settings :eingebettet="true" bereich="zugriffe"'],
+        ];
+        foreach ($erwartet as $tab => $kaesten) {
+            $datei = sys_get_temp_dir() . '/einst-seite-' . getmypid() . '-' . uniqid() . '.php';
+            file_put_contents($datei, $php);
+            ob_start();
+            (function () use ($datei, $tab) {
+                $__env = new \Illuminate\View\Factory(new \Illuminate\View\Engines\EngineResolver(), new \Illuminate\View\FileViewFinder(new \Illuminate\Filesystem\Filesystem(), []), new \Illuminate\Events\Dispatcher());
+                include $datei;
+            })();
+            $html = (string) ob_get_clean();
+            @unlink($datei);
+            foreach ($kaesten as $k) {
+                $this->assertStringContainsString($k, $html, "Reiter {$tab}");
+            }
+            $this->assertSame(count($kaesten), substr_count($html, '<livewire:'), "Reiter {$tab}: genau diese Kästen");
+        }
+    }
 }

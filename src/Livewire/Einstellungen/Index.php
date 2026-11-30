@@ -24,9 +24,15 @@ class Index extends Component
     #[Url]
     public string $tab = 'bewerbung';
 
+    /** Der angemeldete Nutzer; eigene Methode, damit Tests ohne Auth-System einen Nutzer setzen können. */
+    protected function nutzer(): mixed
+    {
+        return auth()->user();
+    }
+
     public function mount(): void
     {
-        $nutzer = auth()->user();
+        $nutzer = $this->nutzer();
         if ($nutzer === null || DispoAccess::eventOnly($nutzer) || DispoAccess::trainingLeader($nutzer)) {
             throw new \Symfony\Component\HttpKernel\Exception\AccessDeniedHttpException();
         }

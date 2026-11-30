@@ -190,6 +190,137 @@ class DispoSettingsVersandwegTest extends TestCase
         $this->assertSame('alle', $unbekannt->bereich);
     }
 
+    /**
+     * Einstellungen-Seite (30.11.2026): jeder Kasten der Dispo-Einstellungen erscheint in genau einem Bereich,
+     * jeder Bereich hat einen Speichern-Knopf — gerendert mit der ECHTEN Vorlage.
+     */
+    public function test_jeder_kasten_erscheint_nur_in_seinem_bereich(): void
+    {
+        self::einstellungen();
+        $marken = [
+            'Bestätigungs-Template (WhatsApp, freigegeben)' => ['alle', 'disposition'],
+            'Eskalation aktiv' => ['alle', 'disposition'],
+            'Filial-Konfiguration' => ['alle', 'disposition'],
+            'Jobs anbieten: Versandweg' => ['alle', 'disposition'],
+            'CRM-Zuordnung offen' => ['alle', 'disposition'],
+            'Stempeln im Mitarbeiter-Portal (Test)' => ['alle', 'mitarbeiter'],
+            'E-Mail-Adresse des Freigebers' => ['alle', 'zugriffe'],
+            'Zugriff „Nur Veranstaltungen"' => ['alle', 'zugriffe'],
+            'Zugriff „Schulungsbewertung"' => ['alle', 'zugriffe'],
+            'Erledigte Zeiten wieder öffnen: auf diese Adressen' => ['alle', 'zugriffe'],
+        ];
+        foreach (['alle', 'disposition', 'mitarbeiter', 'zugriffe'] as $bereich) {
+            $html = self::rendere($bereich);
+            foreach ($marken as $text => $soll) {
+                $this->assertSame(in_array($bereich, $soll, true), str_contains($html, $text),
+                    "Bereich {$bereich}: „{$text}“ " . (in_array($bereich, $soll, true) ? 'fehlt' : 'erscheint fälschlich'));
+            }
+            $this->assertGreaterThanOrEqual(1, substr_count($html, 'wire:click="save"'), "Bereich {$bereich}: Speichern-Knopf fehlt");
+            $this->assertSame(in_array($bereich, ['alle', 'zugriffe'], true) ? 1 : 0, substr_count($html, 'wire:model="freigeberEmail"'), "Bereich {$bereich}: Freigeber-Feld");
+        }
+    }
+
+    public function test_speichern_aus_mitarbeiter_schaltet_die_zeiterfassung_und_laesst_den_rest(): void
+    {
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de', 'dispo_event_only_emails' => ['event@rg.de'], 'dispo_escalation_time_2' => '15:30']);
+        $c = self::komponente('markus@rg.de');
+        $c->mount(true, 'mitarbeiter');
+        $c->zeitStempelnAktiv = '1';
+        $c->save();
+
+        $s = self::frisch();
+        $this->assertTrue($s->getSetting(\Platform\Recruiting\Services\Zeit\ZeitSchalter::SETTING_AKTIV));
+        $this->assertSame(['event@rg.de'], $s->getSetting('dispo_event_only_emails'));
+        $this->assertSame('15:30', $s->getSetting('dispo_escalation_time_2'));
+        $this->assertSame('markus@rg.de', DispoJobVersandweg::freigeberEmail($s), 'Freigeber bleibt, obwohl sein Feld hier nicht zu sehen ist');
+        $this->assertTrue($c->saved);
+    }
+
+    public function test_speichern_aus_disposition_aendert_den_freigeber_nicht(): void
+    {
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de']);
+        $c = self::komponente('markus@rg.de');
+        $c->mount(true, 'disposition');
+        $c->escalationTime1 = '12:00';
+        $c->save();
+
+        $s = self::frisch();
+        $this->assertSame('12:00', $s->getSetting('dispo_escalation_time_1'));
+        $this->assertSame('markus@rg.de', DispoJobVersandweg::freigeberEmail($s));
+    }
+
+    private static function rendere(string $bereich): string
+    {
+        $c = new class extends Settings {
+            public mixed $testNutzer = null;
+            public array $templates = [];
+            public array $filialen = [200 => 'DUS'];
+            public array $whatsappChannels = [];
+            public array $declineCheckCounts = [];
+            public array $contactLinkReport = ['total' => 0, 'rows' => []];
+            public bool $versandwegGesperrt = false;
+            public int $ohneNeuesPortal = 0;
+            public \Illuminate\Support\Collection $filialeSettings;
+            protected function nutzer(): mixed
+            {
+                return $this->testNutzer;
+            }
+            public function validate($rules = null, $messages = [], $attributes = [], $dataOverrides = [])
+            {
+                return [];
+            }
+        };
+        $c->filialeSettings = new \Illuminate\Support\Collection();
+        $c->testNutzer = (object) ['email' => 'anna@rg.de'];
+        $c->escalationTime1 = '14:00';
+        $c->escalationTime2 = '15:00';
+        $c->escalationTime3 = '16:00';
+        $c->eingebettet = true;
+        $c->bereich = $bereich;
+        $c->filialeChannelId = [200 => ''];
+        $c->filialeDutyPhone = [200 => ''];
+        $c->filialeDeclineCheck = [200 => false];
+
+        $compiler = new class(new \Illuminate\Filesystem\Filesystem(), sys_get_temp_dir()) extends \Illuminate\View\Compilers\BladeCompiler {
+            protected function compileComponentTags($value)
+            {
+                return $value;
+            }
+        };
+        $php = $compiler->compileString((string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/settings.blade.php'));
+        // Hilfe-Knopf (@include) braucht die View-Fabrik — für die Bereichsprüfung ohne Belang.
+        $php = (string) preg_replace('/<\?php echo \$__env->make\(\'recruiting::anleitungen\._hilfe\'.*?\?>/s', '', $php);
+        $datei = sys_get_temp_dir() . '/dispo-bereich-' . getmypid() . '-' . uniqid() . '.php';
+        file_put_contents($datei, $php);
+
+        $daten = [
+            '__env'  => new \Illuminate\View\Factory(new \Illuminate\View\Engines\EngineResolver(), new \Illuminate\View\FileViewFinder(new \Illuminate\Filesystem\Filesystem(), []), new \Illuminate\Events\Dispatcher()),
+            'errors' => new \Illuminate\Support\ViewErrorBag(),
+        ];
+        foreach ((new \ReflectionObject($c))->getProperties(\ReflectionProperty::IS_PUBLIC) as $eig) {
+            if (!$eig->isStatic() && $eig->isInitialized($c)) {
+                $daten[$eig->getName()] = $eig->getValue($c);
+            }
+        }
+        $lauf = function (string $__pfad, array $__daten): string {
+            extract($__daten);
+            ob_start();
+            try {
+                include $__pfad;
+            } catch (\Throwable $e) {
+                ob_end_clean();
+                throw $e;
+            }
+
+            return (string) ob_get_clean();
+        };
+        try {
+            return \Closure::bind($lauf, $c, get_class($c))($datei, $daten);
+        } finally {
+            @unlink($datei);
+        }
+    }
+
     public function test_zeit_felder_berechtigt_gespeichert(): void
     {
         self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de']);
