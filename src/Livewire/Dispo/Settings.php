@@ -79,9 +79,21 @@ class Settings extends Component
     #[Locked]
     public bool $eingebettet = false;
 
-    public function mount(bool $eingebettet = false): void
+    /**
+     * Welche Abschnitte zu sehen sind (Einstellungen-Seite, Sebastian 30.11.2026): alle, disposition (Vorlagen,
+     * Eskalation, Filialen, Versandweg, CRM), mitarbeiter (Zeiterfassung) oder zugriffe (Freigeber, Nur
+     * Veranstaltungen, Schulungsbewertung, Wieder-Öffnen-Liste). Gespeichert wird immer der ganze Stand;
+     * die Sperren (Freigeber) gelten unverändert.
+     */
+    #[Locked]
+    public string $bereich = 'alle';
+
+    public const BEREICHE = ['alle', 'disposition', 'mitarbeiter', 'zugriffe'];
+
+    public function mount(bool $eingebettet = false, string $bereich = 'alle'): void
     {
         $this->eingebettet = $eingebettet;
+        $this->bereich = in_array($bereich, self::BEREICHE, true) ? $bereich : 'alle';
         // dispo_*-Settings haengen am ZAS-Anker-Team, damit Public-Seite/Scheduler
         // dieselben Werte lesen; Fallback currentTeam wenn unkonfiguriert.
         $settings = RecApplicantSettings::getOrCreateForTeam($this->teamId());

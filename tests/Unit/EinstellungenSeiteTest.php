@@ -35,4 +35,26 @@ class EinstellungenSeiteTest extends TestCase
         $seite = self::quelle('resources/views/livewire/einstellungen/index.blade.php');
         $this->assertStringContainsString(':eingebettet="true"', $seite);
     }
+
+    public function test_jeder_abschnitt_hat_genau_einen_ort(): void
+    {
+        $dispo = self::quelle('resources/views/livewire/dispo/settings.blade.php');
+        foreach ([
+            'Jobs anbieten: Versandweg' => "'disposition'",
+            'Filial-Konfiguration' => "'disposition'",
+            'CRM-Zuordnung offen' => "'disposition'",
+            '<h2 class="text-base font-semibold">Freigeber</h2>' => "'zugriffe'",
+            'Zugriff „Nur Veranstaltungen"' => "'zugriffe'",
+            'Zugriff „Schulungsbewertung"' => "'zugriffe'",
+            'Erledigte Zeiten wieder öffnen</h2>' => "'zugriffe'",
+            '<h2 class="text-base font-semibold">Zeiterfassung</h2>' => "'mitarbeiter'",
+        ] as $text => $bereich) {
+            $pos = strpos($dispo, $text);
+            $this->assertNotFalse($pos, $text);
+            $davor = substr($dispo, 0, $pos);
+            $letzteBedingung = substr($davor, strrpos($davor, 'in_array($bereich'));
+            $this->assertStringContainsString($bereich, strtok($letzteBedingung, "\n"), "{$text} gehört zu {$bereich}");
+        }
+        $this->assertSame(1, substr_count($dispo, 'E-Mail-Adresse des Freigebers'), 'Freigeber nur einmal');
+    }
 }

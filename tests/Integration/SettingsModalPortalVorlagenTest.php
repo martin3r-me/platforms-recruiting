@@ -319,6 +319,7 @@ class SettingsModalPortalVorlagenTest extends TestCase
         $daten = [
             '__env'        => new ViewFactory(new EngineResolver(), new FileViewFinder(new Filesystem(), []), new Dispatcher()),
             'activeTab'    => $tab,
+            'bereich'      => 'alle',
             'settings'     => $probe->settings,
             'teamUsers'    => [],
             'serviceHours' => [],

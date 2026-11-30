@@ -9,6 +9,7 @@
     </div>
     @endunless
 
+    @if (in_array($bereich, ['alle', 'disposition'], true))
     <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-4">
         <label class="block text-sm">
             <span class="mb-1 block text-gray-600">Bestätigungs-Template (WhatsApp, freigegeben)</span>
@@ -141,7 +142,9 @@
             @endif
         </div>
     </div>
+    @endif
 
+    @if (in_array($bereich, ['alle', 'disposition'], true))
     <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-4">
         <div>
             <h2 class="text-base font-semibold">Filial-Konfiguration</h2>
@@ -207,28 +210,25 @@
             </table>
         </div>
     </div>
+    @endif
 
     @php
         $versandwegGesperrt = $this->versandwegGesperrt;
         $versandwegOhneFreigeber = $versandwegAktiv !== '' && trim($freigeberEmail) === '';
         $ohneNeuesPortal = $this->ohneNeuesPortal;
     @endphp
+    @if (in_array($bereich, ['alle', 'disposition'], true))
+
     <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
         <h2 class="text-base font-semibold">Jobs anbieten: Versandweg</h2>
         <label class="flex items-center gap-2 text-sm">
             <input type="checkbox" wire:model="versandwegAktiv" class="rounded border-gray-300" {{ $versandwegGesperrt ? 'disabled' : '' }}>
             <span class="text-gray-700">Versandweg-Auswahl und WhatsApp-Freigabe für Monats- und Wochenübersichten</span>
         </label>
-        <label class="block text-sm">
-            <span class="mb-1 block font-medium text-gray-700">E-Mail-Adresse des Freigebers</span>
-            <input type="text" wire:model="freigeberEmail" placeholder="markus@rheingedeck.de" {{ $versandwegGesperrt ? 'disabled' : '' }}
-                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-blue-500 disabled:bg-gray-100 disabled:text-gray-500">
-            @error('freigeberEmail') <span class="mt-1 block text-sm text-red-600">{{ $message }}</span> @enderror
-        </label>
         @if ($versandwegGesperrt)
             <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
         @else
-            <p class="text-xs text-gray-500">Wird mit dem Speichern-Button oben übernommen. Schalter aus: jede Anfrage geht sofort per WhatsApp raus, ohne Freigabe.</p>
+            <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen. Schalter aus: jede Anfrage geht sofort per WhatsApp raus, ohne Freigabe.</p>
         @endif
         @if ($versandwegOhneFreigeber)
             <p class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -241,7 +241,25 @@
             </p>
         @endif
     </div>
+    @endif
 
+    @if (in_array($bereich, ['alle', 'zugriffe'], true))
+    <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
+        <h2 class="text-base font-semibold">Freigeber</h2>
+        <p class="text-sm text-gray-600">Ist hier jemand eingetragen, darf nur diese Person den Versandweg, die Zeiterfassung, den Vorschuss und die Zahlkonten ändern.</p>
+        <label class="block text-sm">
+            <span class="mb-1 block font-medium text-gray-700">E-Mail-Adresse des Freigebers</span>
+            <input type="text" wire:model="freigeberEmail" placeholder="markus@rheingedeck.de" {{ $versandwegGesperrt ? 'disabled' : '' }}
+                   class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-blue-500 disabled:bg-gray-100 disabled:text-gray-500">
+            @error('freigeberEmail') <span class="mt-1 block text-sm text-red-600">{{ $message }}</span> @enderror
+        </label>
+        @if ($versandwegGesperrt)
+            <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
+        @endif
+    </div>
+    @endif
+
+    @if (in_array($bereich, ['alle', 'zugriffe'], true))
     <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-2">
         <h2 class="text-base font-semibold">Zugriff „Nur Veranstaltungen"</h2>
         <p class="text-sm text-gray-600">
@@ -253,12 +271,15 @@
             <textarea wire:model="eventOnlyEmails" rows="3" placeholder="event@rheingedeck.de"
                       class="w-full rounded-lg border border-gray-300 px-3 py-2 font-mono text-sm focus:border-blue-500 focus:ring-blue-500"></textarea>
         </label>
-        <p class="text-xs text-gray-500">Wird mit dem Speichern-Button oben übernommen. Gilt ab dem nächsten Seitenaufruf des Kontos.</p>
+        <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen. Gilt ab dem nächsten Seitenaufruf des Kontos.</p>
     </div>
+    @endif
 
     @php
         $zeitGesperrt = $this->zeitGesperrt();
     @endphp
+    @if (in_array($bereich, ['alle', 'mitarbeiter'], true))
+
     <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
         <h2 class="text-base font-semibold">Zeiterfassung</h2>
         <label class="flex items-start gap-2 text-sm">
@@ -268,6 +289,17 @@
                 <span class="block text-xs text-gray-500">Gilt nur für Mitarbeiter im neuen Portal. Die Zeiten gehen nicht an ZAS.</span>
             </span>
         </label>
+        @if ($zeitGesperrt)
+            <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
+        @else
+            <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen.</p>
+        @endif
+    </div>
+    @endif
+
+    @if (in_array($bereich, ['alle', 'zugriffe'], true))
+    <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
+        <h2 class="text-base font-semibold">Erledigte Zeiten wieder öffnen</h2>
         <label class="block text-sm">
             <span class="mb-1 block font-medium text-gray-700">Erledigte Zeiten wieder öffnen: auf diese Adressen einschränken</span>
             <textarea wire:model="zeitEntsperrenEmails" rows="3" placeholder="chef@rheingedeck.de" {{ $zeitGesperrt ? 'disabled' : '' }}
@@ -276,17 +308,17 @@
         </label>
         @if ($zeitGesperrt)
             <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
-        @else
-            <p class="text-xs text-gray-500">Wird mit dem Speichern-Button oben übernommen.</p>
         @endif
     </div>
+    @endif
 
+    @if (in_array($bereich, ['alle', 'zugriffe'], true))
     <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-2">
         <h2 class="text-base font-semibold">Zugriff „Schulungsbewertung"</h2>
         <p class="text-sm text-gray-600">
             Konten auf dieser Liste sehen die schlanke Schulungs-Nachbereitung: Anwesenheit setzen,
             bewerten, Klärung an HR schicken. <span class="font-medium">Kein Lohn, kein Vertragsversand,
-            keine Bewerber- oder Mitarbeiter-Akten.</span> Bewusst getrennt von der Liste oben — ein Konto
+            keine Bewerber- oder Mitarbeiter-Akten.</span> Bewusst getrennt von der Liste „Nur Veranstaltungen“ — ein Konto
             darf auf beiden stehen und sieht dann beides.
         </p>
         <label class="block text-sm">
@@ -294,9 +326,11 @@
             <textarea wire:model="trainingLeaderEmails" rows="3" placeholder="event@rheingedeck.de"
                       class="w-full rounded-lg border border-gray-300 px-3 py-2 font-mono text-sm focus:border-blue-500 focus:ring-blue-500"></textarea>
         </label>
-        <p class="text-xs text-gray-500">Wird mit dem Speichern-Button oben übernommen. Gilt ab dem nächsten Seitenaufruf des Kontos.</p>
+        <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen. Gilt ab dem nächsten Seitenaufruf des Kontos.</p>
     </div>
+    @endif
 
+    @if (in_array($bereich, ['alle', 'disposition'], true))
     @php
         $linkReport = $this->contactLinkReport;
         $linkSkips = collect($linkReport['rows'])->where('state', 'skip')->count();
@@ -359,4 +393,14 @@
             @endif
         @endif
     </div>
+    @endif
+
+    @if (in_array($bereich, ['mitarbeiter', 'zugriffe'], true))
+    <div class="flex items-center gap-3">
+        <button wire:click="save" class="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">Speichern</button>
+        @if ($saved)
+            <span class="text-sm text-green-600">✓ Gespeichert</span>
+        @endif
+    </div>
+    @endif
 </div>

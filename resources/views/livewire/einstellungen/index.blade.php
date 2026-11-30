@@ -3,7 +3,7 @@
 <div class="p-6 max-w-5xl space-y-6">
     <div>
         <h1 class="text-xl font-semibold">Einstellungen</h1>
-        <p class="text-sm text-gray-500">Jeder Reiter speichert für sich – bitte vor dem Wechseln speichern.</p>
+        <p class="text-sm text-gray-500">Jeder Kasten hat seinen eigenen „Speichern“-Knopf – bitte vor dem Wechseln des Reiters speichern.</p>
     </div>
 
     <nav class="flex flex-wrap gap-2 border-b border-gray-200 pb-2" aria-label="Einstellungen">
@@ -16,15 +16,30 @@
     </nav>
 
     @if ($tab === 'bewerbung')
-        <livewire:recruiting.applicant.applicant-settings-modal :eingebettet="true" wire:key="einst-bewerbung" />
+        <livewire:recruiting.applicant.applicant-settings-modal :eingebettet="true" bereich="bewerbung" wire:key="einst-bewerbung" />
     @elseif ($tab === 'disposition')
-        <livewire:recruiting.dispo.settings :eingebettet="true" wire:key="einst-disposition" />
-    @elseif ($tab === 'mitarbeiter')
         <div class="space-y-6">
-            <h2 class="text-base font-semibold">Vorschuss und Wäsche</h2>
-            <livewire:recruiting.vorschuss.einstellungen wire:key="einst-vorschuss" />
+            <livewire:recruiting.dispo.settings :eingebettet="true" bereich="disposition" wire:key="einst-disposition" />
+            <div>
+                <h2 class="mb-2 text-base font-semibold">Vertragsprüfung bei Einsätzen</h2>
+                <livewire:recruiting.applicant.applicant-settings-modal :eingebettet="true" bereich="disposition" wire:key="einst-disposition-vertrag" />
+            </div>
+        </div>
+    @elseif ($tab === 'mitarbeiter')
+        <div class="space-y-8">
+            <section>
+                <h2 class="mb-2 text-base font-semibold">Mitarbeiterkonto, Lohn, Kommunikation und Portal</h2>
+                <livewire:recruiting.applicant.applicant-settings-modal :eingebettet="true" bereich="mitarbeiter" wire:key="einst-mitarbeiter" />
+            </section>
+            <section>
+                <livewire:recruiting.dispo.settings :eingebettet="true" bereich="mitarbeiter" wire:key="einst-zeit" />
+            </section>
+            <section>
+                <h2 class="mb-2 text-base font-semibold">Vorschuss und Wäsche</h2>
+                <livewire:recruiting.vorschuss.einstellungen wire:key="einst-vorschuss" />
+            </section>
         </div>
     @else
-        <p class="text-sm text-gray-500">Die Zugriffs-Listen liegen noch in „Disposition“ und ziehen im nächsten Schritt hierher.</p>
+        <livewire:recruiting.dispo.settings :eingebettet="true" bereich="zugriffe" wire:key="einst-zugriffe" />
     @endif
 </div>

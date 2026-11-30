@@ -28,9 +28,20 @@ class ApplicantSettingsModal extends Component
 
     public bool $gespeichert = false;
 
-    public function mount(bool $eingebettet = false): void
+    /**
+     * Welche Abschnitte zu sehen sind (Einstellungen-Seite, Sebastian 30.11.2026): alle (Fenster), bewerbung,
+     * mitarbeiter (Mitarbeiterkonto, Zertifikate, Lohnbuchhaltung, Kommunikation/Portal) oder disposition
+     * (nur Vertragsprüfung bei Einsätzen). Gespeichert wird immer der ganze, frisch geladene Stand.
+     */
+    #[\Livewire\Attributes\Locked]
+    public string $bereich = 'alle';
+
+    public const BEREICHE = ['alle', 'bewerbung', 'mitarbeiter', 'disposition'];
+
+    public function mount(bool $eingebettet = false, string $bereich = 'alle'): void
     {
         $this->eingebettet = $eingebettet;
+        $this->bereich = in_array($bereich, self::BEREICHE, true) ? $bereich : 'alle';
         if ($eingebettet) {
             $this->openSettings();
         }
@@ -97,7 +108,7 @@ class ApplicantSettingsModal extends Component
         $this->loadSourcePlatforms($teamId);
         $this->loadIntakeChannels($teamId);
 
-        $this->activeTab = 'general';
+        $this->activeTab = $this->bereich === 'disposition' ? 'payroll' : 'general';
         $this->modalShow = true;
     }
 

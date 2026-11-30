@@ -4,6 +4,7 @@
         {{-- Tabs --}}
         <div class="border-b border-[var(--ui-border)]/40 mb-6 px-4 pt-4">
             <nav class="-mb-px flex space-x-6" aria-label="Tabs">
+                @if (in_array($bereich, ['alle', 'bewerbung', 'mitarbeiter'], true))
                 <button
                     @click="$wire.set('activeTab', 'general')"
                     :class="$wire.activeTab === 'general' ? 'border-[var(--ui-primary)] text-[var(--ui-primary)]' : 'border-transparent text-[var(--ui-muted)] hover:text-[var(--ui-secondary)] hover:border-[var(--ui-border)]'"
@@ -12,6 +13,8 @@
                 >
                     Allgemein
                 </button>
+                @endif
+                @if (in_array($bereich, ['alle', 'bewerbung'], true))
                 <button
                     @click="$wire.set('activeTab', 'service-hours')"
                     :class="$wire.activeTab === 'service-hours' ? 'border-[var(--ui-primary)] text-[var(--ui-primary)]' : 'border-transparent text-[var(--ui-muted)] hover:text-[var(--ui-secondary)] hover:border-[var(--ui-border)]'"
@@ -20,6 +23,8 @@
                 >
                     Service-Zeiten
                 </button>
+                @endif
+                @if (in_array($bereich, ['alle', 'bewerbung'], true))
                 <button
                     @click="$wire.set('activeTab', 'auto-pilot')"
                     :class="$wire.activeTab === 'auto-pilot' ? 'border-[var(--ui-primary)] text-[var(--ui-primary)]' : 'border-transparent text-[var(--ui-muted)] hover:text-[var(--ui-secondary)] hover:border-[var(--ui-border)]'"
@@ -28,6 +33,8 @@
                 >
                     AutoPilot
                 </button>
+                @endif
+                @if (in_array($bereich, ['alle', 'bewerbung'], true))
                 <button
                     @click="$wire.set('activeTab', 'sources')"
                     :class="$wire.activeTab === 'sources' ? 'border-[var(--ui-primary)] text-[var(--ui-primary)]' : 'border-transparent text-[var(--ui-muted)] hover:text-[var(--ui-secondary)] hover:border-[var(--ui-border)]'"
@@ -36,6 +43,8 @@
                 >
                     Eingangs-Quellen
                 </button>
+                @endif
+                @if (in_array($bereich, ['alle', 'bewerbung'], true))
                 <button
                     @click="$wire.set('activeTab', 'intake-channels')"
                     :class="$wire.activeTab === 'intake-channels' ? 'border-[var(--ui-primary)] text-[var(--ui-primary)]' : 'border-transparent text-[var(--ui-muted)] hover:text-[var(--ui-secondary)] hover:border-[var(--ui-border)]'"
@@ -44,6 +53,8 @@
                 >
                     Eingangskanäle
                 </button>
+                @endif
+                @if (in_array($bereich, ['alle', 'mitarbeiter'], true))
                 <button
                     @click="$wire.set('activeTab', 'payroll')"
                     :class="$wire.activeTab === 'payroll' ? 'border-[var(--ui-primary)] text-[var(--ui-primary)]' : 'border-transparent text-[var(--ui-muted)] hover:text-[var(--ui-secondary)] hover:border-[var(--ui-border)]'"
@@ -52,6 +63,8 @@
                 >
                     Lohnbuchhaltung
                 </button>
+                @endif
+                @if (in_array($bereich, ['alle', 'mitarbeiter'], true))
                 <button
                     @click="$wire.set('activeTab', 'comms')"
                     :class="$wire.activeTab === 'comms' ? 'border-[var(--ui-primary)] text-[var(--ui-primary)]' : 'border-transparent text-[var(--ui-muted)] hover:text-[var(--ui-secondary)] hover:border-[var(--ui-border)]'"
@@ -60,6 +73,7 @@
                 >
                     Kommunikation
                 </button>
+                @endif
             </nav>
         </div>
 
@@ -70,6 +84,7 @@
                 <h3 class="text-lg font-medium text-[var(--ui-secondary)]">Allgemeine Einstellungen</h3>
 
                 <div class="space-y-4">
+                    @if (in_array($bereich, ['alle', 'bewerbung'], true))
                     {{-- Duzen --}}
                     <div class="p-4 bg-[var(--ui-muted-5)] rounded-lg border border-[var(--ui-border)]/40">
                         <label class="flex items-center gap-3 cursor-pointer">
@@ -127,6 +142,8 @@
                         Solange Template oder Status fehlen, werden auch Unter-16-Fälle auf den HR-Schreibtisch gelegt — es geht nie eine stille Absage raus.
                     </p>
 
+                    @endif
+                    @if (in_array($bereich, ['alle', 'mitarbeiter'], true))
                     {{-- SCHULUNGSZERTIFIKAT — drei Teile in dieser Reihenfolge:
                          (1) Hauptschalter, (2) WhatsApp-Template, (3) Hinweis zum Template.
 
@@ -206,6 +223,8 @@
                         dort nachgezogen werden — das Modul kann nicht prüfen, ob sie stimmt.
                     </p>
 
+                    @endif
+                    @if (in_array($bereich, ['alle', 'bewerbung'], true))
                     {{-- Standard-Ansprechpartner --}}
                     <x-ui-input-select
                         :value="$settings['default_contact_user_id'] ?? null"
@@ -231,7 +250,9 @@
                             </div>
                         </label>
                     </div>
+                    @endif
 
+                    @if (in_array($bereich, ['alle', 'mitarbeiter'], true))
                     {{-- Mitarbeiterkonto & Erinnerungen (Spec HR-Bereich 2026-10-12 §6/§7.2).
                          Rohe Checkbox wie die Nachbarn (kein x-ui-input-checkbox, KEIN Select:
                          Select-Speicherfehler). Zahlen als x-ui-input-text type=number wie der Mindestlohn. --}}
@@ -280,6 +301,7 @@
                             hint="So lange ruht die Zeile nach einem Anruf; ist danach noch etwas offen, kommt sie zurück (1–30)."
                         />
                     </div>
+                    @endif
                 </div>
             </div>
 
@@ -914,6 +936,7 @@
             @elseif($activeTab === 'payroll')
             {{-- Lohnbuchhaltung: welche Felder sollen als lohnrelevant getrackt werden? --}}
             <div class="space-y-4">
+                @if (in_array($bereich, ['alle', 'mitarbeiter'], true))
                 <h3 class="text-lg font-medium text-[var(--ui-secondary)]">Lohnrelevante Felder</h3>
                 <p class="text-sm text-[var(--ui-muted)]">
                     Aenderungen an den hier ausgewaehlten Mitarbeiter-Feldern werden auf der Seite
@@ -974,6 +997,8 @@
                      entfallen: Kundenentscheidung Markus 12.10.2026 (E7/E8) — die Felder
                      gelten immer je Anstellung, siehe PersonenFelder::JE_GESELLSCHAFT. --}}
 
+                @endif
+                @if (in_array($bereich, ['alle', 'disposition'], true))
                 <div class="p-4 bg-[var(--ui-muted-5)] rounded-lg border border-[var(--ui-border)]/40">
                     <div class="text-sm font-medium text-[var(--ui-secondary)]">Vertragsprüfung bei Einsätzen</div>
                     <p class="text-xs text-[var(--ui-muted)] mt-0.5 mb-3">
@@ -997,6 +1022,8 @@
                         <span class="text-[var(--ui-secondary)]">Gesellschaft MA</span>
                     </label>
                 </div>
+                @endif
+@if (in_array($bereich, ['alle', 'mitarbeiter'], true))
 
                 @foreach($this->payrollFieldGroups as $groupLabel => $fields)
                     <div class="p-4 bg-[var(--ui-muted-5)] rounded-lg border border-[var(--ui-border)]/40">
@@ -1015,6 +1042,7 @@
                         </div>
                     </div>
                 @endforeach
+@endif
             </div>
             @elseif($activeTab === 'comms')
             {{-- Kommunikation: Eskalations-Schwellen für das WhatsApp 24h-Fenster --}}

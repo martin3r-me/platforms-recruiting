@@ -164,6 +164,32 @@ class DispoSettingsVersandwegTest extends TestCase
         $this->assertSame("chef@rg.de\nanna@rg.de", $neu->zeitEntsperrenEmails);
     }
 
+    public function test_speichern_aus_einem_teilbereich_laesst_den_rest_stehen(): void
+    {
+        self::einstellungen([
+            'dispo_escalation_time_1' => '13:15',
+            'dispo_confirmation_template_id' => 42,
+            'dispo_training_leader_emails' => ['tl@rg.de'],
+            \Platform\Recruiting\Services\Zeit\ZeitSchalter::SETTING_AKTIV => true,
+        ]);
+        $c = self::komponente('anna@rg.de');
+        $c->mount(true, 'zugriffe');
+        $this->assertSame('zugriffe', $c->bereich);
+        $c->eventOnlyEmails = 'event@rg.de';
+        $c->save();
+
+        $s = self::frisch();
+        $this->assertSame(['event@rg.de'], $s->getSetting('dispo_event_only_emails'));
+        $this->assertSame('13:15', $s->getSetting('dispo_escalation_time_1'), 'Disposition unverändert');
+        $this->assertSame(42, $s->getSetting('dispo_confirmation_template_id'));
+        $this->assertSame(['tl@rg.de'], $s->getSetting('dispo_training_leader_emails'));
+        $this->assertTrue($s->getSetting(\Platform\Recruiting\Services\Zeit\ZeitSchalter::SETTING_AKTIV), 'Zeiterfassung unverändert');
+
+        $unbekannt = self::komponente('anna@rg.de');
+        $unbekannt->mount(true, 'irgendwas');
+        $this->assertSame('alle', $unbekannt->bereich);
+    }
+
     public function test_zeit_felder_berechtigt_gespeichert(): void
     {
         self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de']);
