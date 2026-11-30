@@ -518,8 +518,9 @@ class Show extends Component
                 'grund'      => (string) ($hr?->kein_vorschuss_grund ?? ''),
                 'hinweis'    => $hindernis === null ? null : ($texte[$hindernis] ?? $hindernis),
                 'verfuegbar' => $r === null ? null : $euro($r['verfuegbarCent']),
-                'rechnung'   => $r === null ? null : sprintf('%s Std. × %s € × %d %% = %s €, abzüglich Vorschüsse %s €, Wäsche %s € und Überzahlung %s €',
-                    number_format($r['minuten'] / 60, 2, ',', ''), $euro($r['stundenlohnCent']), $r['prozent'], $euro($r['grenzeCent']), $euro($r['vorschuesseCent']), $euro($r['waescheCent']), $euro($r['ueberzahlungCent'])),
+                'rechnung'   => $r === null ? null : sprintf('%s Std.%s × %s € × %d %% = %s €, abzüglich Vorschüsse %s €, Wäsche %s € und Überzahlung %s €',
+                    number_format($r['gezaehltMinuten'] / 60, 2, ',', ''),
+                    $r['gezaehltMinuten'] < $r['minuten'] ? ' (von ' . number_format($r['minuten'] / 60, 2, ',', '') . ', Grenze ' . $r['maxStunden'] . ' Std.)' : '', $euro($r['stundenlohnCent']), $r['prozent'], $euro($r['grenzeCent']), $euro($r['vorschuesseCent']), $euro($r['waescheCent']), $euro($r['ueberzahlungCent'])),
                 'ueberzahlung' => $euro(max(0, (int) ($hr?->vorschuss_ueberzahlung_cent ?? 0))),
             ];
         } catch (\Throwable) {
@@ -1500,6 +1501,7 @@ class Show extends Component
             'Lohn laut ZAS (HR-only)' => [
                 'zas_grundlohn' => ['type' => 'text', 'label' => 'Grundlohn laut ZAS (€/Std.)', 'empty' => 'noch nichts geliefert', 'readonly' => true, 'format' => 'euro'],
                 'zas_zuschlag'  => ['type' => 'text', 'label' => 'Zuschlag laut ZAS (€/Std.)', 'empty' => 'noch nichts geliefert', 'readonly' => true, 'format' => 'euro'],
+                'zas_max_stunden_monat' => ['type' => 'text', 'label' => 'Maximale Stunden im Monat laut ZAS', 'empty' => 'keine Grenze / noch nichts geliefert', 'readonly' => true],
             ],
             'Ausstattung' => [
                 'linen_package_items' => ['type' => 'multi_lookup', 'label' => 'Waeschepaket erhalten', 'lookup' => 'waeschepaket'],

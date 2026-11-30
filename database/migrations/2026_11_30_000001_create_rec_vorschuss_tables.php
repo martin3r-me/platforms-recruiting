@@ -60,6 +60,9 @@ return new class extends Migration
                 $table->string('kein_vorschuss_grund', 255)->nullable();
                 // Offene Überzahlung aus Vormonaten (Clara 30.11.2026: „Betrag pflege ich dann manuell ein“).
                 $table->unsignedInteger('vorschuss_ueberzahlung_cent')->default(0);
+                // „Maximale Std.-Zahl“ je Monat laut ZAS (Clara 30.11.2026: Werkstudenten 80 h, Arbeitslose bis zur
+                // Minijobgrenze). Lesewert wie das Tagekonto, geht nie zurück; 0/leer = keine Grenze.
+                $table->unsignedSmallInteger('zas_max_stunden_monat')->nullable();
             });
         }
     }
@@ -70,7 +73,7 @@ return new class extends Migration
         Schema::dropIfExists('rec_vorschuss_laeufe');
         if (Schema::hasColumn('rec_employee_hr_data', 'kein_vorschuss')) {
             Schema::table('rec_employee_hr_data', function (Blueprint $table) {
-                $table->dropColumn(['kein_vorschuss', 'kein_vorschuss_grund', 'vorschuss_ueberzahlung_cent']);
+                $table->dropColumn(['kein_vorschuss', 'kein_vorschuss_grund', 'vorschuss_ueberzahlung_cent', 'zas_max_stunden_monat']);
             });
         }
     }

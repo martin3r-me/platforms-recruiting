@@ -127,6 +127,9 @@ class ZasInboundRowMapper
     private const HR_INTS = [
         'TageGearbeitetJahr' => 'short_term_days_worked',
         'ArbeitstageRest'    => 'short_term_days_remaining',
+        // „Maximale Std.-Zahl“ je Monat (Clara 30.11.2026) — Grenze für den Vorschuss. Spaltenname
+        // mit Olaf abzustimmen; kommt sie nicht, bleibt die Grenze leer (= keine).
+        'MaxStdMonat'        => 'zas_max_stunden_monat',
     ];
 
     /**

@@ -350,7 +350,8 @@ class ZasInboundEmployeeImporter
     // wird deshalb bei JEDEM Treffer uebernommen — mit und ohne Bewerbung,
     // unabhaengig von isZasOwned und dem Overwrite-Schalter. Kein Echo: das
     // Schreiben laeuft ueber syncMatchedFields mit Marker-Wiederherstellung.
-    protected const STATUS_SYNC_FIELDS = ['export_status', 'status_ma_since', 'zas_grundlohn', 'zas_zuschlag'];
+    // zas_max_stunden_monat (30.11.2026): wie der Lohn bei JEDEM Treffer — Grenze für den Vorschuss.
+    protected const STATUS_SYNC_FIELDS = ['export_status', 'status_ma_since', 'zas_grundlohn', 'zas_zuschlag', 'zas_max_stunden_monat'];
 
     /**
      * Ermittelt die tatsaechlichen Aenderungen an den Statusfeldern.

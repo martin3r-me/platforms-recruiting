@@ -21,7 +21,8 @@ use Platform\Recruiting\Zeit\ZeitRechner;
  * (Markus 11.11.: „80% der Stunden * Stundensatz ansetzten / Lohnabzug im aktuellen Monat vorhanden,
  * dann abziehen / Auszahlung nur wenn die Akte grün ist“; Clara 20.11.: bei Steuerklasse 6 nur 70 %):
  *
- *   Basis     = erledigte Stunden des Monats (Ortszeit, Tag des Einsatzes) × Stundenlohn
+ *   Basis     = erledigte Stunden des Monats (Ortszeit, Tag des Einsatzes), höchstens die maximale
+ *               Stundenzahl laut ZAS, × Stundenlohn
  *   Stundenlohn = Grundlohn + Zuschlag laut ZAS (EINE Stelle — kommt der Lohn je Einsatz von Olaf,
  *                 wird nur stundenlohnCent() geändert)
  *   Grenze    = Basis × 80 % (Steuerklasse 6: 70 %), abgerundet auf volle Euro
@@ -85,7 +86,7 @@ class VorschussRechner
     }
 
     /**
-     * @return array{monat:string, minuten:int, stundenlohnCent:int, prozent:int, grenzeCent:int, vorschuesseCent:int, waescheCent:int, ueberzahlungCent:int, verfuegbarCent:int, ueberzogenCent:int}
+     * @return array{monat:string, minuten:int, gezaehltMinuten:int, maxStunden:?int, stundenlohnCent:int, prozent:int, grenzeCent:int, vorschuesseCent:int, waescheCent:int, ueberzahlungCent:int, verfuegbarCent:int, ueberzogenCent:int}
      */
     public function rechne(RecEmployee $e, \DateTimeInterface $jetzt): array
     {
@@ -113,8 +114,13 @@ class VorschussRechner
             $minuten += (int) ZeitRechner::arbeitsMinuten($anwesend, $pause);
         }
 
+        // Stundengrenze je Monat laut ZAS (Werkstudent 80 h …): mehr Stunden werden im Lohnlauf geschoben,
+        // dürfen also keinen Vorschuss tragen (Clara 20./30.11.2026). 0/leer = keine Grenze.
+        $max = (int) ($hr?->zas_max_stunden_monat ?? 0);
+        $gezaehlt = $max > 0 ? min($minuten, $max * 60) : $minuten;
+
         // Volle Euro: kein Cent-Gefummel bei Teilbeträgen, immer zugunsten der Firma abgerundet.
-        $grenze = intdiv(intdiv($minuten * $lohn * $prozent, 60 * 100), 100) * 100;
+        $grenze = intdiv(intdiv($gezaehlt * $lohn * $prozent, 60 * 100), 100) * 100;
 
         $vorschuesse = 0;
         foreach (RecVorschuss::query()->where('rec_employee_id', $e->id)->where('monat', $monat)->whereIn('status', RecVorschuss::ZAEHLT)->get() as $v) {
@@ -132,6 +138,8 @@ class VorschussRechner
         return [
             'monat'           => $monat,
             'minuten'         => $minuten,
+            'gezaehltMinuten' => $gezaehlt,
+            'maxStunden'      => $max > 0 ? $max : null,
             'stundenlohnCent' => $lohn,
             'prozent'         => $prozent,
             'grenzeCent'      => $grenze,

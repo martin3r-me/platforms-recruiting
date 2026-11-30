@@ -41,6 +41,13 @@ class ZasTagekontoInboundTest extends TestCase
         $this->assertSame([], $res['warnings']);
     }
 
+    public function test_maximale_stundenzahl_wird_gelesen(): void
+    {
+        $res = $this->map(['MaxStdMonat' => '80']);
+        $this->assertSame(80, $res['hr']['zas_max_stunden_monat']);
+        $this->assertArrayNotHasKey('zas_max_stunden_monat', $this->map(['MaxStdMonat' => ''])['hr'], 'leer: nicht anfassen');
+    }
+
     public function test_null_ist_ein_wert(): void
     {
         $res = $this->map(['ArbeitstageRest' => '0']);

@@ -53,6 +53,7 @@ class RecEmployeeHrData extends Model
         'kein_vorschuss',
         'kein_vorschuss_grund',
         'vorschuss_ueberzahlung_cent',
+        'zas_max_stunden_monat',
     ];
 
     protected $casts = [
@@ -73,6 +74,7 @@ class RecEmployeeHrData extends Model
         'zas_zuschlag'              => 'decimal:2',
         'kein_vorschuss'            => 'boolean',
         'vorschuss_ueberzahlung_cent' => 'integer',
+        'zas_max_stunden_monat'     => 'integer',
         'rating_erscheinungsbild' => 'integer',
         'rating_fachkompetenz'    => 'integer',
         'rating_auffassungsgabe'  => 'integer',

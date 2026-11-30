@@ -451,6 +451,23 @@ class VorschussTest extends ZeitTestCase
         $this->assertSame('zu_hoch', $this->dienst()->anfordern($e, 3500, now(), 'Erika'));
     }
 
+    public function test_maximale_stundenzahl_begrenzt_die_basis(): void
+    {
+        $e = $this->ma();
+        foreach (['2026-11-02', '2026-11-03', '2026-11-04'] as $tag) {
+            $this->schicht(901, $tag, 300); // 3 × 5 h = 15 h
+        }
+        Capsule::table('rec_employee_hr_data')->where('rec_employee_id', 901)->update(['zas_max_stunden_monat' => 10]);
+
+        $r = $this->rechner()->rechne($e, now());
+        $this->assertSame(900, $r['minuten']);
+        $this->assertSame(600, $r['gezaehltMinuten']);
+        $this->assertSame(12000, $r['grenzeCent'], '10 h × 15 € × 80 %');
+
+        Capsule::table('rec_employee_hr_data')->where('rec_employee_id', 901)->update(['zas_max_stunden_monat' => 0]);
+        $this->assertSame(18000, $this->rechner()->rechne($e->fresh(), now())['grenzeCent'], '0 = keine Grenze');
+    }
+
     public function test_entscheiden_nicht_wenn_schon_in_einer_sepa_datei(): void
     {
         $e = $this->ma();
