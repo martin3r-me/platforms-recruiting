@@ -213,6 +213,72 @@ class VorschussTest extends ZeitTestCase
         $this->assertSame([RecVorschuss::FREIGEGEBEN, 'buero', 30000], [$v->status, $v->quelle, $v->betrag_cent]);
     }
 
+    private function laeufe(): \Platform\Recruiting\Services\Vorschuss\VorschussLaeufe
+    {
+        $einst = new class extends VorschussEinstellungen {
+            public array $konten = [];
+            public function aktiv(): bool { return true; }
+            public function teamId(): int { return 1101; }
+            public function konto(string $firma): ?array { return $this->konten[$firma] ?? null; }
+        };
+        $einst->konten = ['RG' => ['inhaber' => 'RheinGedeck GmbH', 'iban' => 'DE89370400440532013000', 'bic' => '']];
+        $this->laufEinst = $einst;
+
+        return new \Platform\Recruiting\Services\Vorschuss\VorschussLaeufe($einst);
+    }
+
+    private ?object $laufEinst = null;
+
+    private function freigegeben(int $person, string $firma, int $cent, array $extra = []): RecVorschuss
+    {
+        return RecVorschuss::create($extra + ['rec_employee_id' => $person, 'firma' => $firma, 'monat' => '2026-11', 'quelle' => 'portal',
+            'status' => 'freigegeben', 'angefordert_cent' => $cent, 'betrag_cent' => $cent, 'angefordert_von' => 'x']);
+    }
+
+    public function test_sepa_lauf_buendelt_je_firma_und_nur_einmal(): void
+    {
+        $this->ma(901, 'RG901');
+        Capsule::table('rec_employees')->where('id', 901)->update(['iban' => 'DE89370400440532013000', 'account_holder' => 'Erika Muster']);
+        $this->ma(902, 'RG902'); // ohne IBAN
+        $this->ma(903, 'MA903');
+        Capsule::table('rec_employees')->where('id', 903)->update(['iban' => 'DE89370400440532013000']);
+        $a = $this->freigegeben(901, 'RG', 6000);
+        $ohneIban = $this->freigegeben(902, 'RG', 3000);
+        $ma = $this->freigegeben(903, 'MA', 4000);
+        $offen = RecVorschuss::create(['rec_employee_id' => 901, 'firma' => 'RG', 'monat' => '2026-11', 'quelle' => 'portal', 'status' => 'angefordert', 'angefordert_cent' => 1000, 'angefordert_von' => 'x']);
+
+        $l = $this->laeufe();
+        $r = $l->erzeugen(now());
+
+        $this->assertCount(1, $r['laeufe'], 'MA ohne Konto: kein Lauf');
+        $lauf = $r['laeufe'][0];
+        $this->assertSame(['RG', 1, 6000], [$lauf->firma, $lauf->anzahl, $lauf->summe_cent]);
+        $this->assertStringContainsString('<Nm>Erika Muster</Nm>', $lauf->datei);
+        $this->assertSame($lauf->id, $a->fresh()->rec_vorschuss_lauf_id);
+        $this->assertNull($ohneIban->fresh()->rec_vorschuss_lauf_id);
+        $this->assertNull($ma->fresh()->rec_vorschuss_lauf_id);
+        $this->assertNull($offen->fresh()->rec_vorschuss_lauf_id, 'nicht freigegeben: bleibt draußen');
+        $this->assertCount(2, $r['probleme'], 'fehlende IBAN und fehlendes MA-Konto');
+
+        $this->assertSame([], $l->erzeugen(now()->addMinute())['laeufe'], 'zweiter Lauf nimmt nichts doppelt');
+
+        $this->assertSame('ok', $l->bezahlt($lauf, 'Markus'));
+        $this->assertSame('schon', $l->bezahlt($lauf->fresh(), 'Markus'));
+        $this->assertSame(RecVorschuss::BEZAHLT, $a->fresh()->status);
+        $this->assertSame(RecVorschuss::FREIGEGEBEN, $ohneIban->fresh()->status);
+    }
+
+    public function test_hinweis_mail_ohne_kontodaten(): void
+    {
+        $lauf = new \Platform\Recruiting\Models\RecVorschussLauf(['firma' => 'RG', 'anzahl' => 2, 'summe_cent' => 12050, 'datei' => '<IBAN>DE89370400440532013000</IBAN>']);
+        [$betreff, $text, $html] = \Platform\Recruiting\Console\Commands\VorschussSepaLauf::inhalt([$lauf], ['Vorschuss 30.00 € für RG902: keine gültige Bankverbindung'], 'https://hcm.example/vorschuss?tab=dateien');
+
+        $this->assertSame('Vorschüsse: neue SEPA-Datei zum Hochladen', $betreff);
+        $this->assertStringContainsString('RheinGedeck GmbH: 2 Vorschüsse, 120,50 €', $text);
+        $this->assertStringContainsString('keine gültige Bankverbindung', $html);
+        $this->assertStringNotContainsString('DE89', $text . $html, 'keine IBAN in der Mail');
+    }
+
     public function test_entscheiden_nicht_wenn_schon_in_einer_sepa_datei(): void
     {
         $e = $this->ma();

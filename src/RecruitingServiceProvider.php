@@ -22,6 +22,7 @@ class RecruitingServiceProvider extends ServiceProvider
                 \Platform\Recruiting\Console\Commands\ProcessAutoPilotApplicants::class,
                 \Platform\Recruiting\Console\Commands\LohnParkenFreigeben::class,
                 \Platform\Recruiting\Console\Commands\PersonalreportSenden::class,
+                \Platform\Recruiting\Console\Commands\VorschussSepaLauf::class,
                 \Platform\Recruiting\Console\Commands\SyncContactPhonesCommand::class,
                 \Platform\Recruiting\Console\Commands\DispatchAutoPilotApplicants::class,
                 \Platform\Recruiting\Console\Commands\EnrichInboxApplicants::class,
@@ -341,6 +342,14 @@ class RecruitingServiceProvider extends ServiceProvider
         // Taeglicher Personalreport (Markus 19.11.2026): Mo–Fr 08:00 deutscher Zeit. No-op, solange
         // er in Statistik → Mitarbeiter → Einstellungen nicht eingeschaltet ist; hoechstens ein
         // Versand pro Tag (Merker im Kommando).
+        // Vorschuss (Markus 11.11.2026): täglich 17 Uhr die freigegebenen Vorschüsse je Firma zu einer
+        // SEPA-Datei bündeln und Hinweis senden. No-op, solange der Vorschuss ausgeschaltet ist.
+        Schedule::command('recruiting:vorschuss-sepa')
+            ->dailyAt('17:00')
+            ->timezone('Europe/Berlin')
+            ->withoutOverlapping(30)
+            ->runInBackground();
+
         Schedule::command('recruiting:personalreport')
             ->weekdays()
             ->dailyAt('08:00')

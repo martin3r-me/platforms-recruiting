@@ -36,6 +36,9 @@ Route::get('/statistik', \Platform\Recruiting\Livewire\Statistics\Index::class)
     ->name('recruiting.statistics.index');
 Route::get('/statistik/mitarbeiter', \Platform\Recruiting\Livewire\Statistics\Mitarbeiter::class)
     ->name('recruiting.statistics.employees');
+// Vorschüsse (Clara/Markus 20.11.2026): Freigabe, Büro-Vorschuss, SEPA-Dateien. Eventzugang/Schulungskonten: Routen-Sperre.
+Route::get('/vorschuss', \Platform\Recruiting\Livewire\Vorschuss\Index::class)
+    ->name('recruiting.vorschuss.index');
 
 // Stellen
 Route::get('/positions', PositionIndex::class)->name('recruiting.positions.index');
