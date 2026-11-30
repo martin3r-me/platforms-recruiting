@@ -9,20 +9,25 @@ use Platform\Recruiting\Models\RecIbanBeobachtung;
 
 /**
  * IBAN-Schutz (Sebastian 30.11.2026). Hört bewusst NICHT auf Änderungs-Ereignisse — die ließen sich umgehen
- * (Import, Datenbank, künftige Code-Wege). Stattdessen wird die IBAN, die gerade wirklich in der Akte steht,
- * beobachtet: beim täglichen Lauf, bei jeder Anforderung und beim Erzeugen der SEPA-Datei.
+ * (Import, Datenbank, künftige Code-Wege). Stattdessen wird die IBAN beobachtet, die gerade wirklich in der Akte
+ * steht: beim täglichen Lauf, bei jeder Anforderung, Freigabe und beim Erzeugen der SEPA-Datei.
  *
- *  - Neue IBAN einer Anstellung → Zeile mit „zuerst gesehen“; ersetzt sie eine frühere, bekommt der
- *    Mitarbeiter eine Nachricht (wenn eine Vorlage gewählt ist).
- *  - Vertraut ist eine IBAN, die seit der Frist (Standard 7 Tage) unverändert ist, oder die beim Start als
- *    Bestand aufgenommen wurde (Kommando mit --bestand).
+ *  - Je Anstellung ist immer genau EINE IBAN die aktuelle (höchstes `aktuell_seit`). Steht eine andere in der
+ *    Akte, wird sie zur aktuellen und ihre Uhr startet neu — auch wenn sie früher schon einmal da war
+ *    (Review 30.11.: sonst ließe sich eine Angreifer-IBAN kurz eintragen und nach der Frist „vorgealtert“
+ *    zurückholen). Jeder Wechsel bekommt eine Nachricht an den Mitarbeiter und steht in der Büro-Meldung.
+ *  - Vertraut ist die aktuelle IBAN, wenn sie seit der Frist (Standard 7 Tage) ununterbrochen die aktuelle ist,
+ *    oder wenn sie beim Start als Bestand aufgenommen wurde und seitdem nie gewechselt hat.
+ *  - Nachrichten werden nur verschickt, wo `$senden` gesetzt ist (Läufe und Aktionen außerhalb von
+ *    Datenbank-Sperren); sonst bleibt sie „offen“ und geht beim nächsten Versand-Lauf raus.
  *
- * Gespeichert wird nur ein Hash und eine Maske, nie die IBAN selbst.
+ * Gespeichert wird nur ein Fingerabdruck (HMAC mit dem App-Schlüssel) und eine Maske, nie die IBAN selbst.
  */
 class IbanWache
 {
     public const SETTING_FRIST_TAGE = 'vorschuss_iban_frist_tage';
     public const STANDARD_FRIST_TAGE = 7;
+    public const OFFEN = 'offen';
 
     public function __construct(
         private readonly VorschussEinstellungen $einstellungen,
@@ -31,7 +36,13 @@ class IbanWache
 
     public static function hash(string $iban): string
     {
-        return hash('sha256', 'rec-iban|' . Iban::normal($iban));
+        $schluessel = '';
+        try {
+            $schluessel = (string) config('app.key', '');
+        } catch (\Throwable) {
+        }
+
+        return hash_hmac('sha256', 'rec-iban|' . Iban::normal($iban), 'rec-iban-schutz|' . $schluessel);
     }
 
     /** „DE89 •••• •••• 3000“ — reicht zum Wiedererkennen, verrät die Nummer nicht. */
@@ -42,41 +53,71 @@ class IbanWache
         return strlen($n) < 8 ? '••••' : substr($n, 0, 4) . ' •••• •••• ' . substr($n, -4);
     }
 
+    /** Die gerade aktuelle Beobachtung der Anstellung (ohne etwas zu schreiben). */
+    public static function aktuelle(int $employeeId): ?RecIbanBeobachtung
+    {
+        return RecIbanBeobachtung::query()->where('rec_employee_id', $employeeId)
+            ->orderByDesc('aktuell_seit')->orderByDesc('id')->first();
+    }
+
     /**
-     * Die aktuelle IBAN der Anstellung festhalten. null ohne gültige IBAN.
-     * $bestand: beim ersten Start alle vorhandenen IBANs als vertraut aufnehmen (nur wenn die Anstellung noch
-     * gar keine Beobachtung hat).
+     * Die IBAN in der Akte festhalten und zur aktuellen machen. null ohne gültige IBAN.
+     *
+     * @param bool $bestand beim ersten Start: Anstellungen OHNE jede Beobachtung bekommen ihre IBAN als vertraut
+     * @param bool $senden  Nachricht an den Mitarbeiter jetzt schicken (sonst bleibt sie offen)
      */
-    public function beobachte(RecEmployee $e, \DateTimeInterface $jetzt, bool $bestand = false): ?RecIbanBeobachtung
+    public function beobachte(RecEmployee $e, \DateTimeInterface $jetzt, bool $bestand = false, bool $senden = false): ?RecIbanBeobachtung
     {
         $iban = Iban::normal((string) ($e->iban ?? ''));
         if (!Iban::gueltig($iban)) {
             return null;
         }
         $hash = self::hash($iban);
-        $vorhanden = RecIbanBeobachtung::query()->where('rec_employee_id', $e->id)->where('iban_hash', $hash)->first();
-        if ($vorhanden !== null) {
-            return $vorhanden;
-        }
-        $frueher = RecIbanBeobachtung::query()->where('rec_employee_id', $e->id)->exists();
-        try {
-            $neu = RecIbanBeobachtung::create([
-                'rec_employee_id'   => (int) $e->id,
-                'iban_hash'         => $hash,
-                'iban_maske'        => self::maske($iban),
-                'zuerst_gesehen_at' => $jetzt,
-                'bestand'           => $bestand && !$frueher,
-            ]);
-        } catch (QueryException) {
-            // Zwei Läufe gleichzeitig: der andere war schneller.
-            return RecIbanBeobachtung::query()->where('rec_employee_id', $e->id)->where('iban_hash', $hash)->first();
-        }
-        if ($frueher) {
-            Log::notice('recruiting.iban.neu', ['employee_id' => $e->id, 'maske' => $neu->iban_maske]);
-            $this->benachrichtige($e, $neu);
+        $aktuell = self::aktuelle((int) $e->id);
+
+        if ($aktuell !== null && hash_equals((string) $aktuell->iban_hash, $hash)) {
+            if ($senden && $aktuell->benachrichtigung === self::OFFEN) {
+                $this->benachrichtige((int) $e->id, $aktuell);
+            }
+
+            return $aktuell;
         }
 
-        return $neu;
+        // Neue IBAN oder Wechsel zurück zu einer früheren: sie wird die aktuelle, die Uhr startet neu.
+        $erste = $aktuell === null;
+        $zeile = RecIbanBeobachtung::query()->where('rec_employee_id', $e->id)->where('iban_hash', $hash)->first();
+        try {
+            if ($zeile === null) {
+                $zeile = RecIbanBeobachtung::create([
+                    'rec_employee_id'   => (int) $e->id,
+                    'iban_hash'         => $hash,
+                    'iban_maske'        => self::maske($iban),
+                    'zuerst_gesehen_at' => $jetzt,
+                    'aktuell_seit'      => $jetzt,
+                    'bestand'           => $bestand && $erste,
+                    'benachrichtigung'  => $erste ? null : self::OFFEN,
+                ]);
+            } else {
+                $zeile->update([
+                    'aktuell_seit'      => $jetzt,
+                    'bestand'           => false,
+                    'benachrichtigung'  => self::OFFEN,
+                    'benachrichtigt_at' => null,
+                    'buero_gemeldet_at' => null,
+                ]);
+            }
+        } catch (QueryException) {
+            return self::aktuelle((int) $e->id); // ein paralleler Lauf war schneller
+        }
+
+        if (!$erste) {
+            Log::notice('recruiting.iban.wechsel', ['employee_id' => $e->id, 'maske' => $zeile->iban_maske]);
+            if ($senden) {
+                $this->benachrichtige((int) $e->id, $zeile);
+            }
+        }
+
+        return $zeile->fresh();
     }
 
     public function fristTage(): int
@@ -84,15 +125,19 @@ class IbanWache
         return $this->einstellungen->ganzzahl(self::SETTING_FRIST_TAGE, self::STANDARD_FRIST_TAGE, 1, 60);
     }
 
-    /** Darf auf diese IBAN ohne Freigabe gezahlt werden? */
+    /** Darf auf diese IBAN ohne Freigeber gezahlt werden? Nur die aktuelle, und nur nach der Frist (oder Bestand). */
     public function vertraut(RecIbanBeobachtung $b, \DateTimeInterface $jetzt): bool
     {
+        $aktuell = self::aktuelle((int) $b->rec_employee_id);
+        if ($aktuell === null || (int) $aktuell->id !== (int) $b->id) {
+            return false;
+        }
         if ($b->bestand) {
             return true;
         }
 
-        return $b->zuerst_gesehen_at !== null
-            && $b->zuerst_gesehen_at->copy()->addDays($this->fristTage())->lessThanOrEqualTo($jetzt);
+        return $b->aktuell_seit !== null
+            && $b->aktuell_seit->copy()->addDays($this->fristTage())->lessThanOrEqualTo($jetzt);
     }
 
     /** Hinweis für Liste und Akte: null wenn vertraut, sonst „IBAN neu seit 28.11.“. */
@@ -102,20 +147,45 @@ class IbanWache
             return 'keine gültige IBAN';
         }
 
-        return $this->vertraut($b, $jetzt) ? null : 'IBAN neu seit ' . $b->zuerst_gesehen_at->copy()->setTimezone('Europe/Berlin')->format('d.m.');
+        return $this->vertraut($b, $jetzt) ? null : 'IBAN neu seit ' . $b->aktuell_seit->copy()->setTimezone('Europe/Berlin')->format('d.m.');
     }
 
-    private function benachrichtige(RecEmployee $e, RecIbanBeobachtung $b): void
+    /** Offene Nachrichten schicken (Läufe). @return int verschickt oder versucht */
+    public function offeneSenden(): int
     {
+        $n = 0;
+        foreach (RecIbanBeobachtung::query()->where('benachrichtigung', self::OFFEN)->orderBy('id')->limit(500)->get() as $b) {
+            $aktuell = self::aktuelle((int) $b->rec_employee_id);
+            if ($aktuell === null || (int) $aktuell->id !== (int) $b->id) {
+                $b->update(['benachrichtigung' => 'ueberholt']);
+                continue;
+            }
+            $this->benachrichtige((int) $b->rec_employee_id, $b);
+            $n++;
+        }
+
+        return $n;
+    }
+
+    /** Volles Modell frisch laden: Teil-Modelle (Liste, Lauf) hätten kein Telefon/Portal und meldeten „inaktiv“. */
+    private function benachrichtige(int $employeeId, RecIbanBeobachtung $b): void
+    {
+        $e = RecEmployee::query()->find($employeeId);
+        if ($e === null) {
+            $b->update(['benachrichtigung' => 'ohne_akte']);
+
+            return;
+        }
         try {
             $status = ($this->sender ?? app(IbanHinweisSender::class))->sende($e);
         } catch (\Throwable $ex) {
-            Log::warning('recruiting.iban.hinweis_fehler', ['employee_id' => $e->id, 'fehler' => $ex::class]);
+            Log::warning('recruiting.iban.hinweis_fehler', ['employee_id' => $employeeId, 'fehler' => $ex::class]);
             $status = 'failed';
         }
         $b->update([
             'benachrichtigt_at' => IbanHinweisSender::istErfolg($status) ? now() : null,
-            'benachrichtigung'  => mb_substr($status, 0, 30),
+            // Ein vorübergehender Fehler wird beim nächsten Lauf wiederholt.
+            'benachrichtigung'  => $status === IbanHinweisSender::STATUS_FAILED ? self::OFFEN : mb_substr($status, 0, 30),
         ]);
     }
 }

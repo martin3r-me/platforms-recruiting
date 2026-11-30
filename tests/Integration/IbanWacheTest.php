@@ -45,6 +45,7 @@ class IbanWacheTest extends TestCase
             '2026_05_22_000001_add_personnel_number_to_rec_employees',
             '2026_11_30_000001_create_rec_vorschuss_tables',
             '2026_11_30_000002_create_rec_iban_beobachtungen',
+            '2026_02_09_000008_create_rec_applicant_settings_table',
         ] as $name) {
             (require "{$own}/database/migrations/{$name}.php")->up();
         }
@@ -61,6 +62,7 @@ class IbanWacheTest extends TestCase
     {
         Capsule::table('rec_iban_beobachtungen')->delete();
         Capsule::table('rec_employees')->delete();
+        Capsule::table('rec_applicant_settings')->delete();
         Carbon::setTestNow('2026-11-30 10:00:00');
         Container::getInstance()->instance('log', new class {
             public array $zeilen = [];
@@ -80,6 +82,8 @@ class IbanWacheTest extends TestCase
         $this->einst = new class extends VorschussEinstellungen {
             public int $frist = 7;
             public function ganzzahl(string $key, int $standard, int $min, int $max): int { return $this->frist; }
+            public function teamId(): int { return 1; }
+            public function mailEmpfaenger(): array { return ['buero@rg.de']; }
         };
     }
 
@@ -106,18 +110,56 @@ class IbanWacheTest extends TestCase
         $e = $this->ma(1, 'DE89 3704 0044 0532 0130 00');
         $w = $this->wache();
 
-        $erst = $w->beobachte($e, now());
+        $erst = $w->beobachte($e, now(), false, true);
         $this->assertSame('DE89 •••• •••• 3000', $erst->iban_maske);
+        $this->assertNull($erst->benachrichtigung);
         $this->assertSame([], $this->sender->an, 'erste IBAN einer Anstellung: keine Nachricht');
-        $this->assertSame($erst->id, $w->beobachte($e, now())->id, 'dieselbe IBAN: dieselbe Zeile');
+        $this->assertSame($erst->id, $w->beobachte($e, now(), false, true)->id, 'dieselbe IBAN: dieselbe Zeile');
 
         Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
-        $neu = $w->beobachte($e->fresh(), now());
+        $neu = $w->beobachte($e->fresh(), now(), false, true);
         $this->assertNotSame($erst->id, $neu->id);
         $this->assertSame([1], $this->sender->an, 'Wechsel: Nachricht an den Mitarbeiter');
         $this->assertSame('sent', $neu->fresh()->benachrichtigung);
         $this->assertNotNull($neu->fresh()->benachrichtigt_at);
         $this->assertStringNotContainsString('AT61190430', json_encode(Capsule::table('rec_iban_beobachtungen')->get()), 'nie die IBAN speichern');
+    }
+
+    public function test_ohne_senden_bleibt_die_nachricht_offen_und_geht_beim_lauf_raus(): void
+    {
+        $e = $this->ma(1, 'DE89370400440532013000');
+        $w = $this->wache();
+        $w->beobachte($e, now());
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
+
+        $neu = $w->beobachte($e->fresh(), now()); // z. B. innerhalb einer Datenbank-Sperre
+        $this->assertSame(IbanWache::OFFEN, $neu->benachrichtigung);
+        $this->assertSame([], $this->sender->an);
+
+        $this->assertSame(1, $w->offeneSenden());
+        $this->assertSame([1], $this->sender->an);
+        $this->assertSame('sent', $neu->fresh()->benachrichtigung);
+        $this->assertSame(0, $w->offeneSenden(), 'nichts doppelt');
+    }
+
+    public function test_fehlgeschlagene_nachricht_wird_wiederholt_ueberholte_nicht(): void
+    {
+        $e = $this->ma(1, 'DE89370400440532013000');
+        $w = $this->wache();
+        $w->beobachte($e, now());
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
+        $this->sender->status = 'failed';
+        $neu = $w->beobachte($e->fresh(), now(), false, true);
+        $this->assertSame(IbanWache::OFFEN, $neu->fresh()->benachrichtigung, 'Fehler: bleibt offen');
+
+        // Inzwischen eine dritte IBAN: die offene Nachricht zur zweiten ist überholt, die dritte geht raus.
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'GB82WEST12345698765432']);
+        $dritte = $w->beobachte($e->fresh(), now()->addMinute());
+        $this->sender->status = 'sent';
+        $this->sender->an = [];
+        $this->assertSame(1, $w->offeneSenden());
+        $this->assertSame('ueberholt', $neu->fresh()->benachrichtigung);
+        $this->assertSame('sent', $dritte->fresh()->benachrichtigung);
     }
 
     public function test_ohne_vorlage_wird_der_status_festgehalten(): void
@@ -127,10 +169,37 @@ class IbanWacheTest extends TestCase
         $w = $this->wache();
         $w->beobachte($e, now());
         Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
-        $neu = $w->beobachte($e->fresh(), now());
+        $neu = $w->beobachte($e->fresh(), now(), false, true);
 
         $this->assertSame('nicht_konfiguriert', $neu->fresh()->benachrichtigung);
         $this->assertNull($neu->fresh()->benachrichtigt_at);
+    }
+
+    public function test_zuruecktauschen_startet_die_uhr_neu(): void
+    {
+        $w = $this->wache();
+        $e = $this->ma(1, 'DE89370400440532013000');
+        $alt = $w->beobachte($e, now(), true); // Bestand
+        $this->assertTrue($w->vertraut($alt, now()));
+
+        // Angreifer-IBAN kurz eingetragen und über die Frist liegen gelassen …
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
+        $fremd = $w->beobachte($e->fresh(), now());
+        $this->assertFalse($w->vertraut($alt->fresh(), now()), 'die alte ist nicht mehr die aktuelle');
+        Carbon::setTestNow('2026-12-10 10:00:00');
+        $this->assertTrue($w->vertraut($fremd->fresh(), now()), 'nach der Frist vertraut — solange sie gilt');
+
+        // … dann zurück auf die alte und wieder auf die fremde: beide fangen von vorn an.
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'DE89370400440532013000']);
+        $zurueck = $w->beobachte($e->fresh(), now());
+        $this->assertSame($alt->id, $zurueck->id);
+        $this->assertFalse((bool) $zurueck->bestand, 'Bestand gilt nach einem Wechsel nicht mehr');
+        $this->assertFalse($w->vertraut($zurueck, now()));
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
+        $wieder = $w->beobachte($e->fresh(), now()->addMinute());
+        $this->assertSame($fremd->id, $wieder->id);
+        $this->assertFalse($w->vertraut($wieder, now()->addDays(6)), 'keine vorgealterte Frist');
+        $this->assertTrue($w->vertraut($wieder, now()->addDays(7)->addMinute()));
     }
 
     public function test_vertraut_erst_nach_der_frist_oder_als_bestand(): void
@@ -165,5 +234,92 @@ class IbanWacheTest extends TestCase
     {
         $this->assertSame(IbanWache::hash('DE89 3704 0044 0532 0130 00'), IbanWache::hash('de89370400440532013000'));
         $this->assertNotSame(IbanWache::hash('DE89370400440532013000'), IbanWache::hash('AT611904300234573201'));
+    }
+
+    /** Kommando wie vom Scheduler: echte Command-Klasse, Abhängigkeiten aus dem Container. */
+    private function lauf(array $optionen, ?object $mails = null): array
+    {
+        $c = Container::getInstance();
+        $laravel = new class extends Container {
+            public function runningUnitTests(): bool { return true; }
+        };
+        $laravel->instance(VorschussEinstellungen::class, $this->einst);
+        $laravel->instance(IbanWache::class, $this->wache());
+        $mails ??= new class extends \Platform\Recruiting\Services\Vorschuss\SicherheitsMail {
+            public array $gesendet = [];
+            public function senden(int $teamId, array $an, string $betreff, string $text, string $tag): int
+            {
+                $this->gesendet[] = compact('an', 'betreff', 'text', 'tag');
+
+                return count($an);
+            }
+        };
+        $c->instance(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class, $mails);
+        $cmd = new \Platform\Recruiting\Console\Commands\IbanWacheLauf();
+        $cmd->setLaravel($laravel);
+        $out = new \Symfony\Component\Console\Output\BufferedOutput();
+        try {
+            $code = $cmd->run(new \Symfony\Component\Console\Input\ArrayInput($optionen), $out);
+        } finally {
+            $c->forgetInstance(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class);
+        }
+
+        return [$code, $out->fetch(), $mails];
+    }
+
+    public function test_bestand_nur_einmal(): void
+    {
+        $this->ma(1, 'DE89370400440532013000');
+        [$code] = $this->lauf(['--bestand' => true]);
+        $this->assertSame(0, $code);
+        $this->assertTrue((bool) IbanWache::aktuelle(1)->bestand);
+
+        // Neuer Mitarbeiter später: ein zweiter --bestand würde ihm die Frist schenken.
+        $this->ma(2, 'AT611904300234573201');
+        [$code, $text] = $this->lauf(['--bestand' => true]);
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('--force', $text);
+        $this->assertNull(IbanWache::aktuelle(2), 'nichts aufgenommen');
+
+        [$code] = $this->lauf([]);
+        $this->assertSame(0, $code);
+        $this->assertFalse((bool) IbanWache::aktuelle(2)->bestand, 'normaler Lauf: mit Frist');
+    }
+
+    public function test_bueromeldung_nur_wechsel_und_nur_einmal(): void
+    {
+        $e = $this->ma(1, 'DE89370400440532013000');
+        Capsule::table('rec_employees')->where('id', 1)->update(['personnel_number' => 'RG1']);
+        $this->ma(2, 'DE89370400440532013000'); // nur erste IBAN, kein Wechsel
+        $this->lauf([]);
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
+
+        [$code, , $mails] = $this->lauf(['--buero' => true]);
+        $this->assertSame(0, $code);
+        $this->assertSame([1], $this->sender->an, 'Mitarbeiter benachrichtigt (offene Nachricht im Lauf)');
+        $this->assertCount(1, $mails->gesendet);
+        $this->assertSame(['buero@rg.de', null], $mails->gesendet[0]['an'], 'Büro + Freigeber (hier keiner)');
+        $this->assertStringContainsString('RG1: neue IBAN AT61 •••• •••• 3201', $mails->gesendet[0]['text']);
+        $this->assertStringContainsString('Mitarbeiter benachrichtigt', $mails->gesendet[0]['text']);
+        $this->assertStringNotContainsString('1904300234', $mails->gesendet[0]['text']);
+        $this->assertSame(1, substr_count($mails->gesendet[0]['text'], ': neue IBAN '), 'Anstellung 2 ohne Wechsel nicht drin');
+
+        [, , $mails] = $this->lauf(['--buero' => true]);
+        $this->assertSame([], $mails->gesendet, 'schon gemeldet');
+    }
+
+    public function test_bueromeldung_bleibt_offen_wenn_nichts_rausging(): void
+    {
+        $this->ma(1, 'DE89370400440532013000');
+        $this->lauf([]);
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
+        $kaputt = new class extends \Platform\Recruiting\Services\Vorschuss\SicherheitsMail {
+            public array $gesendet = [];
+            public function senden(int $teamId, array $an, string $betreff, string $text, string $tag): int { return 0; }
+        };
+        [$code] = $this->lauf(['--buero' => true], $kaputt);
+        $this->assertSame(1, $code);
+        [, , $mails] = $this->lauf(['--buero' => true]);
+        $this->assertCount(1, $mails->gesendet, 'beim nächsten Lauf erneut');
     }
 }

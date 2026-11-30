@@ -67,12 +67,19 @@ class VorschussLaeufe
                 }
                 // IBAN-Schutz: nur auf die IBAN, auf die freigegeben wurde. Steht inzwischen eine andere in der
                 // Akte (egal auf welchem Weg), geht der Vorschuss zurück zur Prüfung.
-                ($this->wache ?? new IbanWache($this->einstellungen))->beobachte($emp, $jetzt);
+                $wache = $this->wache ?? new IbanWache($this->einstellungen);
+                $beob = $wache->beobachte($emp, $jetzt, false, true);
                 if ($v->iban_hash === null || !hash_equals((string) $v->iban_hash, IbanWache::hash($iban))) {
+                    $notiz = trim(((string) $v->notiz) . ' · IBAN nach der Freigabe geändert – bitte neu prüfen', ' ·');
                     RecVorschuss::query()->whereKey($v->id)->whereNull('rec_vorschuss_lauf_id')->where('status', RecVorschuss::FREIGEGEBEN)
-                        ->update(['status' => RecVorschuss::ANGEFORDERT, 'iban_hash' => null, 'notiz' => 'IBAN nach der Freigabe geändert – bitte neu prüfen']);
+                        ->update(['status' => RecVorschuss::ANGEFORDERT, 'iban_hash' => null, 'notiz' => mb_substr($notiz, 0, 255)]);
                     $probleme[] = 'Vorschuss ' . SepaUeberweisung::betrag($v->zaehltCent()) . ' € für ' . trim((string) $emp->personnel_number) . ': IBAN seit der Freigabe geändert – zurück zur Prüfung, nicht in der Datei.';
                     continue;
+                }
+                if ($beob !== null && !$wache->vertraut($beob, $jetzt)) {
+                    // Vom Freigeber auf eine neue IBAN freigegeben: zahlt, steht aber zur Kontrolle in der Mail.
+                    $probleme[] = 'Hinweis: Vorschuss ' . SepaUeberweisung::betrag($v->zaehltCent()) . ' € für ' . trim((string) $emp->personnel_number)
+                        . ' geht auf eine neue IBAN (' . $beob->iban_maske . '), freigegeben von ' . ($v->entschieden_von ?: 'unbekannt') . '.';
                 }
                 $posten[] = [
                     'id'    => 'V' . $v->id,
@@ -89,7 +96,9 @@ class VorschussLaeufe
 
             // Firmenkonto seit der letzten Datei anders? Fällt auch auf, wenn es an der Einstellungsseite
             // vorbei geändert wurde (Datenbank) — dann steht es in der Hinweis-Mail.
-            $letztesKonto = RecVorschussLauf::query()->where('firma', $firma)->whereNull('verworfen_at')->whereNotNull('konto_hash')->orderByDesc('id')->value('konto_hash');
+            $letztesKonto = RecVorschussLauf::query()->where('firma', $firma)->whereNull('verworfen_at')->whereNotNull('konto_hash')
+                ->when($team > 0, fn ($q) => $q->where(fn ($t) => $t->whereNull('team_id')->orWhere('team_id', $team)))
+                ->orderByDesc('id')->value('konto_hash');
             if ($letztesKonto !== null && !hash_equals((string) $letztesKonto, IbanWache::hash($konto['iban']))) {
                 $probleme[] = "{$firmenName}: zahlendes Konto seit der letzten Datei geändert (jetzt " . IbanWache::maske($konto['iban']) . ') – bitte vor dem Hochladen prüfen.';
             }
@@ -125,6 +134,13 @@ class VorschussLaeufe
                 Log::warning('recruiting.vorschuss.lauf_verworfen', ['firma' => $firma, 'fehler' => $ex::class]);
                 $probleme[] = "{$firmenName}: Datei konnte nicht erzeugt werden – der nächste Lauf versucht es wieder.";
             }
+        }
+
+        // Offene Nachrichten „Bankverbindung geändert“ nachholen (außerhalb jeder Sperre).
+        try {
+            ($this->wache ?? new IbanWache($this->einstellungen))->offeneSenden();
+        } catch (\Throwable $ex) {
+            Log::warning('recruiting.iban.offene_senden_fehler', ['fehler' => $ex::class]);
         }
 
         return ['laeufe' => $laeufe, 'probleme' => $probleme];

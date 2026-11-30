@@ -14,6 +14,8 @@ class RecIbanBeobachtung extends Model
     protected $casts = [
         'zuerst_gesehen_at' => 'datetime',
         'benachrichtigt_at' => 'datetime',
+        'aktuell_seit'      => 'datetime',
+        'buero_gemeldet_at' => 'datetime',
         'bestand'           => 'boolean',
     ];
 }

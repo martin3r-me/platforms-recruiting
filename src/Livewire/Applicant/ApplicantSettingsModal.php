@@ -108,7 +108,7 @@ class ApplicantSettingsModal extends Component
     {
         $teamId = Auth::user()->currentTeam->id;
         $this->settingsModel = RecApplicantSettings::getOrCreateForTeam($teamId);
-        $this->settings = array_merge(RecApplicantSettings::DEFAULT_SETTINGS, $this->settingsModel->settings ?? []);
+        $this->settings = self::ohneGesperrte(array_merge(RecApplicantSettings::DEFAULT_SETTINGS, $this->settingsModel->settings ?? []));
         $this->geladen = $this->settings;
 
         $this->teamUsers = Auth::user()->currentTeam->users()->orderBy('name')->get()->toArray();
@@ -308,6 +308,34 @@ class ApplicantSettingsModal extends Component
         ];
     }
 
+    /**
+     * Schlüssel, die dieses Fenster nie schreibt, weil sie eine eigene, gesperrte Maske haben: Freigeber und Versandweg
+     * (Dispo), Zeiterfassung, und alles zu Vorschuss, Firmenkonten, IBAN-Schutz und Wäsche-Preisen (IBAN-Schutz
+     * 30.11.2026 — sonst ließe sich über $wire.set an der Freigeber-Sperre vorbei das zahlende Konto umstellen).
+     *
+     * @param list<string> $vorhanden
+     * @return list<string>
+     */
+    public static function gesperrteSchluessel(array $vorhanden): array
+    {
+        $fest = [DispoJobVersandweg::SETTING_AKTIV, DispoJobVersandweg::SETTING_FREIGEBER, ZeitSchalter::SETTING_AKTIV, ZeitSchalter::SETTING_ENTSPERREN, \Platform\Recruiting\Services\Zeit\Waesche\WaescheKatalog::SETTING];
+        $dynamisch = array_filter($vorhanden, static fn ($k) => is_string($k) && str_starts_with($k, 'vorschuss_'));
+
+        return array_values(array_unique([...$fest, ...$dynamisch]));
+    }
+
+    /** Gesperrte Vorschuss-/Wäsche-Werte gar nicht erst ins Fenster (und damit in den Browser) geben. */
+    private static function ohneGesperrte(array $settings): array
+    {
+        foreach (array_keys($settings) as $k) {
+            if ((is_string($k) && str_starts_with($k, 'vorschuss_')) || $k === \Platform\Recruiting\Services\Zeit\Waesche\WaescheKatalog::SETTING) {
+                unset($settings[$k]);
+            }
+        }
+
+        return $settings;
+    }
+
     public function save(): void
     {
         $this->gespeichert = false;
@@ -351,7 +379,7 @@ class ApplicantSettingsModal extends Component
         // veralteten Fenster ungeprueft zurueck. Deshalb immer der gespeicherte Stand —
         // fehlt ein Schluessel dort, fehlt er auch danach.
         $gespeichert = (array) ($this->settingsModel->fresh()?->settings ?? []);
-        foreach ([DispoJobVersandweg::SETTING_AKTIV, DispoJobVersandweg::SETTING_FREIGEBER, ZeitSchalter::SETTING_AKTIV, ZeitSchalter::SETTING_ENTSPERREN] as $schluessel) {
+        foreach (self::gesperrteSchluessel(array_keys([...$gespeichert, ...$this->settings])) as $schluessel) {
             if (array_key_exists($schluessel, $gespeichert)) {
                 $this->settings[$schluessel] = $gespeichert[$schluessel];
             } else {
@@ -359,7 +387,7 @@ class ApplicantSettingsModal extends Component
             }
         }
 
-        // Nur Geändertes auf den frischen Stand (siehe $geladen). Die vier gesperrten Schlüssel oben stehen
+        // Nur Geändertes auf den frischen Stand (siehe $geladen). Die gesperrten Schlüssel oben stehen
         // in $this->settings schon auf dem gespeicherten Stand und gelten damit nie als geändert.
         $neu = array_merge(RecApplicantSettings::DEFAULT_SETTINGS, $gespeichert);
         foreach ($this->settings as $schluessel => $wert) {
@@ -367,7 +395,7 @@ class ApplicantSettingsModal extends Component
                 $neu[$schluessel] = $wert;
             }
         }
-        foreach ([DispoJobVersandweg::SETTING_AKTIV, DispoJobVersandweg::SETTING_FREIGEBER, ZeitSchalter::SETTING_AKTIV, ZeitSchalter::SETTING_ENTSPERREN] as $schluessel) {
+        foreach (self::gesperrteSchluessel(array_keys([...$gespeichert, ...$neu])) as $schluessel) {
             if (array_key_exists($schluessel, $gespeichert)) {
                 $neu[$schluessel] = $gespeichert[$schluessel];
             } else {
@@ -376,7 +404,7 @@ class ApplicantSettingsModal extends Component
         }
         $this->settingsModel->settings = $neu;
         $this->settingsModel->save();
-        $this->settings = array_merge(RecApplicantSettings::DEFAULT_SETTINGS, $neu);
+        $this->settings = self::ohneGesperrte(array_merge(RecApplicantSettings::DEFAULT_SETTINGS, $neu));
         $this->geladen = $this->settings;
 
         if ($vorher !== $this->settings[HrEinstellungen::NOTFALL_WEG]) {

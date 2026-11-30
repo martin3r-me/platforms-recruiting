@@ -72,6 +72,29 @@ class DispoSettingsVersandwegTest extends TestCase
         foreach (['rec_applicant_settings', 'rec_employee_hr_data', 'rec_employees'] as $t) {
             Capsule::table($t)->delete();
         }
+        Container::getInstance()->instance('log', new class {
+            public function __call($m, $a) {}
+        });
+        Facade::clearResolvedInstance('log');
+        $this->mails = new class extends \Platform\Recruiting\Services\Vorschuss\SicherheitsMail {
+            public array $gesendet = [];
+            public function senden(int $teamId, array $an, string $betreff, string $text, string $tag): int
+            {
+                $this->gesendet[] = compact('an', 'betreff', 'text', 'tag');
+
+                return count($an);
+            }
+        };
+        Container::getInstance()->instance(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class, $this->mails);
+    }
+
+    private object $mails;
+
+    protected function tearDown(): void
+    {
+        Container::getInstance()->forgetInstance(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class);
+        Container::getInstance()->forgetInstance('log');
+        Facade::clearResolvedInstance('log');
     }
 
     private static function komponente(?string $email, array $props = [], ?array $plattformNutzer = null): Settings
@@ -385,6 +408,24 @@ class DispoSettingsVersandwegTest extends TestCase
         $s = self::frisch();
         $this->assertFalse(DispoJobVersandweg::aktiv($s));
         $this->assertSame('clara@rg.de', DispoJobVersandweg::freigeberEmail($s));
+        $this->assertCount(1, $this->mails->gesendet, 'Freigeber-Wechsel wird gemeldet');
+        $this->assertContains('markus@rg.de', $this->mails->gesendet[0]['an'], 'der alte Freigeber erfährt es');
+        $this->assertContains('clara@rg.de', $this->mails->gesendet[0]['an']);
+
+        $this->mails->gesendet = [];
+        self::komponente('clara@rg.de', ['versandwegAktiv' => '', 'freigeberEmail' => 'clara@rg.de'])->save();
+        $this->assertSame([], $this->mails->gesendet, 'unverändert: keine Mail');
+    }
+
+    public function test_sich_selbst_als_freigeber_eintragen_wird_gemeldet(): void
+    {
+        self::einstellungen([\Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::SETTING_MAIL => ['buero@rg.de']]);
+        self::komponente('dieb@rg.de', ['freigeberEmail' => 'dieb@rg.de'], ['dieb@rg.de'])->save();
+
+        $this->assertSame('dieb@rg.de', DispoJobVersandweg::freigeberEmail(self::frisch()));
+        $this->assertCount(1, $this->mails->gesendet);
+        $this->assertContains('buero@rg.de', $this->mails->gesendet[0]['an'], 'die Vorschuss-Empfänger erfahren es');
+        $this->assertStringContainsString('jetzt: dieb@rg.de', $this->mails->gesendet[0]['text']);
     }
 
     public function test_freigeber_leeren_gibt_die_einstellung_wieder_frei(): void

@@ -77,6 +77,19 @@ class VorschussEinstellungen
         return ($inhaber === '' || !Iban::gueltig($iban)) ? null : ['inhaber' => $inhaber, 'iban' => $iban, 'bic' => $bic];
     }
 
+    /**
+     * Darf diese Person auf eine NEUE IBAN freigeben bzw. einen Büro-Vorschuss auf eine neue IBAN anlegen?
+     * Nur der eingetragene Freigeber (Review 30.11.: sonst könnte ein HCM-Nutzer IBAN ändern und gleich selbst
+     * auszahlen). Ohne Freigeber: niemand — dann wartet der Vorschuss das Ende der Frist ab.
+     */
+    public function istFreigeber(?string $email): bool
+    {
+        $freigeber = mb_strtolower(trim((string) ($this->wert(\Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobVersandweg::SETTING_FREIGEBER) ?? '')));
+        $email = mb_strtolower(trim((string) $email));
+
+        return $freigeber !== '' && $email !== '' && hash_equals($freigeber, $email);
+    }
+
     /** Ganzzahlige Einstellung mit Standard und Grenzen; Unsinn heißt Standard. */
     public function ganzzahl(string $key, int $standard, int $min, int $max): int
     {

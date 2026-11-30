@@ -59,6 +59,9 @@ class VorschussTest extends ZeitTestCase
             public function ohneFreigabe(): bool { return $this->ohne; }
             public function teamId(): int { return 1101; }
             public function prozent(bool $s6): int { return $s6 ? 70 : 80; }
+            public ?string $freigeber = null;
+            public function istFreigeber(?string $email): bool { return $this->freigeber !== null && $email === $this->freigeber; }
+            public function ganzzahl(string $key, int $standard, int $min, int $max): int { return $standard; }
         };
         $this->ampel = new class extends AkteAmpel {
             public bool $gruen = true;
@@ -174,6 +177,7 @@ class VorschussTest extends ZeitTestCase
     public function test_anfordern_bis_zur_grenze_und_freigabe(): void
     {
         $e = $this->ma();
+        $this->vertraut(901);
         $this->schicht(901, '2026-11-05', 300);
         $this->schicht(901, '2026-11-06', 300); // zusammen 10 h ohne Regelpause → 120 €
         $d = $this->dienst();
@@ -195,13 +199,13 @@ class VorschussTest extends ZeitTestCase
         $this->assertSame(2000, $this->rechner()->rechne($e, now())['verfuegbarCent'], 'Kürzung gibt 20 € wieder frei');
     }
 
-    /** Vertraute IBAN: als Bestand aufgenommen (oder seit der Frist unverändert). */
-    private function vertraut(int $person): void
+    /** Vertraute IBAN: seit der Frist unverändert die aktuelle (aktuell_seit weit zurück). */
+    private function vertraut(int $person, string $iban = 'DE89370400440532013000'): void
     {
-        Capsule::table('rec_iban_beobachtungen')->insert([
-            'rec_employee_id' => $person, 'iban_hash' => \Platform\Recruiting\Services\Vorschuss\IbanWache::hash('DE89370400440532013000'),
-            'iban_maske' => 'DE89 •••• •••• 3000', 'zuerst_gesehen_at' => '2026-10-01 10:00:00', 'bestand' => false,
-            'created_at' => now(), 'updated_at' => now(),
+        Capsule::table('rec_iban_beobachtungen')->insertOrIgnore([
+            'rec_employee_id' => $person, 'iban_hash' => \Platform\Recruiting\Services\Vorschuss\IbanWache::hash($iban),
+            'iban_maske' => \Platform\Recruiting\Services\Vorschuss\IbanWache::maske($iban), 'zuerst_gesehen_at' => '2026-10-01 10:00:00',
+            'aktuell_seit' => '2026-10-01 10:00:00', 'bestand' => false, 'created_at' => now(), 'updated_at' => now(),
         ]);
     }
 
@@ -256,6 +260,7 @@ class VorschussTest extends ZeitTestCase
     public function test_freigabe_merkt_sich_die_aktuelle_iban(): void
     {
         $e = $this->ma();
+        $this->vertraut(901);
         $this->schicht(901, '2026-11-05', 300);
         $this->dienst()->anfordern($e, 3000, now(), 'Erika');
         $v = RecVorschuss::query()->first();
@@ -277,6 +282,7 @@ class VorschussTest extends ZeitTestCase
         // Büro: ohne Stunden-Grenze und ohne Akten-Prüfung, aber mit Notiz (und nicht bei „kein Vorschuss“)
         $this->ampel->gruen = false;
         $frei = $this->ma(902, 'RG902');
+        $this->vertraut(902);
         $this->assertSame('ungueltig', $d->anlegen($frei, 30000, '', now(), 'Clara'));
         $this->assertSame('ok', $d->anlegen($frei, 30000, 'Nachbuchung Oktober', now(), 'Clara'));
         $v = RecVorschuss::query()->first();
@@ -301,6 +307,8 @@ class VorschussTest extends ZeitTestCase
 
     private function freigegeben(int $person, string $firma, int $cent, array $extra = []): RecVorschuss
     {
+        $this->vertraut($person);
+
         return RecVorschuss::create($extra + ['rec_employee_id' => $person, 'firma' => $firma, 'monat' => '2026-11', 'quelle' => 'portal',
             'status' => 'freigegeben', 'angefordert_cent' => $cent, 'betrag_cent' => $cent, 'angefordert_von' => 'x',
             'iban_hash' => \Platform\Recruiting\Services\Vorschuss\IbanWache::hash('DE89370400440532013000')]);
@@ -544,5 +552,68 @@ class VorschussTest extends ZeitTestCase
             'angefordert_cent' => 3000, 'angefordert_von' => 'x', 'rec_vorschuss_lauf_id' => 5]);
 
         $this->assertSame('im_lauf', $this->dienst()->ablehnen($v, 'zu spät', 'Clara'));
+    }
+
+    public function test_freigabe_auf_neue_iban_nur_durch_den_freigeber(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-05', 300);
+        $d = $this->dienst();
+        $d->anfordern($e, 3000, now(), 'Erika'); // IBAN zum ersten Mal gesehen: ab jetzt läuft die Frist
+        $v = RecVorschuss::query()->first();
+        $gesehen = (int) \Platform\Recruiting\Services\Vorschuss\IbanWache::aktuelle(901)->id;
+
+        $this->assertSame('neue_iban', $d->freigeben($v, null, 'Clara', 'clara@example.test', $gesehen));
+        $this->assertSame('neue_iban', $d->freigeben($v, null, 'Clara', null, $gesehen), 'ohne Freigeber: niemand');
+        $this->einst->freigeber = 'chef@example.test';
+        $this->assertSame('neue_iban', $d->freigeben($v, null, 'Clara', 'clara@example.test', $gesehen));
+        $this->assertSame(RecVorschuss::ANGEFORDERT, $v->fresh()->status);
+        $this->assertSame('ok', $d->freigeben($v, null, 'Chef', 'chef@example.test', $gesehen));
+        $this->assertSame(RecVorschuss::FREIGEGEBEN, $v->fresh()->status);
+
+        // Büro-Vorschuss auf eine neue IBAN: dieselbe Regel
+        $neu = $this->ma(902, 'RG902');
+        $this->assertSame('neue_iban', $d->anlegen($neu, 1000, 'Nachbuchung', now(), 'Clara', 'clara@example.test'));
+        $this->assertSame('ok', $d->anlegen($neu, 1000, 'Nachbuchung', now(), 'Chef', 'chef@example.test'));
+
+        // nach der Frist darf jeder
+        Carbon::setTestNow('2026-11-27 13:00:00');
+        $d->anfordern($e, 1000, now(), 'Erika');
+        $zwei = RecVorschuss::query()->where('rec_employee_id', 901)->where('status', RecVorschuss::ANGEFORDERT)->first();
+        $this->assertSame('ok', $d->freigeben($zwei, null, 'Clara', 'clara@example.test', $gesehen));
+    }
+
+    public function test_freigabe_scheitert_wenn_die_iban_seit_dem_anzeigen_gewechselt_hat(): void
+    {
+        $e = $this->ma();
+        $this->vertraut(901);
+        $this->schicht(901, '2026-11-05', 300);
+        $d = $this->dienst();
+        $d->anfordern($e, 3000, now(), 'Erika');
+        $v = RecVorschuss::query()->first();
+        $gesehen = (int) \Platform\Recruiting\Services\Vorschuss\IbanWache::aktuelle(901)->id;
+        $this->einst->freigeber = 'chef@example.test';
+
+        Capsule::table('rec_employees')->where('id', 901)->update(['iban' => 'AT611904300234573201']);
+        $this->assertSame('iban_geaendert', $d->freigeben($v, null, 'Chef', 'chef@example.test', $gesehen), 'auch der Freigeber muss neu hinsehen');
+        $this->assertSame('iban_geaendert', $d->freigeben($v, null, 'Chef', 'chef@example.test', -1), 'nichts angezeigt');
+        $this->assertSame(RecVorschuss::ANGEFORDERT, $v->fresh()->status);
+
+        // Zurückgetauscht: dieselbe Zeile, aber die Uhr läuft neu — kein „vorgealtertes“ Konto
+        Capsule::table('rec_employees')->where('id', 901)->update(['iban' => 'DE89370400440532013000']);
+        $this->assertSame('neue_iban', $d->freigeben($v, null, 'Clara', 'clara@example.test', $gesehen));
+    }
+
+    public function test_lauf_vermerkt_zahlung_auf_neue_iban(): void
+    {
+        $this->ma(901, 'RG901');
+        RecVorschuss::create(['rec_employee_id' => 901, 'firma' => 'RG', 'monat' => '2026-11', 'quelle' => 'portal',
+            'status' => 'freigegeben', 'angefordert_cent' => 6000, 'betrag_cent' => 6000, 'angefordert_von' => 'x', 'entschieden_von' => 'Chef',
+            'iban_hash' => \Platform\Recruiting\Services\Vorschuss\IbanWache::hash('DE89370400440532013000')]);
+
+        $r = $this->laeufe()->erzeugen(now());
+
+        $this->assertCount(1, $r['laeufe'], 'vom Freigeber freigegeben: wird bezahlt');
+        $this->assertStringContainsString('neue IBAN (DE89 •••• •••• 3000), freigegeben von Chef', implode(' ', $r['probleme']));
     }
 }

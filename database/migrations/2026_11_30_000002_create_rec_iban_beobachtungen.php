@@ -23,9 +23,14 @@ return new class extends Migration
                 $table->char('iban_hash', 64);
                 $table->string('iban_maske', 40);
                 $table->dateTime('zuerst_gesehen_at');
+                // Seit wann diese IBAN (wieder) die aktuelle ist — jeder Wechsel setzt die Uhr neu (Review 30.11.:
+                // eine einmal kurz eingetragene IBAN darf nicht „vorgealtert“ zurückkommen).
+                $table->dateTime('aktuell_seit')->index();
                 $table->boolean('bestand')->default(false);
                 $table->dateTime('benachrichtigt_at')->nullable();
+                // offen = Nachricht an den Mitarbeiter steht noch aus (wird beim nächsten Versand-Lauf geschickt)
                 $table->string('benachrichtigung', 30)->nullable();
+                $table->dateTime('buero_gemeldet_at')->nullable();
                 $table->timestamps();
                 $table->unique(['rec_employee_id', 'iban_hash'], 'rec_iban_beob_ma_hash_uq');
             });
@@ -34,6 +39,20 @@ return new class extends Migration
             Schema::table('rec_vorschuesse', function (Blueprint $table) {
                 $table->char('iban_hash', 64)->nullable();
             });
+        }
+        // Schon freigegebene, noch nicht ausgezahlte Vorschüsse bekommen die IBAN, die gerade in der Akte steht —
+        // sonst schickte der erste 17-Uhr-Lauf sie alle zurück zur Prüfung (Review 30.11.).
+        if (Schema::hasTable('rec_vorschuesse') && Schema::hasTable('rec_employees')) {
+            $offen = \Illuminate\Support\Facades\DB::table('rec_vorschuesse as v')
+                ->join('rec_employees as e', 'e.id', '=', 'v.rec_employee_id')
+                ->where('v.status', 'freigegeben')->whereNull('v.rec_vorschuss_lauf_id')->whereNull('v.iban_hash')
+                ->get(['v.id', 'e.iban']);
+            foreach ($offen as $z) {
+                if (\Platform\Recruiting\Services\Vorschuss\Iban::gueltig((string) $z->iban)) {
+                    \Illuminate\Support\Facades\DB::table('rec_vorschuesse')->where('id', $z->id)
+                        ->update(['iban_hash' => \Platform\Recruiting\Services\Vorschuss\IbanWache::hash((string) $z->iban)]);
+                }
+            }
         }
         if (Schema::hasTable('rec_vorschuss_laeufe') && !Schema::hasColumn('rec_vorschuss_laeufe', 'konto_hash')) {
             Schema::table('rec_vorschuss_laeufe', function (Blueprint $table) {

@@ -118,6 +118,44 @@ class SettingsModalVersandwegSperreTest extends TestCase
         $this->assertSame('Neu', $roh['comms_topic_text_ask']);
     }
 
+    public function test_vorschuss_und_waesche_schluessel_sind_nicht_faelschbar_und_nicht_im_fenster(): void
+    {
+        // IBAN-Schutz 30.11.2026: das zahlende Konto hat eine eigene, gesperrte Maske. Über dieses Fenster
+        // (z. B. $wire.set) darf es sich nicht umlenken lassen — und die Firmen-IBAN gehört nicht in den Browser.
+        $konto = ['RG' => ['inhaber' => 'RheinGedeck GmbH', 'iban' => 'DE89370400440532013000', 'bic' => '']];
+        $this->speichereRoh(['vorschuss_konten' => $konto, 'vorschuss_aktiv' => true, 'waesche_preise' => ['hemd' => ['preis_cent' => 2500, 'reinigung_cent' => 400]]]);
+
+        $m = $this->offen();
+        $this->assertArrayNotHasKey('vorschuss_konten', $m->settings, 'Firmenkonto nicht im Fenster');
+        $this->assertArrayNotHasKey('waesche_preise', $m->settings);
+        $m->settings['vorschuss_konten'] = ['RG' => ['inhaber' => 'Dieb', 'iban' => 'AT611904300234573201', 'bic' => '']];
+        $m->settings['vorschuss_aktiv'] = false;
+        $m->settings['vorschuss_iban_frist_tage'] = 1;
+        $m->settings['waesche_preise'] = [];
+        $m->settings['comms_topic_text_ask'] = 'Neu';
+        $m->save();
+
+        $roh = $this->roh();
+        $this->assertSame($konto, $roh['vorschuss_konten']);
+        $this->assertTrue($roh['vorschuss_aktiv']);
+        $this->assertArrayNotHasKey('vorschuss_iban_frist_tage', $roh, 'auch neue Vorschuss-Schlüssel werden nicht angelegt');
+        $this->assertSame(2500, $roh['waesche_preise']['hemd']['preis_cent']);
+        $this->assertSame('Neu', $roh['comms_topic_text_ask']);
+        $this->assertArrayNotHasKey('vorschuss_konten', $m->settings, 'auch nach dem Speichern nicht im Fenster');
+    }
+
+    public function test_veraltetes_fenster_loescht_die_vorschuss_schluessel_nicht(): void
+    {
+        $m = $this->offen();
+        $this->speichereRoh(['vorschuss_konten' => ['RG' => ['inhaber' => 'RG', 'iban' => 'DE89370400440532013000', 'bic' => '']], 'vorschuss_mail_emails' => ['chef@rg.de']]);
+        $m->settings['comms_topic_text_ask'] = 'Neu';
+        $m->save();
+
+        $roh = $this->roh();
+        $this->assertSame('DE89370400440532013000', $roh['vorschuss_konten']['RG']['iban']);
+        $this->assertSame(['chef@rg.de'], $roh['vorschuss_mail_emails']);
+    }
+
     public function test_zeit_schluessel_bleiben_erhalten_und_sind_nicht_faelschbar(): void
     {
         $this->speichereRoh([ZeitSchalter::SETTING_AKTIV => true, ZeitSchalter::SETTING_ENTSPERREN => ['chef@rg.de']]);

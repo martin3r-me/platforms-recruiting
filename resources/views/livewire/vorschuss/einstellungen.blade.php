@@ -98,10 +98,11 @@
                 @error('vorschussKonten.' . $fKey . '.bic') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
             </div>
         @endforeach
+        @error('vorschussKonten') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
         @if ($gesperrt)
             <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
         @else
-            <p class="text-xs text-gray-500">Ist kein Freigeber eingetragen (Dispo-Einstellungen), kann jeder mit Zugang zu dieser Seite die Konten ändern – bitte vorher einen Freigeber festlegen.</p>
+            <p class="text-xs text-gray-500">Die Konten kann nur der Freigeber ändern (Einstellungen → Zugriffe). Jede Änderung geht per Mail an die Hinweis-Empfänger und den Freigeber.</p>
         @endif
     </div>
 

@@ -301,6 +301,7 @@ class Settings extends Component
         // Gesamtpruefung I1: ein Tippfehler im Freigeber sperrte alle aus (Rettung nur per
         // SQL) — deshalb nur gueltige Adressen vorhandener Plattform-Nutzer.
         $freigeberFehler = null;
+        $freigeberVorher = DispoJobVersandweg::freigeberEmail($settings);
         if (DispoJobVersandweg::darfEinstellungenAendern(DispoJobVersandweg::freigeberEmail($settings), $this->nutzer())) {
             $freigeber = mb_strtolower(trim($this->freigeberEmail));
             $freigeberFehler = $this->freigeberFehler($freigeber);
@@ -318,9 +319,30 @@ class Settings extends Component
         }
 
         $settings->save();
+        $this->freigeberWechselMelden($freigeberVorher, DispoJobVersandweg::freigeberEmail($settings), $settings);
 
         unset($this->versandwegGesperrt);
         $this->saved = !$this->getErrorBag()->any();
+    }
+
+    /**
+     * Der Freigeber schützt auch Firmenkonto und Vorschuss-Freigaben (IBAN-Schutz 30.11.2026). Wechselt er, erfahren es
+     * der alte und der neue Freigeber und die Vorschuss-Empfänger — wer sich selbst einträgt, tut das nicht still.
+     */
+    private function freigeberWechselMelden(?string $vorher, ?string $nachher, RecApplicantSettings $settings): void
+    {
+        $vorher = mb_strtolower(trim((string) $vorher));
+        $nachher = mb_strtolower(trim((string) $nachher));
+        if ($vorher === $nachher) {
+            return;
+        }
+        $wer = (string) ($this->nutzer()?->email ?? 'unbekannt');
+        \Illuminate\Support\Facades\Log::notice('recruiting.freigeber_geaendert', ['von' => $wer, 'vorher' => $vorher, 'nachher' => $nachher]);
+        $empf = (array) ($settings->getSetting(\Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::SETTING_MAIL) ?? []);
+        $text = "Hallo,\n\nim HCM wurde der Freigeber geändert:\n- vorher: " . ($vorher === '' ? '(keiner)' : $vorher) . "\n- jetzt: " . ($nachher === '' ? '(keiner)' : $nachher)
+            . "\n\nGeändert von: {$wer}, " . now()->setTimezone('Europe/Berlin')->format('d.m.Y H:i') . " Uhr.\n"
+            . "Der Freigeber entscheidet über Versandweg, Zeiterfassung, das zahlende Konto und Vorschüsse auf neue Bankverbindungen. War das nicht abgesprochen, bitte sofort prüfen.\n";
+        app(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class)->senden((int) $settings->team_id, [$vorher, $nachher, ...$empf], 'Freigeber geändert', $text, 'freigeber-wechsel');
     }
 
     /** Fehlertext fuer die (normalisierte) Freigeber-Adresse oder null; leer = kein Freigeber, erlaubt. */

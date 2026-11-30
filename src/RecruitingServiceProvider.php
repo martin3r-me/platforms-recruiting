@@ -345,9 +345,16 @@ class RecruitingServiceProvider extends ServiceProvider
         // Versand pro Tag (Merker im Kommando).
         // Vorschuss (Markus 11.11.2026): täglich 17 Uhr die freigegebenen Vorschüsse je Firma zu einer
         // SEPA-Datei bündeln und Hinweis senden. No-op, solange der Vorschuss ausgeschaltet ist.
-        // IBAN-Schutz (30.11.2026): täglich die IBANs abgleichen — eine neue fällt spätestens am nächsten Tag auf.
+        // IBAN-Schutz (30.11.2026): stündlich die IBANs abgleichen und offene Nachrichten schicken (eine neue IBAN
+        // fällt spätestens nach einer Stunde auf); einmal am Tag zusätzlich die Wechsel ans Büro melden.
         Schedule::command('recruiting:iban-wache')
-            ->dailyAt('06:10')
+            ->hourlyAt(10)
+            ->timezone('Europe/Berlin')
+            ->withoutOverlapping(30)
+            ->runInBackground();
+
+        Schedule::command('recruiting:iban-wache --buero')
+            ->dailyAt('07:25')
             ->timezone('Europe/Berlin')
             ->withoutOverlapping(30)
             ->runInBackground();

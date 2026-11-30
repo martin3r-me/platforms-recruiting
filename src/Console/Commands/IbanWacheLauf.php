@@ -3,22 +3,30 @@
 namespace Platform\Recruiting\Console\Commands;
 
 use Illuminate\Console\Command;
+use Platform\Recruiting\Models\RecApplicantSettings;
 use Platform\Recruiting\Models\RecEmployee;
+use Platform\Recruiting\Models\RecIbanBeobachtung;
 use Platform\Recruiting\Services\Vorschuss\IbanWache;
+use Platform\Recruiting\Services\Vorschuss\SicherheitsMail;
 use Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen;
+use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobVersandweg;
 
 /**
- * Täglicher IBAN-Abgleich (IBAN-Schutz 30.11.2026): hält für jede aktive Anstellung fest, welche IBAN gerade in
- * der Akte steht. Eine neue fällt so spätestens am nächsten Tag auf — egal, auf welchem Weg sie kam — und der
- * Mitarbeiter bekommt eine Nachricht (wenn eine Vorlage gewählt ist).
+ * IBAN-Abgleich (IBAN-Schutz 30.11.2026): hält für jede aktive Anstellung fest, welche IBAN gerade in der Akte
+ * steht, und schickt offene Nachrichten „Bankverbindung geändert“. Eine neue IBAN fällt so spätestens beim
+ * nächsten Lauf auf — egal, auf welchem Weg sie kam. Läuft stündlich.
  *
- * --bestand: einmal beim Start. Nimmt die heute vorhandenen IBANs als vertraut auf (nur für Anstellungen ohne
- * jede Beobachtung). Ohne diesen Lauf gelten anfangs alle IBANs als neu: Vorschüsse brauchen dann bis zum Ende
- * der Frist eine Freigabe — sicher, nur lästig.
+ * --buero:   zusätzlich die Wechsel seit der letzten Meldung ans Büro (Hinweis-Empfänger + Freigeber), mit
+ *            Personalnummer und Maske — damit jemand jeden Wechsel sieht, auch ohne WhatsApp-Vorlage und auch
+ *            für die normale Lohnzahlung (die IBAN geht an ZAS). Täglich.
+ * --bestand: EINMAL beim Start: vorhandene IBANs als vertraut aufnehmen (nur Anstellungen ohne Beobachtung).
+ *            Ein zweiter Lauf braucht --force (sonst würden neue Mitarbeiter ohne Frist vertraut).
  */
 class IbanWacheLauf extends Command
 {
-    protected $signature = 'recruiting:iban-wache {--bestand : vorhandene IBANs beim ersten Start als vertraut aufnehmen}';
+    public const SETTING_BESTAND_AM = 'vorschuss_iban_bestand_am';
+
+    protected $signature = 'recruiting:iban-wache {--bestand : vorhandene IBANs einmalig als vertraut aufnehmen} {--force : --bestand trotz früherem Lauf} {--buero : Wechsel ans Büro melden}';
 
     protected $description = 'IBANs der aktiven Anstellungen abgleichen (Schutz vor unbemerkt geänderten Bankverbindungen)';
 
@@ -30,20 +38,69 @@ class IbanWacheLauf extends Command
 
             return self::SUCCESS;
         }
+        $settings = RecApplicantSettings::getOrCreateForTeam($team);
         $bestand = (bool) $this->option('bestand');
+        if ($bestand && $settings->getSetting(self::SETTING_BESTAND_AM) !== null && !$this->option('force')) {
+            $this->error('Der Bestand wurde schon am ' . $settings->getSetting(self::SETTING_BESTAND_AM) . ' aufgenommen. Nochmal nur mit --force.');
+
+            return self::FAILURE;
+        }
+
         $n = 0;
         RecEmployee::query()
             ->where('team_id', $team)->where('is_active', true)
             ->whereNotNull('iban')->where('iban', '!=', '')
-            ->select(['id', 'team_id', 'iban', 'first_name', 'phone', 'portal_token', 'portal_v2_since', 'is_active'])
+            ->select(['id', 'iban'])
             ->chunkById(200, function ($gruppe) use ($wache, $bestand, &$n) {
                 foreach ($gruppe as $e) {
-                    if ($wache->beobachte($e, now(), $bestand) !== null) {
+                    if ($wache->beobachte($e, now(), $bestand, false) !== null) {
                         $n++;
                     }
                 }
             });
-        $this->info("{$n} Anstellungen mit gültiger IBAN abgeglichen" . ($bestand ? ' (Bestand aufgenommen).' : '.'));
+        $gesendet = $wache->offeneSenden();
+        if ($bestand) {
+            $settings->setSetting(self::SETTING_BESTAND_AM, now()->setTimezone('Europe/Berlin')->format('d.m.Y H:i'));
+            $settings->save();
+        }
+        $this->info("{$n} Anstellungen mit gültiger IBAN abgeglichen, {$gesendet} Nachrichten versucht" . ($bestand ? ' (Bestand aufgenommen).' : '.'));
+
+        if ($this->option('buero')) {
+            return $this->bueroMelden($einst, $settings, $team);
+        }
+
+        return self::SUCCESS;
+    }
+
+    private function bueroMelden(VorschussEinstellungen $einst, RecApplicantSettings $settings, int $team): int
+    {
+        // Nur Wechsel (die erste IBAN eines neuen Mitarbeiters hat keine Benachrichtigung und ist kein Wechsel).
+        $wechsel = RecIbanBeobachtung::query()->whereNull('buero_gemeldet_at')->whereNotNull('benachrichtigung')
+            ->whereIn('rec_employee_id', RecEmployee::query()->where('team_id', $team)->select('id'))
+            ->orderBy('aktuell_seit')->limit(500)->get();
+        if ($wechsel->isEmpty()) {
+            $this->line('Keine neuen Bankverbindungen.');
+
+            return self::SUCCESS;
+        }
+        $pnr = RecEmployee::query()->whereIn('id', $wechsel->pluck('rec_employee_id')->unique()->all())->pluck('personnel_number', 'id');
+        $status = ['sent' => 'Mitarbeiter benachrichtigt', 'offen' => 'Nachricht steht aus', 'nicht_konfiguriert' => 'keine Vorlage gewählt – Mitarbeiter NICHT benachrichtigt', 'ueberholt' => 'inzwischen erneut geändert'];
+        $zeilen = $wechsel->map(fn (RecIbanBeobachtung $b) => sprintf('%s: neue IBAN %s seit %s (%s)',
+            trim((string) ($pnr[$b->rec_employee_id] ?? ('Anstellung ' . $b->rec_employee_id))), $b->iban_maske,
+            $b->aktuell_seit->copy()->setTimezone('Europe/Berlin')->format('d.m. H:i'),
+            $status[$b->benachrichtigung] ?? ('Nachricht: ' . $b->benachrichtigung)))->all();
+
+        $this->line(implode("\n", $zeilen));
+        $text = "Hallo,\n\nseit der letzten Meldung wurden diese Bankverbindungen geändert:\n" . implode("\n", array_map(fn ($z) => '- ' . $z, $zeilen))
+            . "\n\nVorschüsse auf eine neue IBAN gehen erst nach der Frist automatisch raus. War eine Änderung nicht abgesprochen, bitte sofort beim Mitarbeiter nachfragen – die IBAN geht auch an ZAS und damit in den Lohn.\n";
+        $ok = app(SicherheitsMail::class)->senden($team, [...$einst->mailEmpfaenger(), DispoJobVersandweg::freigeberEmail($settings)], 'Geänderte Bankverbindungen', $text, 'iban-wechsel');
+        if ($ok === 0) {
+            $this->warn('Nicht gemeldet (keine Empfänger, kein E-Mail-Kanal oder Versandfehler) – beim nächsten Lauf erneut.');
+
+            return self::FAILURE;
+        }
+        RecIbanBeobachtung::query()->whereIn('id', $wechsel->pluck('id')->all())->update(['buero_gemeldet_at' => now()]);
+        $this->info(count($zeilen) . ' Wechsel ans Büro gemeldet.');
 
         return self::SUCCESS;
     }

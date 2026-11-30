@@ -14,6 +14,8 @@ use Platform\Recruiting\Models\RecVorschuss;
  * damit zwei schnelle Anforderungen zusammen nie über die Grenze kommen.
  *
  * Ergebnisse: ok | ungueltig | zu_hoch | schon_entschieden | im_lauf | aus | gesperrt | ohne_firma | kein_lohn | akte | keine_iban
+ *             | neue_iban (Freigabe auf eine IBAN unter der Frist nur durch den Freigeber)
+ *             | iban_geaendert (die IBAN ist seit dem Anzeigen der Liste eine andere — neu ansehen)
  *
  * IBAN-Schutz (30.11.2026): jeder freigegebene Vorschuss merkt sich die IBAN (Hash), auf die er freigegeben
  * wurde. Automatisch freigegeben wird nur auf eine vertraute IBAN (seit der Frist unverändert); sonst
@@ -79,10 +81,14 @@ class VorschussDienst
         });
     }
 
-    /** Freigeben, auf Wunsch gekürzt (nie höher als angefordert). */
-    public function freigeben(RecVorschuss $v, ?int $cent, string $wer): string
+    /**
+     * Freigeben, auf Wunsch gekürzt (nie höher als angefordert). $gesehen = Beobachtungs-ID der IBAN, die beim
+     * Klicken angezeigt wurde (Liste); passt sie nicht mehr, wird nicht freigegeben. Auf eine neue IBAN nur durch
+     * den Freigeber ($werEmail).
+     */
+    public function freigeben(RecVorschuss $v, ?int $cent, string $wer, ?string $werEmail = null, ?int $gesehen = null): string
     {
-        return $this->entscheiden($v, function (RecVorschuss $frisch) use ($cent, $wer) {
+        return $this->entscheiden($v, function (RecVorschuss $frisch) use ($cent, $wer, $werEmail, $gesehen) {
             $betrag = $cent ?? (int) $frisch->angefordert_cent;
             if ($betrag < 100 || $betrag > (int) $frisch->angefordert_cent) {
                 return 'ungueltig';
@@ -94,6 +100,12 @@ class VorschussDienst
             $iban = $emp === null ? null : $this->wache()->beobachte($emp, now());
             if ($iban === null) {
                 return 'keine_iban';
+            }
+            if ($gesehen !== null && (int) $iban->id !== $gesehen) {
+                return 'iban_geaendert';
+            }
+            if (!$this->wache()->vertraut($iban, now()) && !$this->einstellungen->istFreigeber($werEmail)) {
+                return 'neue_iban';
             }
             $frisch->update([
                 'iban_hash' => $iban->iban_hash,
@@ -157,14 +169,14 @@ class VorschussDienst
      * Vom Büro angelegt (z. B. Nachbuchung aus dem Vormonat): ohne Stunden-Grenze und ohne Akten-Prüfung,
      * Clara entscheidet selbst; gleich freigegeben. Braucht Schalter und Firmenkennung.
      */
-    public function anlegen(RecEmployee $e, int $cent, string $notiz, \DateTimeInterface $jetzt, string $wer): string
+    public function anlegen(RecEmployee $e, int $cent, string $notiz, \DateTimeInterface $jetzt, string $wer, ?string $werEmail = null): string
     {
         $notiz = trim($notiz);
         if ($cent < 100 || $cent > self::MAX_CENT || $notiz === '' || mb_strlen($notiz) > 255) {
             return 'ungueltig';
         }
 
-        return $this->gesperrt($e, function (RecEmployee $frisch) use ($cent, $notiz, $jetzt, $wer) {
+        return $this->gesperrt($e, function (RecEmployee $frisch) use ($cent, $notiz, $jetzt, $wer, $werEmail) {
             if (!$this->einstellungen->aktiv()) {
                 return 'aus';
             }
@@ -178,6 +190,9 @@ class VorschussDienst
             $iban = $this->wache()->beobachte($frisch, $jetzt);
             if ($iban === null) {
                 return 'keine_iban';
+            }
+            if (!$this->wache()->vertraut($iban, $jetzt) && !$this->einstellungen->istFreigeber($werEmail)) {
+                return 'neue_iban';
             }
             RecVorschuss::create([
                 'iban_hash'        => $iban->iban_hash,

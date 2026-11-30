@@ -61,6 +61,23 @@ class VorschussEinstellungenTest extends TestCase
             public function __call($m, $a) {}
         });
         Facade::clearResolvedInstance('log');
+        $this->mails = new class extends \Platform\Recruiting\Services\Vorschuss\SicherheitsMail {
+            public array $gesendet = [];
+            public function senden(int $teamId, array $an, string $betreff, string $text, string $tag): int
+            {
+                $this->gesendet[] = compact('an', 'betreff', 'text', 'tag');
+
+                return count($an);
+            }
+        };
+        Container::getInstance()->instance(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class, $this->mails);
+    }
+
+    private object $mails;
+
+    protected function tearDown(): void
+    {
+        Container::getInstance()->forgetInstance(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class);
     }
 
     private static function komponente(?string $email): Einstellungen
@@ -94,7 +111,7 @@ class VorschussEinstellungenTest extends TestCase
 
     public function test_speichern_und_laden(): void
     {
-        self::einstellungen();
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'anna@rg.de']);
         $c = self::komponente('anna@rg.de');
         $this->assertSame(['preis' => '25,00', 'reinigung' => '4,00'], $c->waeschePreise['hemd'], 'Standard nach Markus');
         $this->assertSame('80', $c->vorschussProzent);
@@ -248,7 +265,11 @@ class VorschussEinstellungenTest extends TestCase
         };
         Container::getInstance()->instance('log', $log);
         Facade::clearResolvedInstance('log');
-        self::einstellungen([VorschussEinstellungen::SETTING_KONTEN => ['RG' => ['inhaber' => 'RheinGedeck GmbH', 'iban' => 'DE89370400440532013000', 'bic' => '']]]);
+        self::einstellungen([
+            VorschussEinstellungen::SETTING_KONTEN => ['RG' => ['inhaber' => 'RheinGedeck GmbH', 'iban' => 'DE89370400440532013000', 'bic' => '']],
+            VorschussEinstellungen::SETTING_MAIL => ['alt@rg.de'],
+            DispoJobVersandweg::SETTING_FREIGEBER => 'anna@rg.de',
+        ]);
 
         $c = self::komponente('anna@rg.de');
         $this->assertSame('7', $c->ibanFristTage);
@@ -259,8 +280,16 @@ class VorschussEinstellungenTest extends TestCase
         $c->ibanFristTage = '10';
         $c->ibanHinweisVorlage = '55';
         $c->vorschussKonten['RG']['iban'] = 'AT611904300234573201';
+        $c->vorschussMail = 'neu@rg.de'; // gleichzeitig die Empfänger ausgetauscht
         $c->save();
         $this->assertTrue($c->saved);
+        $this->assertCount(1, $this->mails->gesendet, 'eine Mail über den Kontowechsel');
+        $mail = $this->mails->gesendet[0];
+        foreach (['alt@rg.de', 'neu@rg.de', 'anna@rg.de'] as $an) {
+            $this->assertContains($an, $mail['an'], 'alte und neue Empfänger und der Freigeber');
+        }
+        $this->assertStringContainsString('DE89 •••• •••• 3000 → AT61 •••• •••• 3201', $mail['text']);
+        $this->assertStringNotContainsString('1904300234', $mail['text'], 'nur maskiert');
         $s = self::frisch();
         $this->assertSame(10, $s->getSetting(\Platform\Recruiting\Services\Vorschuss\IbanWache::SETTING_FRIST_TAGE));
         $this->assertSame(55, $s->getSetting(\Platform\Recruiting\Services\Vorschuss\IbanHinweisSender::SETTINGS_KEY));
@@ -273,9 +302,48 @@ class VorschussEinstellungenTest extends TestCase
         $this->assertStringNotContainsString('370400440532', $text, 'nur maskiert');
 
         $log->zeilen = [];
+        $this->mails->gesendet = [];
         $c->save();
+        $this->assertSame([], $this->mails->gesendet);
         $this->assertNull(collect($log->zeilen)->first(fn ($z) => ($z[1][0] ?? '') === 'recruiting.vorschuss.firmenkonto_geaendert'), 'ohne Änderung keine Meldung');
         Container::getInstance()->forgetInstance('log');
         Facade::clearResolvedInstance('log');
+    }
+
+    public function test_firmenkonto_nur_durch_den_freigeber(): void
+    {
+        $konto = ['RG' => ['inhaber' => 'RheinGedeck GmbH', 'iban' => 'DE89370400440532013000', 'bic' => '']];
+        self::einstellungen([VorschussEinstellungen::SETTING_KONTEN => $konto]);
+
+        // Ohne Freigeber darf jeder die übrigen Einstellungen ändern — das Konto nicht.
+        $c = self::komponente('anna@rg.de');
+        $c->vorschussKonten['RG']['iban'] = 'AT611904300234573201';
+        $c->vorschussProzent = '75';
+        $c->save();
+        $this->assertFalse($c->saved);
+        $this->assertTrue($c->getErrorBag()->has('vorschussKonten'));
+        $this->assertSame($konto, self::frisch()->getSetting(VorschussEinstellungen::SETTING_KONTEN));
+        $this->assertNull(self::frisch()->getSetting(VorschussEinstellungen::SETTING_PROZENT), 'nichts gespeichert');
+        $this->assertSame([], $this->mails->gesendet);
+
+        $c = self::komponente('anna@rg.de');
+        $c->vorschussProzent = '75';
+        $c->save();
+        $this->assertTrue($c->saved, 'ohne Kontoänderung geht es');
+        $this->assertSame(75, self::frisch()->getSetting(VorschussEinstellungen::SETTING_PROZENT));
+
+        // Schreibweise der IBAN zählt nicht als Änderung
+        $c = self::komponente('anna@rg.de');
+        $c->vorschussKonten['RG']['iban'] = 'de89 3704 0044 0532 0130 00';
+        $c->save();
+        $this->assertTrue($c->saved);
+
+        // Mit Freigeber: nur er.
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'chef@rg.de']);
+        $c = self::komponente('chef@rg.de');
+        $c->vorschussKonten['RG']['iban'] = 'AT611904300234573201';
+        $c->save();
+        $this->assertTrue($c->saved);
+        $this->assertSame('AT611904300234573201', self::frisch()->getSetting(VorschussEinstellungen::SETTING_KONTEN)['RG']['iban']);
     }
 }

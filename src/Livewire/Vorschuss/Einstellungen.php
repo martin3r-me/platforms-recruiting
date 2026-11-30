@@ -92,11 +92,15 @@ class Einstellungen extends Component
 
             return;
         }
-        $this->vorschussUndWaescheSpeichern($settings);
+        $meldung = $this->vorschussUndWaescheSpeichern($settings);
         if ($this->getErrorBag()->any()) {
             return; // nichts gespeichert, Eingaben bleiben zum Korrigieren stehen
         }
         $settings->save();
+        // Erst NACH dem Speichern melden: sonst ginge eine Mail über eine Änderung raus, die nie gespeichert wurde.
+        if ($meldung !== null) {
+            $this->kontoAenderungMelden(...$meldung);
+        }
         $this->vorschussUndWaescheLaden($settings);
         $this->saved = true;
         $this->dispatch('vorschuss-einstellungen-gespeichert');
@@ -132,7 +136,8 @@ class Einstellungen extends Component
         $this->ibanHinweisVorlage = (string) ($settings->getSetting(\Platform\Recruiting\Services\Vorschuss\IbanHinweisSender::SETTINGS_KEY) ?? '');
     }
 
-    private function vorschussUndWaescheSpeichern(RecApplicantSettings $settings): void
+    /** @return array{0: array<string,mixed>, 1: array<string,mixed>, 2: list<string>}|null Stoff für die Konto-Meldung */
+    private function vorschussUndWaescheSpeichern(RecApplicantSettings $settings): ?array
     {
         $V = \Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::class;
         $fehler = false;
@@ -190,9 +195,21 @@ class Einstellungen extends Component
             $fehler = true;
         }
         if ($fehler) {
-            return; // nichts aus diesem Block speichern, Eingaben bleiben zum Korrigieren stehen
+            return null; // nichts aus diesem Block speichern, Eingaben bleiben zum Korrigieren stehen
         }
         $kontenVorher = (array) ($settings->getSetting($V::SETTING_KONTEN) ?? []);
+        $mailsVorher = array_values(array_filter(array_map('strval', (array) ($settings->getSetting($V::SETTING_MAIL) ?? []))));
+        // Das zahlende Konto ist der wertvollste Hebel (IBAN-Schutz 30.11.2026): ändern nur, wenn ein Freigeber
+        // eingetragen ist, und nur durch ihn — sonst könnte jeder Büro-Nutzer die Abbuchung umlenken.
+        if (self::ibanListe($kontenVorher) !== self::ibanListe($konten)) {
+            $freigeber = DispoJobVersandweg::freigeberEmail($settings);
+            $nutzerMail = (string) ($this->nutzer()?->email ?? '');
+            if ($freigeber === null || trim((string) $freigeber) === '' || mb_strtolower(trim((string) $freigeber)) !== mb_strtolower(trim($nutzerMail))) {
+                $this->addError('vorschussKonten', 'Das zahlende Konto kann nur der Freigeber ändern. Bitte zuerst unter Einstellungen → Zugriffe einen Freigeber eintragen.');
+
+                return null;
+            }
+        }
 
         $mails = array_values(array_unique(array_filter(
             array_map(fn ($e) => mb_strtolower(trim($e)), preg_split('/[\r\n,;\s]+/', $this->vorschussMail) ?: []),
@@ -207,7 +224,20 @@ class Einstellungen extends Component
         $settings->setSetting($V::SETTING_KONTEN, $konten);
         $settings->setSetting(\Platform\Recruiting\Services\Vorschuss\IbanWache::SETTING_FRIST_TAGE, $frist);
         $settings->setSetting(\Platform\Recruiting\Services\Vorschuss\IbanHinweisSender::SETTINGS_KEY, $vorlage === '' ? null : (int) $vorlage);
-        $this->kontoAenderungMelden($kontenVorher, $konten, $mails);
+
+        // Alte UND neue Empfänger: wer die Liste leert oder austauscht, soll die Meldung nicht selbst abfangen können.
+        return [$kontenVorher, $konten, array_values(array_unique([...$mailsVorher, ...$mails]))];
+    }
+
+    /** @return array<string,string> Firma => normalisierte IBAN (nur was zählt) */
+    private static function ibanListe(array $konten): array
+    {
+        $out = [];
+        foreach (array_keys(\Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::FIRMEN) as $firma) {
+            $out[$firma] = \Platform\Recruiting\Services\Vorschuss\Iban::normal((string) (is_array($konten[$firma] ?? null) ? ($konten[$firma]['iban'] ?? '') : ''));
+        }
+
+        return $out;
     }
 
     /**
@@ -223,8 +253,8 @@ class Einstellungen extends Component
         $W = \Platform\Recruiting\Services\Vorschuss\IbanWache::class;
         $zeilen = [];
         foreach (\Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::FIRMEN as $firma => $name) {
-            $alt = (string) (is_array($vorher[$firma] ?? null) ? ($vorher[$firma]['iban'] ?? '') : '');
-            $neu = (string) ($nachher[$firma]['iban'] ?? '');
+            $alt = self::ibanListe($vorher)[$firma];
+            $neu = self::ibanListe($nachher)[$firma];
             if ($alt === $neu) {
                 continue;
             }
@@ -235,28 +265,10 @@ class Einstellungen extends Component
         }
         $wer = (string) ($this->nutzer()?->email ?? 'unbekannt');
         \Illuminate\Support\Facades\Log::notice('recruiting.vorschuss.firmenkonto_geaendert', ['von' => $wer, 'aenderungen' => $zeilen]);
-        $settings = RecApplicantSettings::getOrCreateForTeam($this->teamId());
-        $freigeber = DispoJobVersandweg::freigeberEmail($settings);
-        $an = array_values(array_unique(array_filter([...$empfaenger, $freigeber])));
-        if ($an === []) {
-            return;
-        }
-        try {
-            $kanal = \Platform\Crm\Models\CommsChannel::query()->where('team_id', $this->teamId())->where('type', 'email')->where('is_active', true)->first();
-            if ($kanal === null) {
-                \Illuminate\Support\Facades\Log::warning('recruiting.vorschuss.firmenkonto_mail_ohne_kanal');
-
-                return;
-            }
-            $text = "Hallo,\n\nim HCM wurde das zahlende Konto für Vorschüsse geändert:\n" . implode("\n", array_map(fn ($z) => '- ' . $z, $zeilen))
-                . "\n\nGeändert von: {$wer}, " . now()->setTimezone('Europe/Berlin')->format('d.m.Y H:i') . " Uhr.\nWar das nicht abgesprochen, bitte sofort prüfen.\n";
-            $html = nl2br(htmlspecialchars($text, ENT_QUOTES, 'UTF-8'));
-            foreach ($an as $mail) {
-                app(\Platform\Crm\Services\Comms\PostmarkEmailService::class)->send(channel: $kanal, to: $mail, subject: 'Vorschuss: zahlendes Konto geändert', htmlBody: $html, textBody: $text, opt: ['tag' => 'vorschuss-konto']);
-            }
-        } catch (\Throwable $e) {
-            \Illuminate\Support\Facades\Log::warning('recruiting.vorschuss.firmenkonto_mail_fehler', ['fehler' => $e::class]);
-        }
+        $freigeber = DispoJobVersandweg::freigeberEmail(RecApplicantSettings::getOrCreateForTeam($this->teamId()));
+        $text = "Hallo,\n\nim HCM wurde das zahlende Konto für Vorschüsse geändert:\n" . implode("\n", array_map(fn ($z) => '- ' . $z, $zeilen))
+            . "\n\nGeändert von: {$wer}, " . now()->setTimezone('Europe/Berlin')->format('d.m.Y H:i') . " Uhr.\nWar das nicht abgesprochen, bitte sofort prüfen.\n";
+        app(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class)->senden($this->teamId(), [...$empfaenger, $freigeber], 'Vorschuss: zahlendes Konto geändert', $text, 'vorschuss-konto');
     }
 
     /** „25,00“ / „25“ / „25.5“ → Cent; null bei ungültig oder über 1.000 €. */

@@ -159,10 +159,9 @@ class ZeitSchalterTest extends ZeitTestCase
     /** Vertrag: ApplicantSettingsModal::save() uebernimmt beide Schluessel aus dem gespeicherten Stand. */
     public function test_settings_modal_uebernimmt_beide_schluessel_aus_dem_gespeicherten_stand(): void
     {
-        $src = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Livewire/Applicant/ApplicantSettingsModal.php');
-        $this->assertMatchesRegularExpression(
-            '/foreach\s*\(\s*\[[^\]]*ZeitSchalter::SETTING_AKTIV[^\]]*ZeitSchalter::SETTING_ENTSPERREN[^\]]*\]\s*as\s*\$schluessel\s*\)/s',
-            $src
-        );
+        $gesperrt = \Platform\Recruiting\Livewire\Applicant\ApplicantSettingsModal::gesperrteSchluessel([]);
+        $this->assertContains(ZeitSchalter::SETTING_AKTIV, $gesperrt);
+        $this->assertContains(ZeitSchalter::SETTING_ENTSPERREN, $gesperrt);
+        // Verhalten dazu: SettingsModalVersandwegSperreTest (gespeicherter Stand gewinnt, nichts wird angelegt).
     }
 }
