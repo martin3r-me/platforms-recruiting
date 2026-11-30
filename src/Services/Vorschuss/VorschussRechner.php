@@ -26,6 +26,7 @@ use Platform\Recruiting\Zeit\ZeitRechner;
  *                 wird nur stundenlohnCent() geändert)
  *   Grenze    = Basis × 80 % (Steuerklasse 6: 70 %), abgerundet auf volle Euro
  *   verfügbar = Grenze − Vorschüsse des Monats (nicht abgelehnt) − Wäsche-Abzüge des Monats
+ *               − offene Überzahlung aus Vormonaten (von Clara in der Akte gepflegt)
  *
  * Nur erledigte Stunden (Sebastian 18.11.2026). Wieder geöffnete Stunden können später sinken — dann zeigt
  * `ueberzogenCent`, wie weit die Vorschüsse über der Grenze liegen (Anzeige in der Akte).
@@ -84,7 +85,7 @@ class VorschussRechner
     }
 
     /**
-     * @return array{monat:string, minuten:int, stundenlohnCent:int, prozent:int, grenzeCent:int, vorschuesseCent:int, waescheCent:int, verfuegbarCent:int, ueberzogenCent:int}
+     * @return array{monat:string, minuten:int, stundenlohnCent:int, prozent:int, grenzeCent:int, vorschuesseCent:int, waescheCent:int, ueberzahlungCent:int, verfuegbarCent:int, ueberzogenCent:int}
      */
     public function rechne(RecEmployee $e, \DateTimeInterface $jetzt): array
     {
@@ -125,6 +126,8 @@ class VorschussRechner
             ->whereIn('rec_dispo_assignment_id', $eintraege->pluck('bezug_id')->all())
             ->get();
         $waesche = WaescheRechner::rechne($posten->map(fn (RecZeitWaesche $w) => $w->posten())->all())['abzugCent'];
+        // Überzahlung aus Vormonaten (Clara 30.11.2026): pflegt sie von Hand, zählt wie ein schon gezahlter Vorschuss.
+        $ueberzahlung = max(0, (int) ($hr?->vorschuss_ueberzahlung_cent ?? 0));
 
         return [
             'monat'           => $monat,
@@ -134,7 +137,8 @@ class VorschussRechner
             'grenzeCent'      => $grenze,
             'vorschuesseCent' => $vorschuesse,
             'waescheCent'     => $waesche,
-            'verfuegbarCent'  => max(0, $grenze - $vorschuesse - $waesche),
+            'ueberzahlungCent' => $ueberzahlung,
+            'verfuegbarCent'  => max(0, $grenze - $vorschuesse - $waesche - $ueberzahlung),
             // Mehr ausgezahlt als die Grenze erlaubt (z. B. erledigte Stunden später wieder geöffnet und gekürzt).
             'ueberzogenCent'  => max(0, $vorschuesse + $waesche - $grenze),
         ];

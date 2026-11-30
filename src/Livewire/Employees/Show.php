@@ -110,6 +110,9 @@ class Show extends Component
     /** Grund für „kein Vorschuss“ (z. B. Pfändung, Clara 20.11.2026) — Eingabe im Kasten Vorschuss. */
     public string $keinVorschussGrund = '';
 
+    /** Offene Überzahlung aus Vormonaten in Euro (Clara pflegt sie von Hand). */
+    public string $vorschussUeberzahlung = '';
+
     // File-Upload-Properties (separat, eine pro File-Field)
     public $uploadIdentityFront = null;
     public $uploadIdentityBack = null;
@@ -515,8 +518,9 @@ class Show extends Component
                 'grund'      => (string) ($hr?->kein_vorschuss_grund ?? ''),
                 'hinweis'    => $hindernis === null ? null : ($texte[$hindernis] ?? $hindernis),
                 'verfuegbar' => $r === null ? null : $euro($r['verfuegbarCent']),
-                'rechnung'   => $r === null ? null : sprintf('%s Std. × %s € × %d %% = %s €, abzüglich Vorschüsse %s € und Wäsche %s €',
-                    number_format($r['minuten'] / 60, 2, ',', ''), $euro($r['stundenlohnCent']), $r['prozent'], $euro($r['grenzeCent']), $euro($r['vorschuesseCent']), $euro($r['waescheCent'])),
+                'rechnung'   => $r === null ? null : sprintf('%s Std. × %s € × %d %% = %s €, abzüglich Vorschüsse %s €, Wäsche %s € und Überzahlung %s €',
+                    number_format($r['minuten'] / 60, 2, ',', ''), $euro($r['stundenlohnCent']), $r['prozent'], $euro($r['grenzeCent']), $euro($r['vorschuesseCent']), $euro($r['waescheCent']), $euro($r['ueberzahlungCent'])),
+                'ueberzahlung' => $euro(max(0, (int) ($hr?->vorschuss_ueberzahlung_cent ?? 0))),
             ];
         } catch (\Throwable) {
             return null;
@@ -536,6 +540,27 @@ class Show extends Component
         $hr->kein_vorschuss_grund = $an ? ($grund !== '' ? $grund : null) : null;
         $hr->save();
         $this->keinVorschussGrund = '';
+        unset($this->vorschussKasten, $this->employee);
+    }
+
+    /** Überzahlung aus Vormonaten setzen (0 oder leer = keine). Nur HR-Daten, geht nie an ZAS. */
+    public function vorschussUeberzahlungSetzen(): void
+    {
+        $emp = $this->employee();
+        if ($emp === null) {
+            return;
+        }
+        $text = trim($this->vorschussUeberzahlung);
+        $cent = $text === '' ? 0 : \Platform\Recruiting\Services\Vorschuss\Euro::cent($text);
+        if ($cent === null || $cent > 1000000) {
+            $this->addError('vorschussUeberzahlung', 'Bitte einen Betrag in Euro angeben, z. B. 120,50 (0 = keine Überzahlung).');
+
+            return;
+        }
+        $hr = $emp->hrData()->firstOrCreate([], ['team_id' => $emp->team_id]);
+        $hr->vorschuss_ueberzahlung_cent = $cent;
+        $hr->save();
+        $this->vorschussUeberzahlung = '';
         unset($this->vorschussKasten, $this->employee);
     }
 

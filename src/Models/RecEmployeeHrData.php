@@ -52,6 +52,7 @@ class RecEmployeeHrData extends Model
         // Vorschuss gesperrt (z. B. Pfändung, Clara 20.11.2026) — nur HR, geht nie an ZAS.
         'kein_vorschuss',
         'kein_vorschuss_grund',
+        'vorschuss_ueberzahlung_cent',
     ];
 
     protected $casts = [
@@ -71,6 +72,7 @@ class RecEmployeeHrData extends Model
         'zas_grundlohn'             => 'decimal:2',
         'zas_zuschlag'              => 'decimal:2',
         'kein_vorschuss'            => 'boolean',
+        'vorschuss_ueberzahlung_cent' => 'integer',
         'rating_erscheinungsbild' => 'integer',
         'rating_fachkompetenz'    => 'integer',
         'rating_auffassungsgabe'  => 'integer',

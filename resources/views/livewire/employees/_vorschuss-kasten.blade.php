@@ -16,6 +16,16 @@
             <p class="text-xs text-amber-700">Kein Vorschuss möglich: {{ $vk['hinweis'] }}</p>
         @endif
         <div class="mt-3 border-t border-gray-100 pt-3">
+            <div class="flex flex-wrap items-center gap-2">
+                <span class="text-gray-700">Überzahlung aus Vormonaten: <strong>{{ $vk['ueberzahlung'] }} €</strong></span>
+                <input type="text" inputmode="decimal" wire:model="vorschussUeberzahlung" placeholder="neuer Betrag, 0 = keine"
+                       class="w-40 rounded border border-gray-300 px-2 py-1 text-sm">
+                <button type="button" wire:click="vorschussUeberzahlungSetzen" class="rounded border border-gray-300 px-3 py-1 text-xs hover:bg-gray-50">Übernehmen</button>
+            </div>
+            @error('vorschussUeberzahlung') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
+            <p class="mt-1 text-xs text-gray-500">Wird vom verfügbaren Vorschuss abgezogen, bis der Betrag hier wieder auf 0 steht.</p>
+        </div>
+        <div class="mt-3 border-t border-gray-100 pt-3">
             @if ($vk['gesperrt'])
                 <p class="text-gray-700">Haken „kein Vorschuss“ ist gesetzt{{ $vk['grund'] !== '' ? ': ' . $vk['grund'] : '' }}.</p>
                 <button type="button" wire:click="keinVorschussSetzen(false)" class="mt-2 rounded border border-gray-300 px-3 py-1 text-xs hover:bg-gray-50">Haken entfernen</button>

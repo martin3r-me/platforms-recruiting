@@ -439,6 +439,18 @@ class VorschussTest extends ZeitTestCase
         $this->assertSame(0, $this->rechner()->rechne($e, now())['waescheCent']);
     }
 
+    public function test_ueberzahlung_aus_vormonaten_wird_abgezogen(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-05', 300); // 60 €
+        Capsule::table('rec_employee_hr_data')->where('rec_employee_id', 901)->update(['vorschuss_ueberzahlung_cent' => 2550]);
+
+        $r = $this->rechner()->rechne($e, now());
+        $this->assertSame(2550, $r['ueberzahlungCent']);
+        $this->assertSame(3450, $r['verfuegbarCent'], '60 − 25,50');
+        $this->assertSame('zu_hoch', $this->dienst()->anfordern($e, 3500, now(), 'Erika'));
+    }
+
     public function test_entscheiden_nicht_wenn_schon_in_einer_sepa_datei(): void
     {
         $e = $this->ma();
