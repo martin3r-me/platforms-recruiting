@@ -130,6 +130,36 @@ class PortalMeineZeitenTest extends ZeitTestCase
         $this->assertNull($liste[0]['vermerk']);
     }
 
+    public function test_waesche_wird_angezeigt_nur_eigene(): void
+    {
+        $ma = $this->ma(901);
+        $this->ma(950);
+        $eigen = $this->einsatz(901);
+        $this->stempeln($eigen, '13:50', '22:10');
+        foreach ([[901, 'Hemd', 2500, 400, false, 1, 1], [901, 'Weste', 3000, 0, true, 1, 0], [950, 'Schürze', 1500, 400, false, 1, 0]] as [$person, $name, $preis, $rein, $leihe, $anz, $zur]) {
+            \Platform\Recruiting\Models\RecZeitWaesche::create([
+                'team_id' => self::TEAM, 'rec_dispo_assignment_id' => $eigen->id, 'rec_employee_id' => $person,
+                'artikel_key' => strtolower($name), 'bezeichnung' => $name, 'preis_cent' => $preis, 'reinigung_lohn_cent' => $rein,
+                'leihe_kunde' => $leihe, 'anzahl' => $anz, 'zurueck' => $zur, 'ausgegeben_von' => 'TL',
+            ]);
+        }
+
+        $zeile = $this->dienst()->meineZeiten($ma, Carbon::now())[0];
+
+        $this->assertSame([['text' => '1 × Hemd', 'offen' => 0], ['text' => '1 × Weste', 'offen' => 1]], $zeile['waesche'], 'Schürze gehört einer anderen Person');
+        $this->assertSame('34,00', $zeile['waesche_abzug']);
+    }
+
+    public function test_ohne_waesche_leer(): void
+    {
+        $ma = $this->ma(901);
+        $this->stempeln($this->einsatz(901), '13:50', '22:10');
+
+        $zeile = $this->dienst()->meineZeiten($ma, Carbon::now())[0];
+        $this->assertSame([], $zeile['waesche']);
+        $this->assertNull($zeile['waesche_abzug']);
+    }
+
     public function test_schwester_anstellung_der_gruppe_ist_sichtbar(): void
     {
         $ma = $this->ma(901);

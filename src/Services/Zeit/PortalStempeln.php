@@ -101,6 +101,16 @@ class PortalStempeln
             $arten[(int) $v->rec_zeit_eintrag_id][(string) $v->art] = true;
         }
 
+        // Wäsche je Einsatz (Markus/Clara 20.11.2026: der Mitarbeiter sieht, was er bekommen hat und was offen ist;
+        // ändern kann er nichts). Nur die Posten der Person, die den Zeiteintrag hat.
+        $waesche = [];
+        foreach (\Platform\Recruiting\Models\RecZeitWaesche::query()
+            ->whereIn('rec_dispo_assignment_id', $eintraege->pluck('bezug_id')->unique()->all())
+            ->whereIn('rec_employee_id', $ids)
+            ->orderBy('id')->get() as $w) {
+            $waesche[(int) $w->rec_dispo_assignment_id . '|' . (int) $w->rec_employee_id][] = $w;
+        }
+
         $liste = [];
         foreach ($eintraege as $e) {
             $anwesend = ZeitRechner::anwesendMinuten($e->kommen_at, $e->gehen_at);
@@ -117,10 +127,29 @@ class PortalStempeln
                 'zustand' => $e->zustand(),
                 'vermerk' => isset($a[Stempeluhr::ART_KORREKTUR]) ? 'korrigiert'
                     : (isset($a[Stempeluhr::ART_STELLVERTRETEND]) ? 'von der Disposition erfasst' : null),
-            ];
+            ] + self::waescheFuerPortal($waesche[(int) $e->bezug_id . '|' . (int) $e->person_id] ?? []);
         }
 
         return $liste;
+    }
+
+    /**
+     * @param list<\Platform\Recruiting\Models\RecZeitWaesche> $posten
+     * @return array{waesche: list<array{text:string, offen:int}>, waesche_abzug: ?string}
+     */
+    private static function waescheFuerPortal(array $posten): array
+    {
+        if ($posten === []) {
+            return ['waesche' => [], 'waesche_abzug' => null];
+        }
+        $zeilen = [];
+        foreach ($posten as $w) {
+            $offen = max(0, (int) $w->anzahl - (int) $w->zurueck);
+            $zeilen[] = ['text' => (int) $w->anzahl . ' × ' . $w->bezeichnung, 'offen' => $offen];
+        }
+        $r = \Platform\Recruiting\Services\Zeit\Waesche\WaescheRechner::rechne(array_map(fn ($w) => $w->posten(), $posten));
+
+        return ['waesche' => $zeilen, 'waesche_abzug' => \Platform\Recruiting\Services\Zeit\Waesche\WaescheRechner::euro($r['abzugCent'])];
     }
 
     /** ok | schon | zu_frueh | zu_spaet | gesperrt | aus | nicht_erlaubt */
