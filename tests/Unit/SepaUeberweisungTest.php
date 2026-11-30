@@ -30,6 +30,22 @@ class SepaUeberweisungTest extends TestCase
         $this->assertStringContainsString('urn:iso:std:iso:20022:tech:xsd:pain.001.001.03', $xml);
     }
 
+    public function test_namen_ausserhalb_der_umlaute_bleiben_lesbar(): void
+    {
+        $this->assertSame('Mihaela Stefanescu', SepaUeberweisung::text('Mihaela Ștefănescu', 70));
+        $this->assertSame('Jose Celik', SepaUeberweisung::text('José Çelik', 70));
+        $this->assertNotSame('', SepaUeberweisung::text('Иван Петров', 70), 'kyrillisch wird umschrieben, nicht leer');
+        $this->assertSame('Joerg Mueller', SepaUeberweisung::text('Jörg Müller', 70), 'deutsche Umlaute weiter als ae/oe/ue');
+    }
+
+    public function test_ausfuehrungstag_ist_der_naechste_bankarbeitstag(): void
+    {
+        $l = \Platform\Recruiting\Services\Vorschuss\VorschussLaeufe::class;
+        $this->assertSame('2026-12-01', $l::ausfuehrungstag(CarbonImmutable::parse('2026-11-30 17:00'))->format('Y-m-d'), 'Mo → Di');
+        $this->assertSame('2026-12-07', $l::ausfuehrungstag(CarbonImmutable::parse('2026-12-04 17:00'))->format('Y-m-d'), 'Fr → Mo');
+        $this->assertSame('2026-12-07', $l::ausfuehrungstag(CarbonImmutable::parse('2026-12-05 17:00'))->format('Y-m-d'), 'Sa → Mo');
+    }
+
     public function test_hilfen(): void
     {
         $this->assertSame('12.30', SepaUeberweisung::betrag(1230));

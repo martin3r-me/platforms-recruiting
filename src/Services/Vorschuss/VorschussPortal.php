@@ -74,11 +74,13 @@ class VorschussPortal
         if ($e === null) {
             return 'Das geht gerade nicht.';
         }
-        $euro = str_replace(',', '.', trim($euro));
-        if (!preg_match('/^\d{1,5}(\.\d{1,2})?$/', $euro)) {
+        $cent = Euro::cent($euro);
+        if ($cent === null) {
             return $duzen ? 'Bitte gib einen Betrag in Euro ein, z. B. 50.' : 'Bitte geben Sie einen Betrag in Euro ein, z. B. 50.';
         }
-        $cent = (int) round(((float) $euro) * 100);
+        if ($cent > VorschussDienst::MAX_CENT) {
+            return $duzen ? 'Der Betrag ist höher als dein verfügbarer Vorschuss.' : 'Der Betrag ist höher als Ihr verfügbarer Vorschuss.';
+        }
         $name = trim($e->first_name . ' ' . $e->last_name) . ' (Portal)';
         $status = $this->dienst->anfordern($e, $cent, $jetzt, $name);
 

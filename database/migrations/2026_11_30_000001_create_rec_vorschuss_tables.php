@@ -27,6 +27,8 @@ return new class extends Migration
                 $table->longText('datei');
                 $table->dateTime('bezahlt_at')->nullable();
                 $table->string('bezahlt_von', 120)->nullable();
+                $table->dateTime('verworfen_at')->nullable();
+                $table->string('verworfen_von', 120)->nullable();
                 $table->timestamps();
             });
         }

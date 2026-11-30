@@ -349,6 +349,7 @@
                 </div>
                 @error('vorschussKonten.' . $fKey . '.inhaber') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
                 @error('vorschussKonten.' . $fKey . '.iban') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
+                @error('vorschussKonten.' . $fKey . '.bic') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
             </div>
         @endforeach
         @if ($zeitGesperrt)

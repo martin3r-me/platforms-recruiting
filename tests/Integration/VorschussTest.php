@@ -207,9 +207,11 @@ class VorschussTest extends ZeitTestCase
         $d = $this->dienst();
         $this->assertSame('gesperrt', $d->anfordern($e, 1000, now(), 'Erika'));
 
-        // Büro: ohne Stunden-Grenze und ohne Akten-Prüfung, aber mit Notiz
-        $this->assertSame('ungueltig', $d->anlegen($e, 30000, '', now(), 'Clara'));
-        $this->assertSame('ok', $d->anlegen($e, 30000, 'Nachbuchung Oktober', now(), 'Clara'));
+        // Büro: ohne Stunden-Grenze und ohne Akten-Prüfung, aber mit Notiz (und nicht bei „kein Vorschuss“)
+        $this->ampel->gruen = false;
+        $frei = $this->ma(902, 'RG902');
+        $this->assertSame('ungueltig', $d->anlegen($frei, 30000, '', now(), 'Clara'));
+        $this->assertSame('ok', $d->anlegen($frei, 30000, 'Nachbuchung Oktober', now(), 'Clara'));
         $v = RecVorschuss::query()->first();
         $this->assertSame([RecVorschuss::FREIGEGEBEN, 'buero', 30000], [$v->status, $v->quelle, $v->betrag_cent]);
     }
@@ -317,6 +319,124 @@ class VorschussTest extends ZeitTestCase
 
         $this->einst->an = false;
         $this->assertNull($p->uebersicht($rg, now(), true), 'ausgeschaltet: kein Kasten');
+    }
+
+    public function test_lauf_fehler_gibt_keine_dateidaten_in_die_mail(): void
+    {
+        $this->ma(901, 'RG901');
+        Capsule::table('rec_employees')->where('id', 901)->update(['iban' => 'DE89370400440532013000']);
+        $this->freigegeben(901, 'RG', 6000);
+        $log = new class {
+            public array $zeilen = [];
+            public function warning(string $m, array $c = []): void { $this->zeilen[] = [$m, $c]; }
+            public function info(string $m, array $c = []): void { $this->zeilen[] = [$m, $c]; }
+        };
+        \Illuminate\Container\Container::getInstance()->instance('log', $log);
+        \Illuminate\Support\Facades\Facade::clearResolvedInstance('log');
+        // Datenbankfehler beim Anlegen des Laufs: Tabelle weg (QueryException mit SQL samt Bindings)
+        Capsule::schema()->rename('rec_vorschuss_laeufe', 'rec_vorschuss_laeufe_weg');
+        try {
+            $r = $this->laeufe()->erzeugen(now());
+        } finally {
+            Capsule::schema()->rename('rec_vorschuss_laeufe_weg', 'rec_vorschuss_laeufe');
+        }
+
+        $this->assertSame([], $r['laeufe']);
+        $this->assertSame(['RheinGedeck GmbH: Datei konnte nicht erzeugt werden – der nächste Lauf versucht es wieder.'], $r['probleme']);
+        $this->assertNull(RecVorschuss::query()->first()->rec_vorschuss_lauf_id, 'nichts zugeordnet');
+        $this->assertStringNotContainsString('DE89', json_encode($log->zeilen), 'keine IBAN im Log');
+        \Illuminate\Container\Container::getInstance()->forgetInstance('log');
+        \Illuminate\Support\Facades\Facade::clearResolvedInstance('log');
+    }
+
+    public function test_verwerfen_gibt_die_vorschuesse_fuer_den_naechsten_lauf_frei(): void
+    {
+        $this->ma(901, 'RG901');
+        Capsule::table('rec_employees')->where('id', 901)->update(['iban' => 'DE89370400440532013000']);
+        $v = $this->freigegeben(901, 'RG', 6000);
+        $l = $this->laeufe();
+        $lauf = $l->erzeugen(now())['laeufe'][0];
+
+        $this->assertSame('ok', $l->verwerfen($lauf, 'Markus'));
+        $this->assertNull($v->fresh()->rec_vorschuss_lauf_id);
+        $this->assertSame('verworfen', $l->bezahlt($lauf->fresh(), 'Markus'));
+        $neu = $l->erzeugen(now()->addMinute())['laeufe'];
+        $this->assertCount(1, $neu, 'kommt in den nächsten Lauf');
+        $this->assertNotSame($lauf->nachricht_id, $neu[0]->nachricht_id);
+        $this->assertSame('ok', $l->bezahlt($neu[0], 'Markus'));
+        $this->assertSame('bezahlt', $l->verwerfen($neu[0]->fresh(), 'Markus'));
+    }
+
+    public function test_zurueckziehen_nur_freigegeben_und_nicht_im_lauf(): void
+    {
+        $this->ma();
+        $v = $this->freigegeben(901, 'RG', 150000);
+        $d = $this->dienst();
+
+        $this->assertSame('ungueltig', $d->zurueckziehen($v, '', 'Clara'), 'Grund ist Pflicht');
+        $this->assertSame('ok', $d->zurueckziehen($v, 'Tippfehler, 150 € gemeint', 'Clara'));
+        $this->assertSame([RecVorschuss::ABGELEHNT, 'zurückgezogen: Tippfehler, 150 € gemeint'], [$v->fresh()->status, $v->fresh()->notiz]);
+        $this->assertSame('schon_entschieden', $d->zurueckziehen($v->fresh(), 'nochmal', 'Clara'));
+
+        $imLauf = $this->freigegeben(901, 'RG', 1000, ['rec_vorschuss_lauf_id' => 9]);
+        $this->assertSame('im_lauf', $d->zurueckziehen($imLauf, 'zu spät', 'Clara'));
+    }
+
+    public function test_kein_vorschuss_sperrt_auch_buero_und_freigabe(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-05', 300);
+        $d = $this->dienst();
+        $this->assertSame('ok', $d->anfordern($e, 3000, now(), 'Erika'));
+        Capsule::table('rec_employee_hr_data')->where('rec_employee_id', 901)->update(['kein_vorschuss' => true]);
+
+        $v = RecVorschuss::query()->first();
+        $this->assertSame('gesperrt', $d->freigeben($v, null, 'Clara'), 'nach der Anforderung gesetzt: nur noch ablehnen');
+        $this->assertSame('ok', $d->ablehnen($v, 'Pfändung', 'Clara'));
+        $this->assertSame('gesperrt', $d->anlegen($e, 5000, 'Nachbuchung', now(), 'Clara'));
+    }
+
+    public function test_entscheiden_geht_auch_bei_ausgeschaltetem_vorschuss(): void
+    {
+        $this->ma();
+        $v = RecVorschuss::create(['rec_employee_id' => 901, 'firma' => 'RG', 'monat' => '2026-11', 'quelle' => 'portal', 'status' => 'angefordert', 'angefordert_cent' => 3000, 'angefordert_von' => 'x']);
+        $this->einst->an = false;
+
+        $this->assertSame('ok', $this->dienst()->ablehnen($v, 'Vorschuss abgeschaltet', 'Clara'));
+    }
+
+    public function test_monat_nach_berliner_zeit(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-30', 300);
+        $this->schicht(901, '2026-12-01', 300);
+
+        Carbon::setTestNow(Carbon::parse('2026-11-30 23:30:00', 'UTC')); // in Berlin schon der 1.12.
+        $r = $this->rechner()->rechne($e, now());
+        $this->assertSame('2026-12', $r['monat']);
+        $this->assertSame(300, $r['minuten'], 'nur der Dezember-Einsatz');
+    }
+
+    public function test_ueberzogen_wenn_stunden_nachtraeglich_sinken(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-05', 300); // 60 €
+        $this->freigegeben(901, 'RG', 6000);
+        Capsule::table('rec_zeit_eintraege')->update(['gehen_at' => Carbon::parse('2026-11-05 12:00:00', 'UTC')]); // nur noch 2 h → 24 €
+
+        $r = $this->rechner()->rechne($e, now());
+        $this->assertSame(0, $r['verfuegbarCent']);
+        $this->assertSame(3600, $r['ueberzogenCent']);
+    }
+
+    public function test_wasche_ohne_erledigte_zeit_zaehlt_nicht(): void
+    {
+        $e = $this->ma();
+        $offen = $this->schicht(901, '2026-11-05', 300, false);
+        RecZeitWaesche::create(['rec_dispo_assignment_id' => $offen, 'rec_employee_id' => 901, 'artikel_key' => 'weste', 'bezeichnung' => 'Weste',
+            'preis_cent' => 3000, 'reinigung_lohn_cent' => 0, 'leihe_kunde' => true, 'anzahl' => 1, 'zurueck' => 0, 'ausgegeben_von' => 'TL']);
+
+        $this->assertSame(0, $this->rechner()->rechne($e, now())['waescheCent']);
     }
 
     public function test_entscheiden_nicht_wenn_schon_in_einer_sepa_datei(): void

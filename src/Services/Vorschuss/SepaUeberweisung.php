@@ -62,6 +62,9 @@ final class SepaUeberweisung
     public static function text(string $t, int $max): string
     {
         $t = strtr($t, ['ä' => 'ae', 'ö' => 'oe', 'ü' => 'ue', 'Ä' => 'Ae', 'Ö' => 'Oe', 'Ü' => 'Ue', 'ß' => 'ss', '&' => '+']);
+        // Übrige Schriftzeichen in lateinische Grundbuchstaben (Ș → S, é → e, kyrillisch umschrieben),
+        // sonst würden Namen von Aushilfen zerstückelt oder leer.
+        $t = \Illuminate\Support\Str::ascii($t);
         $t = (string) preg_replace("~[^A-Za-z0-9/\\-?:().,'+ ]~", ' ', $t);
         $t = trim((string) preg_replace('/\s+/', ' ', $t));
 

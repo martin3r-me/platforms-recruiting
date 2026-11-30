@@ -510,6 +510,7 @@ class Show extends Component
             $euro = fn (int $c) => number_format($c / 100, 2, ',', '.');
 
             return [
+                'ueberzogen' => $r !== null && $r['ueberzogenCent'] > 0 ? $euro($r['ueberzogenCent']) : null,
                 'gesperrt'   => (bool) ($hr?->kein_vorschuss ?? false),
                 'grund'      => (string) ($hr?->kein_vorschuss_grund ?? ''),
                 'hinweis'    => $hindernis === null ? null : ($texte[$hindernis] ?? $hindernis),
@@ -525,9 +526,6 @@ class Show extends Component
     /** Haken „kein Vorschuss“ setzen oder lösen; nur HR-Daten, geht nie an ZAS. */
     public function keinVorschussSetzen(bool $an): void
     {
-        if (!app(\Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::class)->aktiv()) {
-            return;
-        }
         $emp = $this->employee();
         if ($emp === null) {
             return;

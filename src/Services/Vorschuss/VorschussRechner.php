@@ -27,7 +27,8 @@ use Platform\Recruiting\Zeit\ZeitRechner;
  *   Grenze    = Basis × 80 % (Steuerklasse 6: 70 %), abgerundet auf volle Euro
  *   verfügbar = Grenze − Vorschüsse des Monats (nicht abgelehnt) − Wäsche-Abzüge des Monats
  *
- * Nur erledigte Stunden: die sind gesperrt und ändern sich nicht mehr (Sebastian 18.11.2026).
+ * Nur erledigte Stunden (Sebastian 18.11.2026). Wieder geöffnete Stunden können später sinken — dann zeigt
+ * `ueberzogenCent`, wie weit die Vorschüsse über der Grenze liegen (Anzeige in der Akte).
  */
 class VorschussRechner
 {
@@ -83,7 +84,7 @@ class VorschussRechner
     }
 
     /**
-     * @return array{monat:string, minuten:int, stundenlohnCent:int, prozent:int, grenzeCent:int, vorschuesseCent:int, waescheCent:int, verfuegbarCent:int}
+     * @return array{monat:string, minuten:int, stundenlohnCent:int, prozent:int, grenzeCent:int, vorschuesseCent:int, waescheCent:int, verfuegbarCent:int, ueberzogenCent:int}
      */
     public function rechne(RecEmployee $e, \DateTimeInterface $jetzt): array
     {
@@ -134,6 +135,8 @@ class VorschussRechner
             'vorschuesseCent' => $vorschuesse,
             'waescheCent'     => $waesche,
             'verfuegbarCent'  => max(0, $grenze - $vorschuesse - $waesche),
+            // Mehr ausgezahlt als die Grenze erlaubt (z. B. erledigte Stunden später wieder geöffnet und gekürzt).
+            'ueberzogenCent'  => max(0, $vorschuesse + $waesche - $grenze),
         ];
     }
 

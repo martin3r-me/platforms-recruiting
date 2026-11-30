@@ -41,12 +41,22 @@
                                 <td>{{ $l['firma'] }}</td>
                                 <td>{{ $l['anzahl'] }}</td>
                                 <td>{{ $l['summe'] }} €</td>
-                                <td>{{ $l['bezahlt'] ?? '–' }}</td>
+                                <td>
+                                    @if ($l['verworfen'] !== null)
+                                        <span class="text-gray-400">verworfen {{ $l['verworfen'] }}</span>
+                                    @else
+                                        {{ $l['bezahlt'] ?? '–' }}
+                                    @endif
+                                </td>
                                 <td class="space-x-2 text-right whitespace-nowrap">
-                                    <button type="button" wire:click="herunterladen({{ $l['id'] }})" class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50">Herunterladen</button>
-                                    @if ($l['bezahlt'] === null)
+                                    @if ($l['verworfen'] === null)
+                                        <button type="button" wire:click="herunterladen({{ $l['id'] }})" class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50">Herunterladen</button>
+                                    @endif
+                                    @if ($l['bezahlt'] === null && $l['verworfen'] === null)
                                         <button type="button" wire:click="bezahlt({{ $l['id'] }})" wire:confirm="Datei bei der Bank hochgeladen? Alle Vorschüsse darin gelten dann als bezahlt."
                                                 class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50">Als bezahlt abhaken</button>
+                                        <button type="button" wire:click="verwerfen({{ $l['id'] }})" wire:confirm="Datei verwerfen? Die Vorschüsse darin kommen in die nächste Datei. Nur, wenn diese Datei NICHT bei der Bank hochgeladen wurde."
+                                                class="rounded border border-gray-300 px-2 py-1 text-xs text-red-700 hover:bg-gray-50">Verwerfen</button>
                                     @endif
                                 </td>
                             </tr>
@@ -86,6 +96,8 @@
                                         @if ($z['notiz'] !== '') <div class="text-xs text-gray-500">{{ $z['notiz'] }}</div> @endif
                                     @else
                                         <span class="text-xs text-gray-500">kommt in die nächste SEPA-Datei</span>
+                                        <input type="text" wire:model="notiz.{{ $z['id'] }}" placeholder="Grund (Pflicht)" maxlength="255" class="ml-2 w-32 rounded border border-gray-300 px-2 py-1 text-xs">
+                                        <button type="button" wire:click="zurueckziehen({{ $z['id'] }})" class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50">Zurückziehen</button>
                                     @endif
                                 </td>
                             </tr>

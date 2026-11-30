@@ -14,6 +14,9 @@ use Platform\Recruiting\Models\RecVorschuss;
  * damit zwei schnelle Anforderungen zusammen nie über die Grenze kommen.
  *
  * Ergebnisse: ok | ungueltig | zu_hoch | schon_entschieden | im_lauf | aus | gesperrt | ohne_firma | kein_lohn | akte
+ *
+ * Entscheiden (freigeben, ablehnen, zurückziehen) geht auch bei ausgeschaltetem Vorschuss — sonst blieben
+ * offene Anforderungen nach dem Abschalten für immer liegen.
  */
 class VorschussDienst
 {
@@ -66,6 +69,9 @@ class VorschussDienst
             if ($betrag < 100 || $betrag > (int) $frisch->angefordert_cent) {
                 return 'ungueltig';
             }
+            if ((bool) (\Platform\Recruiting\Models\RecEmployeeHrData::query()->where('rec_employee_id', $frisch->rec_employee_id)->value('kein_vorschuss') ?? false)) {
+                return 'gesperrt'; // nach der Anforderung gesetzt (z. B. Pfändung): nur noch ablehnen
+            }
             $frisch->update([
                 'status' => RecVorschuss::FREIGEGEBEN, 'betrag_cent' => $betrag,
                 'entschieden_at' => now(), 'entschieden_von' => mb_substr($wer, 0, 120),
@@ -93,6 +99,37 @@ class VorschussDienst
     }
 
     /**
+     * Freigegeben, aber noch in keiner Datei: zurückziehen (z. B. Tippfehler beim Büro-Vorschuss, keine IBAN).
+     * Gilt danach als abgelehnt und zählt nicht mehr.
+     */
+    public function zurueckziehen(RecVorschuss $v, string $notiz, string $wer): string
+    {
+        $notiz = trim($notiz);
+        if ($notiz === '' || mb_strlen($notiz) > 255) {
+            return 'ungueltig';
+        }
+
+        return DB::connection($v->getConnectionName())->transaction(function () use ($v, $notiz, $wer) {
+            $frisch = RecVorschuss::query()->whereKey($v->getKey())->lockForUpdate()->first();
+            if ($frisch === null) {
+                return 'ungueltig';
+            }
+            if ($frisch->rec_vorschuss_lauf_id !== null) {
+                return 'im_lauf';
+            }
+            if ($frisch->status !== RecVorschuss::FREIGEGEBEN) {
+                return 'schon_entschieden';
+            }
+            $frisch->update([
+                'status' => RecVorschuss::ABGELEHNT, 'notiz' => 'zurückgezogen: ' . $notiz,
+                'entschieden_at' => now(), 'entschieden_von' => mb_substr($wer, 0, 120),
+            ]);
+
+            return 'ok';
+        });
+    }
+
+    /**
      * Vom Büro angelegt (z. B. Nachbuchung aus dem Vormonat): ohne Stunden-Grenze und ohne Akten-Prüfung,
      * Clara entscheidet selbst; gleich freigegeben. Braucht Schalter und Firmenkennung.
      */
@@ -110,6 +147,9 @@ class VorschussDienst
             $firma = VorschussRechner::firma($frisch->personnel_number);
             if ($firma === null) {
                 return 'ohne_firma';
+            }
+            if ((bool) (\Platform\Recruiting\Models\RecEmployeeHrData::query()->where('rec_employee_id', $frisch->id)->value('kein_vorschuss') ?? false)) {
+                return 'gesperrt'; // Haken „kein Vorschuss“ (z. B. Pfändung): erst in der Akte lösen
             }
             RecVorschuss::create([
                 'team_id'          => $this->einstellungen->teamId() ?: null,
@@ -143,10 +183,6 @@ class VorschussDienst
     /** Nur offene Anforderungen; nie, wenn schon in einer SEPA-Datei. @param \Closure(RecVorschuss): string $schritt */
     private function entscheiden(RecVorschuss $v, \Closure $schritt): string
     {
-        if (!$this->einstellungen->aktiv()) {
-            return 'aus';
-        }
-
         return DB::connection($v->getConnectionName())->transaction(function () use ($v, $schritt) {
             $frisch = RecVorschuss::query()->whereKey($v->getKey())->lockForUpdate()->first();
             if ($frisch === null) {

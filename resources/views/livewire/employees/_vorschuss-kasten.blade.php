@@ -1,4 +1,4 @@
-{{-- Kasten „Vorschuss“ in der Akte. Bekommt $vk (null = Vorschuss aus). --}}
+{{-- Kasten „Vorschuss“ in der Akte. Bekommt $vk (null = Vorschuss aus; der Haken lässt sich dann auch nicht setzen). --}}
 @if ($vk !== null)
     <div class="mt-4 rounded-lg border border-gray-200 bg-white p-4 text-sm">
         <div class="mb-2 flex items-baseline justify-between gap-2">
@@ -9,6 +9,9 @@
         </div>
         @if ($vk['rechnung'] !== null)
             <p class="text-xs text-gray-500">{{ $vk['rechnung'] }}</p>
+            @if ($vk['ueberzogen'] !== null)
+                <p class="mt-1 text-xs text-red-700">Vorschüsse und Wäsche liegen {{ $vk['ueberzogen'] }} € über der Grenze (z. B. weil Stunden nachträglich gekürzt wurden).</p>
+            @endif
         @elseif ($vk['hinweis'] !== null)
             <p class="text-xs text-amber-700">Kein Vorschuss möglich: {{ $vk['hinweis'] }}</p>
         @endif

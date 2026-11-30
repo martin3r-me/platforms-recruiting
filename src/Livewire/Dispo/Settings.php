@@ -279,7 +279,7 @@ class Settings extends Component
         if (!$this->zeitGesperrt() && $this->waeschePreise !== []) {
             $this->vorschussUndWaescheSpeichern($settings);
         }
-        if (!$this->getErrorBag()->hasAny(['vorschussKonten.RG.iban', 'vorschussKonten.MA.iban', 'vorschussKonten.RG.inhaber', 'vorschussKonten.MA.inhaber', 'waeschePreise', 'vorschussProzent'])) {
+        if (!$this->getErrorBag()->hasAny(['vorschussKonten.RG.iban', 'vorschussKonten.MA.iban', 'vorschussKonten.RG.inhaber', 'vorschussKonten.MA.inhaber', 'vorschussKonten.RG.bic', 'vorschussKonten.MA.bic', 'waeschePreise', 'vorschussProzent'])) {
             $this->vorschussUndWaescheLaden($settings);
         }
 
@@ -406,7 +406,7 @@ class Settings extends Component
             $inhaber = trim((string) preg_replace('/\s+/u', ' ', (string) ($k['inhaber'] ?? '')));
             $iban = \Platform\Recruiting\Services\Vorschuss\Iban::normal((string) ($k['iban'] ?? ''));
             $bic = strtoupper((string) preg_replace('/\s+/', '', (string) ($k['bic'] ?? '')));
-            if ($inhaber === '' && $iban === '') {
+            if ($inhaber === '' && $iban === '' && $bic === '') {
                 continue; // leer = kein Konto für diese Firma
             }
             if ($inhaber === '' || mb_strlen($inhaber) > 70) {
@@ -418,7 +418,7 @@ class Settings extends Component
                 $fehler = true;
             }
             if ($bic !== '' && !preg_match('/^[A-Z]{6}[A-Z0-9]{2}([A-Z0-9]{3})?$/', $bic)) {
-                $this->addError("vorschussKonten.{$firma}.iban", 'Die BIC ist nicht gültig (oder leer lassen).');
+                $this->addError("vorschussKonten.{$firma}.bic", 'Die BIC ist nicht gültig (oder leer lassen).');
                 $fehler = true;
             }
             $konten[$firma] = ['inhaber' => $inhaber, 'iban' => $iban, 'bic' => $bic];

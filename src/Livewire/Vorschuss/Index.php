@@ -101,6 +101,7 @@ class Index extends Component
                 'anzahl'  => (int) $l->anzahl,
                 'summe'   => self::euro((int) $l->summe_cent),
                 'bezahlt' => $l->bezahlt_at === null ? null : (ZeitAnzeige::ortszeit($l->bezahlt_at)?->format('d.m.Y') . ' · ' . $l->bezahlt_von),
+                'verworfen' => $l->verworfen_at === null ? null : (ZeitAnzeige::ortszeit($l->verworfen_at)?->format('d.m.Y') . ' · ' . $l->verworfen_von),
             ])->all();
     }
 
@@ -148,7 +149,16 @@ class Index extends Component
     {
         $this->pruefeZugang();
         $pnr = strtoupper(trim($this->neuPnr));
-        $e = $pnr === '' ? null : RecEmployee::query()->whereRaw('UPPER(personnel_number) = ?', [$pnr])->first();
+        // Nur aktive Anstellungen des Teams: eine alte Zeile mit derselben Nummer trägt womöglich eine alte IBAN.
+        $team = app(VorschussEinstellungen::class)->teamId();
+        $treffer = $pnr === '' ? collect() : RecEmployee::query()->whereRaw('UPPER(personnel_number) = ?', [$pnr])
+            ->where('is_active', true)->when($team > 0, fn ($q) => $q->where('team_id', $team))->limit(2)->get();
+        if ($treffer->count() > 1) {
+            $this->meldung = 'Diese Personalnummer gibt es mehrfach – bitte im Büro klären.';
+
+            return;
+        }
+        $e = $treffer->first();
         if ($e === null) {
             $this->meldung = 'Keine Anstellung mit dieser Personalnummer gefunden.';
 
@@ -178,9 +188,39 @@ class Index extends Component
         $this->meldung = match ($status) {
             'ok' => 'Als bezahlt abgehakt.',
             'schon' => 'War schon als bezahlt abgehakt.',
+            'verworfen' => 'Die Datei ist verworfen und kann nicht mehr bezahlt werden.',
             default => 'Das geht gerade nicht.',
         };
         unset($this->laeufe);
+    }
+
+    /** Datei verwerfen (von der Bank abgelehnt o. ä.): die Vorschüsse darin kommen in den nächsten Lauf. */
+    public function verwerfen(int $laufId): void
+    {
+        $this->pruefeZugang();
+        $l = $this->imTeam(RecVorschussLauf::query())->find($laufId);
+        if ($l === null) {
+            return;
+        }
+        $status = app(VorschussLaeufe::class)->verwerfen($l, $this->wer());
+        $this->meldung = match ($status) {
+            'ok' => 'Datei verworfen – die Vorschüsse kommen in die nächste Datei.',
+            'bezahlt' => 'Die Datei ist schon als bezahlt abgehakt.',
+            'schon' => 'War schon verworfen.',
+            default => 'Das geht gerade nicht.',
+        };
+        unset($this->laeufe, $this->zeilen);
+    }
+
+    /** Freigegebenen Vorschuss vor der nächsten Datei zurückziehen (Tippfehler, keine IBAN). Grund ist Pflicht. */
+    public function zurueckziehen(int $id): void
+    {
+        $this->pruefeZugang();
+        $v = $this->imTeam(RecVorschuss::query())->find($id);
+        if ($v === null) {
+            return;
+        }
+        $this->ergebnis(app(VorschussDienst::class)->zurueckziehen($v, (string) ($this->notiz[$id] ?? ''), $this->wer()), 'Zurückgezogen.');
     }
 
     public function herunterladen(int $laufId): mixed
@@ -202,7 +242,8 @@ class Index extends Component
     {
         $this->meldung = match ($status) {
             'ok' => $ok,
-            'ungueltig' => 'Bitte die Eingaben prüfen (Betrag mindestens 1 €, beim Kürzen höchstens der angeforderte Betrag, beim Anlegen mit Notiz).',
+            'ungueltig' => 'Bitte die Eingaben prüfen (Betrag mindestens 1 €, beim Kürzen höchstens der angeforderte Betrag, beim Anlegen und Zurückziehen mit Notiz).',
+            'gesperrt' => 'In der Akte ist „kein Vorschuss“ gesetzt (z. B. Pfändung) – bitte ablehnen oder erst in der Akte klären.',
             'schon_entschieden' => 'Darüber wurde schon entschieden.',
             'im_lauf' => 'Steckt schon in einer SEPA-Datei.',
             'aus' => 'Der Vorschuss ist ausgeschaltet.',
@@ -225,15 +266,9 @@ class Index extends Component
         return (string) (auth()->user()?->name ?? 'unbekannt');
     }
 
-    /** „80“, „80,5“, „80,50“ → Cent; null bei ungültig. */
     public static function cent(string $euro): ?int
     {
-        $euro = str_replace(',', '.', trim($euro));
-        if (!preg_match('/^\d{1,5}(\.\d{1,2})?$/', $euro)) {
-            return null;
-        }
-
-        return (int) round(((float) $euro) * 100);
+        return \Platform\Recruiting\Services\Vorschuss\Euro::cent($euro);
     }
 
     public static function euro(int $cent): string

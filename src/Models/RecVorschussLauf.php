@@ -16,6 +16,7 @@ class RecVorschussLauf extends Model
         'anzahl'     => 'integer',
         'summe_cent' => 'integer',
         'bezahlt_at' => 'datetime',
+        'verworfen_at' => 'datetime',
     ];
 
     public function vorschuesse(): HasMany

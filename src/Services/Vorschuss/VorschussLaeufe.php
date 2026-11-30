@@ -76,8 +76,9 @@ class VorschussLaeufe
             }
 
             $ort = ZeitAnzeige::ortszeit($jetzt);
-            $nachricht = 'RGVS' . $firma . $ort->format('YmdHis');
-            $xml = SepaUeberweisung::xml($nachricht, $ort, $ort, $konto, $posten);
+            // Eindeutig auch bei zwei Läufen in derselben Sekunde (Hand + Zeitplan).
+            $nachricht = 'RGVS' . $firma . $ort->format('YmdHis') . strtoupper(bin2hex(random_bytes(3)));
+            $xml = SepaUeberweisung::xml($nachricht, $ort, self::ausfuehrungstag($ort), $konto, $posten);
 
             try {
                 $laeufe[] = DB::connection((new RecVorschuss())->getConnectionName())->transaction(function () use ($team, $firma, $nachricht, $posten, $ids, $xml) {
@@ -100,12 +101,49 @@ class VorschussLaeufe
                     return $lauf;
                 });
             } catch (\Throwable $ex) {
-                Log::warning('recruiting.vorschuss.lauf_verworfen', ['firma' => $firma, 'fehler' => $ex->getMessage()]);
-                $probleme[] = "{$firmenName}: Datei nicht erzeugt ({$ex->getMessage()}) – nächster Lauf versucht es wieder.";
+                // NIE die Meldung weitergeben: bei Datenbankfehlern steht darin das SQL samt Datei (Namen, IBANs).
+                Log::warning('recruiting.vorschuss.lauf_verworfen', ['firma' => $firma, 'fehler' => $ex::class]);
+                $probleme[] = "{$firmenName}: Datei konnte nicht erzeugt werden – der nächste Lauf versucht es wieder.";
             }
         }
 
         return ['laeufe' => $laeufe, 'probleme' => $probleme];
+    }
+
+    /** Nächster Bankarbeitstag (Mo–Fr) nach dem Erzeugen: die Datei wird erst danach hochgeladen. */
+    public static function ausfuehrungstag(\DateTimeInterface $erstellt): \Carbon\CarbonImmutable
+    {
+        $t = \Carbon\CarbonImmutable::instance(\DateTime::createFromInterface($erstellt))->addDay()->startOfDay();
+        while ($t->isWeekend()) {
+            $t = $t->addDay();
+        }
+
+        return $t;
+    }
+
+    /**
+     * Datei verwerfen (z. B. von der Bank abgelehnt oder fehlerhaft): nur solange sie nicht bezahlt ist. Die Vorschüsse
+     * darin sind wieder freigegeben und kommen in den nächsten Lauf; der Lauf bleibt als verworfen sichtbar.
+     */
+    public function verwerfen(RecVorschussLauf $lauf, string $wer): string
+    {
+        return DB::connection($lauf->getConnectionName())->transaction(function () use ($lauf, $wer) {
+            $frisch = RecVorschussLauf::query()->whereKey($lauf->getKey())->lockForUpdate()->first();
+            if ($frisch === null) {
+                return 'weg';
+            }
+            if ($frisch->bezahlt_at !== null) {
+                return 'bezahlt';
+            }
+            if ($frisch->verworfen_at !== null) {
+                return 'schon';
+            }
+            $frisch->update(['verworfen_at' => now(), 'verworfen_von' => mb_substr($wer, 0, 120)]);
+            RecVorschuss::query()->where('rec_vorschuss_lauf_id', $frisch->id)->where('status', RecVorschuss::FREIGEGEBEN)
+                ->update(['rec_vorschuss_lauf_id' => null]);
+
+            return 'ok';
+        });
     }
 
     /** Markus hat die Datei bei der Bank hochgeladen: Lauf und alle Vorschüsse darin sind bezahlt. */
@@ -118,6 +156,9 @@ class VorschussLaeufe
             }
             if ($frisch->bezahlt_at !== null) {
                 return 'schon';
+            }
+            if ($frisch->verworfen_at !== null) {
+                return 'verworfen';
             }
             $frisch->update(['bezahlt_at' => now(), 'bezahlt_von' => mb_substr($wer, 0, 120)]);
             RecVorschuss::query()->where('rec_vorschuss_lauf_id', $frisch->id)->update(['status' => RecVorschuss::BEZAHLT]);
