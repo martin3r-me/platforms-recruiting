@@ -233,6 +233,9 @@
             {{-- Lohn an ZAS (nur MA-Akten) --}}
             @include('recruiting::livewire.employees._lohn-ma', ['lohn' => $this->lohnMa])
 
+            {{-- Vorschuss (Clara 20.11.2026): nur bei eingeschaltetem Vorschuss --}}
+            @include('recruiting::livewire.employees._vorschuss-kasten', ['vk' => $this->vorschussKasten])
+
             {{-- Felder — responsive grid (1 col mobile, 2 col md, 3 col xl) --}}
             <div class="mt-4 space-y-5">
                 @foreach($this->fieldGroups() as $section => $fields)

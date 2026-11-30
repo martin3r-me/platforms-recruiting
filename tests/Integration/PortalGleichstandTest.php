@@ -1492,6 +1492,7 @@ final class PortalGleichstandTest extends TestCase
             'infoOffen'    => 'nur vom Server gesetzt (infoAufklappen), nach der Scope-Pruefung',
             'startReiter'  => 'nur in mount() aus ?tab= gesetzt, gegen PortalShell::REITER geprueft; landet in Alpine-x-data',
             'stempelMeldung' => 'nur vom Server gesetzt (Stempel-Aktionen); eine Anzeige, aber nicht vom Menschen beschreibbar',
+            'vorschussMeldung' => 'nur vom Server gesetzt (Vorschuss anfordern); eine Anzeige, aber nicht vom Menschen beschreibbar',
         ];
 
         $klasse = new \ReflectionClass(PortalShell::class);
@@ -1537,6 +1538,7 @@ final class PortalGleichstandTest extends TestCase
             'dokumentFehler'        => 'nur eine Anzeige',
             'dokumentMeldung'       => 'nur eine Anzeige',
             'infoKastenZu'          => 'der Mensch klappt den Info-Kasten selbst zu; nichts in der DB',
+            'vorschussEuro'         => 'der Betrag, den der Mensch tippt; die Anstellung prueft VorschussPortal gegen die Person der Sitzung',
         ];
 
         foreach ($offen as $name => $warum) {

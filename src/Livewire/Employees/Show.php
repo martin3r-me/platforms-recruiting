@@ -107,6 +107,9 @@ class Show extends Component
     #[Locked]
     public ?string $vertragZuschlagVorbelegt = null;
 
+    /** Grund für „kein Vorschuss“ (z. B. Pfändung, Clara 20.11.2026) — Eingabe im Kasten Vorschuss. */
+    public string $keinVorschussGrund = '';
+
     // File-Upload-Properties (separat, eine pro File-Field)
     public $uploadIdentityFront = null;
     public $uploadIdentityBack = null;
@@ -477,6 +480,65 @@ class Show extends Component
         ], auth()->id());
         $this->showContactAssignModal = false;
         unset($this->employee, $this->crmLinkMissing, $this->contactCandidates);
+    }
+
+    /**
+     * Kasten „Vorschuss“ in der Akte: Haken „kein Vorschuss“ und was die Anstellung gerade bekommen könnte.
+     * null bei ausgeschaltetem Vorschuss.
+     *
+     * @return array{gesperrt:bool, grund:string, hinweis:?string, verfuegbar:?string, rechnung:?string}|null
+     */
+    #[Computed]
+    public function vorschussKasten(): ?array
+    {
+        try {
+            $einst = app(\Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::class);
+            $emp = $this->employee();
+            if (!$einst->aktiv() || $emp === null) {
+                return null;
+            }
+            $hr = $emp->hrData;
+            $rechner = app(\Platform\Recruiting\Services\Vorschuss\VorschussRechner::class);
+            $hindernis = $rechner->hindernis($emp);
+            $r = $hindernis === null ? $rechner->rechne($emp, now()) : null;
+            $texte = [
+                'gesperrt'   => 'kein Vorschuss (Haken gesetzt)',
+                'ohne_firma' => 'Personalnummer ohne Firmenkennung (RG/MA)',
+                'kein_lohn'  => 'kein Lohn aus ZAS (Grundlohn fehlt oder 0)',
+                'akte'       => 'Akte nicht vollständig',
+            ];
+            $euro = fn (int $c) => number_format($c / 100, 2, ',', '.');
+
+            return [
+                'gesperrt'   => (bool) ($hr?->kein_vorschuss ?? false),
+                'grund'      => (string) ($hr?->kein_vorschuss_grund ?? ''),
+                'hinweis'    => $hindernis === null ? null : ($texte[$hindernis] ?? $hindernis),
+                'verfuegbar' => $r === null ? null : $euro($r['verfuegbarCent']),
+                'rechnung'   => $r === null ? null : sprintf('%s Std. × %s € × %d %% = %s €, abzüglich Vorschüsse %s € und Wäsche %s €',
+                    number_format($r['minuten'] / 60, 2, ',', ''), $euro($r['stundenlohnCent']), $r['prozent'], $euro($r['grenzeCent']), $euro($r['vorschuesseCent']), $euro($r['waescheCent'])),
+            ];
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /** Haken „kein Vorschuss“ setzen oder lösen; nur HR-Daten, geht nie an ZAS. */
+    public function keinVorschussSetzen(bool $an): void
+    {
+        if (!app(\Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::class)->aktiv()) {
+            return;
+        }
+        $emp = $this->employee();
+        if ($emp === null) {
+            return;
+        }
+        $grund = mb_substr(trim((string) preg_replace('/\s+/u', ' ', $this->keinVorschussGrund)), 0, 255);
+        $hr = $emp->hrData()->firstOrCreate([], ['team_id' => $emp->team_id]);
+        $hr->kein_vorschuss = $an;
+        $hr->kein_vorschuss_grund = $an ? ($grund !== '' ? $grund : null) : null;
+        $hr->save();
+        $this->keinVorschussGrund = '';
+        unset($this->vorschussKasten, $this->employee);
     }
 
     public function mount(int $employee): void
