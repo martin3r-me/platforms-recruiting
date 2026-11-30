@@ -29,6 +29,15 @@ class ApplicantSettingsModal extends Component
     public bool $gespeichert = false;
 
     /**
+     * Stand beim Öffnen. Gespeichert werden nur Werte, die sich seitdem geändert haben — auf den FRISCH
+     * gelesenen Stand. Sonst schriebe dieser Kasten beim Speichern auch alle fremden Schlüssel (Dispo,
+     * Vorschuss, Statistik …) aus seinem alten Stand zurück und überschriebe, was ein anderer Kasten auf
+     * derselben Seite gerade gespeichert hat (Einstellungen-Seite, 30.11.2026).
+     */
+    #[\Livewire\Attributes\Locked]
+    public array $geladen = [];
+
+    /**
      * Welche Abschnitte zu sehen sind (Einstellungen-Seite, Sebastian 30.11.2026): alle (Fenster), bewerbung,
      * mitarbeiter (Mitarbeiterkonto, Zertifikate, Lohnbuchhaltung, Kommunikation/Portal) oder disposition
      * (nur Vertragsprüfung bei Einsätzen). Gespeichert wird immer der ganze, frisch geladene Stand.
@@ -99,6 +108,7 @@ class ApplicantSettingsModal extends Component
         $teamId = Auth::user()->currentTeam->id;
         $this->settingsModel = RecApplicantSettings::getOrCreateForTeam($teamId);
         $this->settings = array_merge(RecApplicantSettings::DEFAULT_SETTINGS, $this->settingsModel->settings ?? []);
+        $this->geladen = $this->settings;
 
         $this->teamUsers = Auth::user()->currentTeam->users()->orderBy('name')->get()->toArray();
 
@@ -347,8 +357,25 @@ class ApplicantSettingsModal extends Component
             }
         }
 
-        $this->settingsModel->settings = $this->settings;
+        // Nur Geändertes auf den frischen Stand (siehe $geladen). Die vier gesperrten Schlüssel oben stehen
+        // in $this->settings schon auf dem gespeicherten Stand und gelten damit nie als geändert.
+        $neu = array_merge(RecApplicantSettings::DEFAULT_SETTINGS, $gespeichert);
+        foreach ($this->settings as $schluessel => $wert) {
+            if (!array_key_exists($schluessel, $this->geladen) || $this->geladen[$schluessel] !== $wert) {
+                $neu[$schluessel] = $wert;
+            }
+        }
+        foreach ([DispoJobVersandweg::SETTING_AKTIV, DispoJobVersandweg::SETTING_FREIGEBER, ZeitSchalter::SETTING_AKTIV, ZeitSchalter::SETTING_ENTSPERREN] as $schluessel) {
+            if (array_key_exists($schluessel, $gespeichert)) {
+                $neu[$schluessel] = $gespeichert[$schluessel];
+            } else {
+                unset($neu[$schluessel]);
+            }
+        }
+        $this->settingsModel->settings = $neu;
         $this->settingsModel->save();
+        $this->settings = array_merge(RecApplicantSettings::DEFAULT_SETTINGS, $neu);
+        $this->geladen = $this->settings;
 
         if ($vorher !== $this->settings[HrEinstellungen::NOTFALL_WEG]) {
             Log::notice('recruiting.konto.notfallweg_schalter', [

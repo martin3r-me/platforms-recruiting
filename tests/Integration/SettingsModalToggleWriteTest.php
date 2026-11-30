@@ -121,6 +121,37 @@ class SettingsModalToggleWriteTest extends TestCase
         $this->assertTrue(HrEinstellungen::notfallWegAktiv(self::TEAM));
     }
 
+    public function testSpeichernUeberschreibtNichtWasEinAndererKastenInzwischenGespeichertHat(): void
+    {
+        $this->bestehendeZeileOhneDenSchluessel();
+        $modal = new ApplicantSettingsModal();
+        $modal->openSettings();
+
+        // Inzwischen speichert ein anderer Kasten derselben Seite (z. B. Dispo oder Vorschuss) seine Werte.
+        $zeile = \Platform\Recruiting\Models\RecApplicantSettings::query()->where('team_id', self::TEAM)->first();
+        $zeile->setSetting('dispo_escalation_time_1', '12:45');
+        $zeile->setSetting('vorschuss_prozent', 75);
+        $zeile->save();
+
+        $modal->settings['hr_erinnert_tage'] = 7;
+        $modal->save();
+
+        $json = $this->rohesJson();
+        $this->assertStringContainsString('"dispo_escalation_time_1":"12:45"', $json, 'fremder Wert bleibt');
+        $this->assertStringContainsString('"vorschuss_prozent":75', $json, 'fremder Wert bleibt');
+        $this->assertStringContainsString('"hr_erinnert_tage":7', $json, 'eigene Änderung kommt an');
+
+        // Zweites Speichern im selben Fenster: der eben gespeicherte Stand ist die neue Basis.
+        $zeile->refresh();
+        $zeile->setSetting('vorschuss_prozent', 70);
+        $zeile->save();
+        $modal->settings['hr_erinnert_tage'] = 9;
+        $modal->save();
+        $json = $this->rohesJson();
+        $this->assertStringContainsString('"vorschuss_prozent":70', $json);
+        $this->assertStringContainsString('"hr_erinnert_tage":9', $json);
+    }
+
     public function testKippenDesNotfallwegsStehtImLogNurBeiAenderung(): void
     {
         $this->bestehendeZeileOhneDenSchluessel();
