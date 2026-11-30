@@ -39,8 +39,9 @@ class ApplicantSettingsModal extends Component
 
     /**
      * Welche Abschnitte zu sehen sind (Einstellungen-Seite, Sebastian 30.11.2026): alle (Fenster), bewerbung,
-     * mitarbeiter (Mitarbeiterkonto, Zertifikate, Lohnbuchhaltung, Kommunikation/Portal) oder disposition
-     * (nur Vertragsprüfung bei Einsätzen). Gespeichert wird immer der ganze, frisch geladene Stand.
+     * mitarbeiter (Mitarbeiterkonto, Zertifikate, Lohnbuchhaltung samt Vertragsprüfung — gehört zum Schalter
+     * „Einsatz-Prüfung läuft“ —, Kommunikation/Portal). „disposition“ zeigt derzeit nichts mehr (Sebastian
+     * 30.11.2026: Vertragsprüfung zu Mitarbeiter). Gespeichert wird nur Geändertes (siehe $geladen).
      */
     #[\Livewire\Attributes\Locked]
     public string $bereich = 'alle';

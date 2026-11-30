@@ -998,7 +998,7 @@
                      gelten immer je Anstellung, siehe PersonenFelder::JE_GESELLSCHAFT. --}}
 
                 @endif
-                @if (in_array($bereich, ['alle', 'disposition'], true))
+                @if (in_array($bereich, ['alle', 'mitarbeiter'], true))
                 <div class="p-4 bg-[var(--ui-muted-5)] rounded-lg border border-[var(--ui-border)]/40">
                     <div class="text-sm font-medium text-[var(--ui-secondary)]">Vertragsprüfung bei Einsätzen</div>
                     <p class="text-xs text-[var(--ui-muted)] mt-0.5 mb-3">

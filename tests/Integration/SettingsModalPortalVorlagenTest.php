@@ -302,7 +302,7 @@ class SettingsModalPortalVorlagenTest extends TestCase
             ['general', 'Schulungszertifikate ausstellen', ['alle', 'mitarbeiter']],
             ['general', 'Mitarbeiterkonto &amp; Erinnerungen', ['alle', 'mitarbeiter']],
             ['payroll', 'Lohnrelevante Felder', ['alle', 'mitarbeiter']],
-            ['payroll', 'Vertragsprüfung bei Einsätzen', ['alle', 'disposition']],
+            ['payroll', 'Vertragsprüfung bei Einsätzen', ['alle', 'mitarbeiter']],
         ];
         foreach (['alle', 'bewerbung', 'mitarbeiter', 'disposition'] as $bereich) {
             foreach ($marken as [$tab, $text, $soll]) {
@@ -357,11 +357,12 @@ class SettingsModalPortalVorlagenTest extends TestCase
         $this->assertSame('alle', $x->bereich);
     }
 
-    public function testSpeichernAusDemBereichDispositionSchreibtDieVertragspruefung(): void
+    public function testSpeichernAusDemBereichMitarbeiterSchreibtDieVertragspruefung(): void
     {
         $this->zeile(['use_informal_address' => true, 'dispo_escalation_time_1' => '13:00']);
         $m = new ApplicantSettingsModal();
-        $m->mount(true, 'disposition');
+        $m->mount(true, 'mitarbeiter');
+        $m->activeTab = 'payroll';
         $m->settings['contract_check_companies'] = ['RG'];
         $m->save();
 

@@ -215,7 +215,7 @@ class VorschussEinstellungenTest extends TestCase
         $php = (string) preg_replace('/<\?php echo \$__env->make\(\'recruiting::anleitungen\._hilfe\'.*?\?>/s', '', $php);
         $erwartet = [
             'bewerbung'   => ['applicant-settings-modal :eingebettet="true" bereich="bewerbung"'],
-            'disposition' => ['dispo.settings :eingebettet="true" bereich="disposition"', 'applicant-settings-modal :eingebettet="true" bereich="disposition"'],
+            'disposition' => ['dispo.settings :eingebettet="true" bereich="disposition"'],
             'mitarbeiter' => ['applicant-settings-modal :eingebettet="true" bereich="mitarbeiter"', 'dispo.settings :eingebettet="true" bereich="mitarbeiter"', 'recruiting.vorschuss.einstellungen'],
             'zugriffe'    => ['dispo.settings :eingebettet="true" bereich="zugriffe"'],
         ];
