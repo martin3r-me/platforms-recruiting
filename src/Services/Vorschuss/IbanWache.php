@@ -28,12 +28,21 @@ class IbanWache
     public const SETTING_FRIST_TAGE = 'vorschuss_iban_frist_tage';
     public const STANDARD_FRIST_TAGE = 7;
     public const OFFEN = 'offen';
+    /** Erste IBAN einer Anstellung, die NACH der Bestandsaufnahme auftaucht: keine Nachricht, aber Büro-Meldung. */
+    public const ERSTE = 'erste';
+    /** Nach so vielen Fehlversuchen keine Wiederholung mehr (Review 30.11.: sonst stündlich neue Nachrichten). */
+    public const MAX_VERSUCHE = 3;
 
     public function __construct(
         private readonly VorschussEinstellungen $einstellungen,
         private readonly ?IbanHinweisSender $sender = null,
     ) {}
 
+    /**
+     * Achtung Betrieb: hängt am APP_KEY. Wird der getauscht, sieht jede IBAN „neu“ aus (Nachricht an alle, Uhr
+     * startet neu, freigegebene Vorschüsse gehen zurück zur Prüfung). Nach einem Schlüsseltausch deshalb
+     * rec_iban_beobachtungen leeren und `recruiting:iban-wache --bestand --force` laufen lassen.
+     */
     public static function hash(string $iban): string
     {
         $schluessel = '';
@@ -76,6 +85,12 @@ class IbanWache
         $aktuell = self::aktuelle((int) $e->id);
 
         if ($aktuell !== null && hash_equals((string) $aktuell->iban_hash, $hash)) {
+            // Bestandsaufnahme nach einer ersten Beobachtung (Lauf, Liste, Akte waren schneller als --bestand):
+            // nur wenn diese IBAN die einzige je gesehene ist — ein Wechsel wird nie nachträglich Bestand.
+            if ($bestand && !$aktuell->bestand && in_array($aktuell->benachrichtigung, [null, self::ERSTE], true)
+                && RecIbanBeobachtung::query()->where('rec_employee_id', $e->id)->count() === 1) {
+                $aktuell->update(['bestand' => true, 'buero_gemeldet_at' => $jetzt]);
+            }
             if ($senden && $aktuell->benachrichtigung === self::OFFEN) {
                 $this->benachrichtige((int) $e->id, $aktuell);
             }
@@ -95,7 +110,11 @@ class IbanWache
                     'zuerst_gesehen_at' => $jetzt,
                     'aktuell_seit'      => $jetzt,
                     'bestand'           => $bestand && $erste,
-                    'benachrichtigung'  => $erste ? null : self::OFFEN,
+                    // Erste IBAN: keine Nachricht an den Mitarbeiter (er hat nichts geändert), aber ins Büro —
+                    // außer bei der Bestandsaufnahme. So fällt auch eine IBAN auf, die bei einer zum Start
+                    // inaktiven Anstellung oder nach einer ungültigen eingetragen wurde.
+                    'benachrichtigung'  => $erste ? ($bestand ? null : self::ERSTE) : self::OFFEN,
+                    'buero_gemeldet_at' => ($bestand && $erste) ? $jetzt : null,
                 ]);
             } else {
                 $zeile->update([
@@ -104,6 +123,7 @@ class IbanWache
                     'benachrichtigung'  => self::OFFEN,
                     'benachrichtigt_at' => null,
                     'buero_gemeldet_at' => null,
+                    'versuche'          => 0,
                 ]);
             }
         } catch (QueryException) {
@@ -182,10 +202,13 @@ class IbanWache
             Log::warning('recruiting.iban.hinweis_fehler', ['employee_id' => $employeeId, 'fehler' => $ex::class]);
             $status = 'failed';
         }
+        $versuche = (int) $b->versuche + 1;
+        $nochmal = $status === IbanHinweisSender::STATUS_FAILED && $versuche < self::MAX_VERSUCHE;
         $b->update([
             'benachrichtigt_at' => IbanHinweisSender::istErfolg($status) ? now() : null,
-            // Ein vorübergehender Fehler wird beim nächsten Lauf wiederholt.
-            'benachrichtigung'  => $status === IbanHinweisSender::STATUS_FAILED ? self::OFFEN : mb_substr($status, 0, 30),
+            'versuche'          => min(255, $versuche),
+            // Ein Fehler wird beim nächsten Lauf wiederholt, höchstens MAX_VERSUCHE-mal; dann steht „failed“ in der Büro-Meldung.
+            'benachrichtigung'  => $nochmal ? self::OFFEN : mb_substr($status, 0, 30),
         ]);
     }
 }

@@ -346,4 +346,18 @@ class VorschussEinstellungenTest extends TestCase
         $this->assertTrue($c->saved);
         $this->assertSame('AT611904300234573201', self::frisch()->getSetting(VorschussEinstellungen::SETTING_KONTEN)['RG']['iban']);
     }
+
+    public function test_empfaengerliste_leeren_wird_den_alten_empfaengern_gemeldet(): void
+    {
+        self::einstellungen([VorschussEinstellungen::SETTING_MAIL => ['buero@rg.de']]);
+        $c = self::komponente('dieb@rg.de');
+        $c->vorschussMail = '';
+        $c->save();
+
+        $this->assertTrue($c->saved);
+        $this->assertCount(1, $this->mails->gesendet);
+        $this->assertContains('buero@rg.de', $this->mails->gesendet[0]['an']);
+        $this->assertStringContainsString('Hinweis-Empfänger: buero@rg.de → (keine)', $this->mails->gesendet[0]['text']);
+        $this->assertStringContainsString('dieb@rg.de', $this->mails->gesendet[0]['text']);
+    }
 }

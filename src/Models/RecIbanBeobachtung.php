@@ -17,5 +17,6 @@ class RecIbanBeobachtung extends Model
         'aktuell_seit'      => 'datetime',
         'buero_gemeldet_at' => 'datetime',
         'bestand'           => 'boolean',
+        'versuche'          => 'integer',
     ];
 }

@@ -30,6 +30,7 @@ return new class extends Migration
                 $table->dateTime('benachrichtigt_at')->nullable();
                 // offen = Nachricht an den Mitarbeiter steht noch aus (wird beim nächsten Versand-Lauf geschickt)
                 $table->string('benachrichtigung', 30)->nullable();
+                $table->unsignedTinyInteger('versuche')->default(0);
                 $table->dateTime('buero_gemeldet_at')->nullable();
                 $table->timestamps();
                 $table->unique(['rec_employee_id', 'iban_hash'], 'rec_iban_beob_ma_hash_uq');

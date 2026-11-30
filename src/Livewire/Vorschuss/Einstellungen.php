@@ -226,7 +226,7 @@ class Einstellungen extends Component
         $settings->setSetting(\Platform\Recruiting\Services\Vorschuss\IbanHinweisSender::SETTINGS_KEY, $vorlage === '' ? null : (int) $vorlage);
 
         // Alte UND neue Empfänger: wer die Liste leert oder austauscht, soll die Meldung nicht selbst abfangen können.
-        return [$kontenVorher, $konten, array_values(array_unique([...$mailsVorher, ...$mails]))];
+        return [$kontenVorher, $konten, array_values(array_unique([...$mailsVorher, ...$mails])), $mailsVorher, $mails];
     }
 
     /** @return array<string,string> Firma => normalisierte IBAN (nur was zählt) */
@@ -248,7 +248,7 @@ class Einstellungen extends Component
      * @param array<string, array{inhaber:string, iban:string, bic:string}> $nachher
      * @param list<string> $empfaenger
      */
-    private function kontoAenderungMelden(array $vorher, array $nachher, array $empfaenger): void
+    private function kontoAenderungMelden(array $vorher, array $nachher, array $empfaenger, array $mailsVorher = [], array $mailsNachher = []): void
     {
         $W = \Platform\Recruiting\Services\Vorschuss\IbanWache::class;
         $zeilen = [];
@@ -260,15 +260,21 @@ class Einstellungen extends Component
             }
             $zeilen[] = $name . ': ' . ($alt === '' ? '(leer)' : $W::maske($alt)) . ' → ' . ($neu === '' ? '(leer)' : $W::maske($neu));
         }
+        // Auch die Empfängerliste selbst (Review 30.11.: wer sie erst leert, könnte danach unbemerkt Konto und Freigeber
+        // tauschen). Die alten Empfänger erfahren es.
+        $a = $mailsVorher; $n = $mailsNachher; sort($a); sort($n);
+        if ($a !== $n) {
+            $zeilen[] = 'Hinweis-Empfänger: ' . ($a === [] ? '(keine)' : implode(', ', $a)) . ' → ' . ($n === [] ? '(keine)' : implode(', ', $n));
+        }
         if ($zeilen === []) {
             return;
         }
         $wer = (string) ($this->nutzer()?->email ?? 'unbekannt');
         \Illuminate\Support\Facades\Log::notice('recruiting.vorschuss.firmenkonto_geaendert', ['von' => $wer, 'aenderungen' => $zeilen]);
         $freigeber = DispoJobVersandweg::freigeberEmail(RecApplicantSettings::getOrCreateForTeam($this->teamId()));
-        $text = "Hallo,\n\nim HCM wurde das zahlende Konto für Vorschüsse geändert:\n" . implode("\n", array_map(fn ($z) => '- ' . $z, $zeilen))
+        $text = "Hallo,\n\nim HCM wurden Vorschuss-Einstellungen geändert:\n" . implode("\n", array_map(fn ($z) => '- ' . $z, $zeilen))
             . "\n\nGeändert von: {$wer}, " . now()->setTimezone('Europe/Berlin')->format('d.m.Y H:i') . " Uhr.\nWar das nicht abgesprochen, bitte sofort prüfen.\n";
-        app(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class)->senden($this->teamId(), [...$empfaenger, $freigeber], 'Vorschuss: zahlendes Konto geändert', $text, 'vorschuss-konto');
+        app(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class)->senden($this->teamId(), [...$empfaenger, $freigeber], 'Vorschuss: Konto oder Empfänger geändert', $text, 'vorschuss-konto');
     }
 
     /** „25,00“ / „25“ / „25.5“ → Cent; null bei ungültig oder über 1.000 €. */

@@ -112,7 +112,7 @@ class IbanWacheTest extends TestCase
 
         $erst = $w->beobachte($e, now(), false, true);
         $this->assertSame('DE89 •••• •••• 3000', $erst->iban_maske);
-        $this->assertNull($erst->benachrichtigung);
+        $this->assertSame(IbanWache::ERSTE, $erst->benachrichtigung, 'keine Nachricht, aber Büro-Meldung');
         $this->assertSame([], $this->sender->an, 'erste IBAN einer Anstellung: keine Nachricht');
         $this->assertSame($erst->id, $w->beobachte($e, now(), false, true)->id, 'dieselbe IBAN: dieselbe Zeile');
 
@@ -321,5 +321,65 @@ class IbanWacheTest extends TestCase
         $this->assertSame(1, $code);
         [, , $mails] = $this->lauf(['--buero' => true]);
         $this->assertCount(1, $mails->gesendet, 'beim nächsten Lauf erneut');
+    }
+
+    public function test_bestand_greift_auch_nach_einer_frueheren_beobachtung(): void
+    {
+        $e = $this->ma(1, 'DE89370400440532013000');
+        $w = $this->wache();
+        $vorher = $w->beobachte($e, now()); // Lauf/Liste/Akte schneller als --bestand
+        $this->assertFalse($w->vertraut($vorher, now()));
+        [$code] = $this->lauf(['--bestand' => true]);
+        $this->assertSame(0, $code);
+        $this->assertTrue($w->vertraut($vorher->fresh(), now()), 'trotzdem als Bestand aufgenommen');
+
+        // Wer schon gewechselt hat, wird nie nachträglich Bestand.
+        $e2 = $this->ma(2, 'DE89370400440532013000');
+        $w->beobachte($e2, now());
+        Capsule::table('rec_employees')->where('id', 2)->update(['iban' => 'AT611904300234573201']);
+        $w->beobachte($e2->fresh(), now());
+        $this->lauf(['--bestand' => true, '--force' => true]);
+        $this->assertFalse((bool) IbanWache::aktuelle(2)->bestand);
+    }
+
+    public function test_inaktive_bekommen_grundlage_und_erste_iban_geht_ins_buero(): void
+    {
+        $this->ma(1, 'DE89370400440532013000');
+        Capsule::table('rec_employees')->where('id', 1)->update(['is_active' => false]);
+        $this->ma(2, null);
+        $this->lauf(['--bestand' => true]);
+        $this->assertTrue((bool) IbanWache::aktuelle(1)->bestand, 'inaktive auch');
+
+        // Fremde IBAN während der Pause; ohne gültige IBAN zum Start: erste IBAN später.
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
+        Capsule::table('rec_employees')->where('id', 2)->update(['iban' => 'GB82WEST12345698765432', 'personnel_number' => 'RG2']);
+        [, , $mails] = $this->lauf(['--buero' => true]);
+        $text = $mails->gesendet[0]['text'];
+        $this->assertStringContainsString('neue IBAN AT61', $text);
+        $this->assertStringContainsString('RG2: erste IBAN GB82', $text);
+        $this->assertSame([1], $this->sender->an, 'nur der echte Wechsel bekommt WhatsApp');
+    }
+
+    public function test_vor_der_bestandsaufnahme_keine_flut_von_ersten_ibans(): void
+    {
+        $this->ma(1, 'DE89370400440532013000');
+        $this->lauf([]);
+        [, , $mails] = $this->lauf(['--buero' => true]);
+        $this->assertSame([], $mails->gesendet);
+    }
+
+    public function test_wiederholung_hoert_nach_drei_versuchen_auf(): void
+    {
+        $e = $this->ma(1, 'DE89370400440532013000');
+        $w = $this->wache();
+        $w->beobachte($e, now());
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
+        $this->sender->status = 'failed';
+        $b = $w->beobachte($e->fresh(), now(), false, true);
+        $w->offeneSenden();
+        $w->offeneSenden();
+        $this->assertSame(0, $w->offeneSenden(), 'nach drei Versuchen Schluss');
+        $this->assertSame([1, 1, 1], $this->sender->an);
+        $this->assertSame('failed', $b->fresh()->benachrichtigung);
     }
 }

@@ -48,7 +48,9 @@ class IbanWacheLauf extends Command
 
         $n = 0;
         RecEmployee::query()
-            ->where('team_id', $team)->where('is_active', true)
+            // Auch inaktive: sonst bekämen Saisonkräfte keine Grundlage, und eine während der Pause eingetragene
+            // fremde IBAN wäre bei der Rückkehr „die erste“ (Review 30.11.).
+            ->where('team_id', $team)
             ->whereNotNull('iban')->where('iban', '!=', '')
             ->select(['id', 'iban'])
             ->chunkById(200, function ($gruppe) use ($wache, $bestand, &$n) {
@@ -60,6 +62,7 @@ class IbanWacheLauf extends Command
             });
         $gesendet = $wache->offeneSenden();
         if ($bestand) {
+            $settings = $settings->fresh() ?? $settings; // während des Laufs gespeicherte Änderungen nicht überschreiben
             $settings->setSetting(self::SETTING_BESTAND_AM, now()->setTimezone('Europe/Berlin')->format('d.m.Y H:i'));
             $settings->save();
         }
@@ -77,6 +80,8 @@ class IbanWacheLauf extends Command
         // Nur Wechsel (die erste IBAN eines neuen Mitarbeiters hat keine Benachrichtigung und ist kein Wechsel).
         $wechsel = RecIbanBeobachtung::query()->whereNull('buero_gemeldet_at')->whereNotNull('benachrichtigung')
             ->whereIn('rec_employee_id', RecEmployee::query()->where('team_id', $team)->select('id'))
+            // Vor der Bestandsaufnahme wäre jede IBAN eine „erste“ — dann nur echte Wechsel melden.
+            ->when($settings->getSetting(self::SETTING_BESTAND_AM) === null, fn ($q) => $q->where('benachrichtigung', '!=', IbanWache::ERSTE))
             ->orderBy('aktuell_seit')->limit(500)->get();
         if ($wechsel->isEmpty()) {
             $this->line('Keine neuen Bankverbindungen.');
@@ -84,9 +89,10 @@ class IbanWacheLauf extends Command
             return self::SUCCESS;
         }
         $pnr = RecEmployee::query()->whereIn('id', $wechsel->pluck('rec_employee_id')->unique()->all())->pluck('personnel_number', 'id');
-        $status = ['sent' => 'Mitarbeiter benachrichtigt', 'offen' => 'Nachricht steht aus', 'nicht_konfiguriert' => 'keine Vorlage gewählt – Mitarbeiter NICHT benachrichtigt', 'ueberholt' => 'inzwischen erneut geändert'];
-        $zeilen = $wechsel->map(fn (RecIbanBeobachtung $b) => sprintf('%s: neue IBAN %s seit %s (%s)',
-            trim((string) ($pnr[$b->rec_employee_id] ?? ('Anstellung ' . $b->rec_employee_id))), $b->iban_maske,
+        $status = ['erste' => 'vorher keine gültige IBAN', 'failed' => 'Nachricht an den Mitarbeiter gescheitert', 'sent' => 'Mitarbeiter benachrichtigt', 'offen' => 'Nachricht steht aus', 'nicht_konfiguriert' => 'keine Vorlage gewählt – Mitarbeiter NICHT benachrichtigt', 'ueberholt' => 'inzwischen erneut geändert'];
+        $zeilen = $wechsel->map(fn (RecIbanBeobachtung $b) => sprintf('%s: %s %s seit %s (%s)',
+            trim((string) ($pnr[$b->rec_employee_id] ?? ('Anstellung ' . $b->rec_employee_id))),
+            $b->benachrichtigung === IbanWache::ERSTE ? 'erste IBAN' : 'neue IBAN', $b->iban_maske,
             $b->aktuell_seit->copy()->setTimezone('Europe/Berlin')->format('d.m. H:i'),
             $status[$b->benachrichtigung] ?? ('Nachricht: ' . $b->benachrichtigung)))->all();
 
