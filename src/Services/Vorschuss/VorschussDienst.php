@@ -13,7 +13,11 @@ use Platform\Recruiting\Models\RecVorschuss;
  * Anfordern und Büro-Vorschuss laufen je Anstellung nacheinander (Sperre auf der Mitarbeiter-Zeile),
  * damit zwei schnelle Anforderungen zusammen nie über die Grenze kommen.
  *
- * Ergebnisse: ok | ungueltig | zu_hoch | schon_entschieden | im_lauf | aus | gesperrt | ohne_firma | kein_lohn | akte
+ * Ergebnisse: ok | ungueltig | zu_hoch | schon_entschieden | im_lauf | aus | gesperrt | ohne_firma | kein_lohn | akte | keine_iban
+ *
+ * IBAN-Schutz (30.11.2026): jeder freigegebene Vorschuss merkt sich die IBAN (Hash), auf die er freigegeben
+ * wurde. Automatisch freigegeben wird nur auf eine vertraute IBAN (seit der Frist unverändert); sonst
+ * bleibt die Anforderung offen und Clara entscheidet.
  *
  * Entscheiden (freigeben, ablehnen, zurückziehen) geht auch bei ausgeschaltetem Vorschuss — sonst blieben
  * offene Anforderungen nach dem Abschalten für immer liegen.
@@ -25,7 +29,13 @@ class VorschussDienst
     public function __construct(
         private readonly VorschussEinstellungen $einstellungen,
         private readonly VorschussRechner $rechner,
+        private readonly ?IbanWache $wache = null,
     ) {}
+
+    private function wache(): IbanWache
+    {
+        return $this->wache ?? new IbanWache($this->einstellungen);
+    }
 
     public function anfordern(RecEmployee $e, int $cent, \DateTimeInterface $jetzt, string $wer): string
     {
@@ -42,7 +52,13 @@ class VorschussDienst
             if ($cent > $r['verfuegbarCent']) {
                 return 'zu_hoch';
             }
-            $ohneFreigabe = $this->einstellungen->ohneFreigabe();
+            $iban = $this->wache()->beobachte($frisch, $jetzt);
+            if ($iban === null) {
+                return 'keine_iban';
+            }
+            // Vollautomatisch nur auf eine vertraute IBAN; eine neue geht zu Clara.
+            $ohneFreigabe = $this->einstellungen->ohneFreigabe() && $this->wache()->vertraut($iban, $jetzt);
+            $hinweis = $this->einstellungen->ohneFreigabe() && !$ohneFreigabe ? $this->wache()->hinweis($iban, $jetzt) : null;
             RecVorschuss::create([
                 'team_id'          => $this->einstellungen->teamId() ?: null,
                 'rec_employee_id'  => (int) $frisch->id,
@@ -55,6 +71,8 @@ class VorschussDienst
                 'angefordert_von'  => mb_substr($wer, 0, 120),
                 'entschieden_at'   => $ohneFreigabe ? now() : null,
                 'entschieden_von'  => $ohneFreigabe ? 'automatisch' : null,
+                'iban_hash'        => $ohneFreigabe ? $iban->iban_hash : null,
+                'notiz'            => $hinweis,
             ]);
 
             return 'ok';
@@ -72,7 +90,13 @@ class VorschussDienst
             if ((bool) (\Platform\Recruiting\Models\RecEmployeeHrData::query()->where('rec_employee_id', $frisch->rec_employee_id)->value('kein_vorschuss') ?? false)) {
                 return 'gesperrt'; // nach der Anforderung gesetzt (z. B. Pfändung): nur noch ablehnen
             }
+            $emp = RecEmployee::query()->find($frisch->rec_employee_id);
+            $iban = $emp === null ? null : $this->wache()->beobachte($emp, now());
+            if ($iban === null) {
+                return 'keine_iban';
+            }
             $frisch->update([
+                'iban_hash' => $iban->iban_hash,
                 'status' => RecVorschuss::FREIGEGEBEN, 'betrag_cent' => $betrag,
                 'entschieden_at' => now(), 'entschieden_von' => mb_substr($wer, 0, 120),
             ]);
@@ -151,7 +175,12 @@ class VorschussDienst
             if ((bool) (\Platform\Recruiting\Models\RecEmployeeHrData::query()->where('rec_employee_id', $frisch->id)->value('kein_vorschuss') ?? false)) {
                 return 'gesperrt'; // Haken „kein Vorschuss“ (z. B. Pfändung): erst in der Akte lösen
             }
+            $iban = $this->wache()->beobachte($frisch, $jetzt);
+            if ($iban === null) {
+                return 'keine_iban';
+            }
             RecVorschuss::create([
+                'iban_hash'        => $iban->iban_hash,
                 'team_id'          => $this->einstellungen->teamId() ?: null,
                 'rec_employee_id'  => (int) $frisch->id,
                 'firma'            => $firma,

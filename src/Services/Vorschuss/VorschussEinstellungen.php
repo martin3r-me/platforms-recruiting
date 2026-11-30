@@ -77,6 +77,17 @@ class VorschussEinstellungen
         return ($inhaber === '' || !Iban::gueltig($iban)) ? null : ['inhaber' => $inhaber, 'iban' => $iban, 'bic' => $bic];
     }
 
+    /** Ganzzahlige Einstellung mit Standard und Grenzen; Unsinn heißt Standard. */
+    public function ganzzahl(string $key, int $standard, int $min, int $max): int
+    {
+        $w = $this->wert($key);
+        if (!is_numeric($w)) {
+            return $standard;
+        }
+
+        return max($min, min($max, (int) $w));
+    }
+
     private function wert(string $key): mixed
     {
         try {

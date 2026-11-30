@@ -73,7 +73,15 @@
                     <tbody class="divide-y divide-gray-100">
                         @foreach ($zeilen as $z)
                             <tr wire:key="vs-{{ $z['id'] }}">
-                                <td class="py-2">{{ $z['name'] }} <span class="text-xs text-gray-400">{{ $z['pnr'] }}</span></td>
+                                <td class="py-2">
+                                    {{ $z['name'] }} <span class="text-xs text-gray-400">{{ $z['pnr'] }}</span>
+                                    @if (($z['iban'] ?? null) !== null)
+                                        <div class="text-xs font-medium text-red-700" title="Neue Bankverbindung: vor der Freigabe beim Mitarbeiter nachfragen">⚠ {{ $z['iban'] }}</div>
+                                    @endif
+                                    @if ($z['notiz'] !== '' && $tab !== 'verlauf')
+                                        <div class="text-xs text-gray-500">{{ $z['notiz'] }}</div>
+                                    @endif
+                                </td>
                                 <td>{{ $z['monat'] }}</td>
                                 <td>{{ $z['quelle'] }} <span class="text-xs text-gray-400">{{ $z['wann'] }}</span></td>
                                 <td>{{ $z['angefordert'] }} €</td>

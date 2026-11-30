@@ -18,7 +18,10 @@ use Platform\Recruiting\Services\Zeit\ZeitAnzeige;
  */
 class VorschussLaeufe
 {
-    public function __construct(private readonly VorschussEinstellungen $einstellungen) {}
+    public function __construct(
+        private readonly VorschussEinstellungen $einstellungen,
+        private readonly ?IbanWache $wache = null,
+    ) {}
 
     /**
      * @return array{laeufe: list<RecVorschussLauf>, probleme: list<string>}
@@ -62,6 +65,15 @@ class VorschussLaeufe
                     $probleme[] = 'Vorschuss ' . SepaUeberweisung::betrag($v->zaehltCent()) . ' € für ' . trim((string) $emp?->personnel_number) . ': keine gültige Bankverbindung – nicht in der Datei.';
                     continue;
                 }
+                // IBAN-Schutz: nur auf die IBAN, auf die freigegeben wurde. Steht inzwischen eine andere in der
+                // Akte (egal auf welchem Weg), geht der Vorschuss zurück zur Prüfung.
+                ($this->wache ?? new IbanWache($this->einstellungen))->beobachte($emp, $jetzt);
+                if ($v->iban_hash === null || !hash_equals((string) $v->iban_hash, IbanWache::hash($iban))) {
+                    RecVorschuss::query()->whereKey($v->id)->whereNull('rec_vorschuss_lauf_id')->where('status', RecVorschuss::FREIGEGEBEN)
+                        ->update(['status' => RecVorschuss::ANGEFORDERT, 'iban_hash' => null, 'notiz' => 'IBAN nach der Freigabe geändert – bitte neu prüfen']);
+                    $probleme[] = 'Vorschuss ' . SepaUeberweisung::betrag($v->zaehltCent()) . ' € für ' . trim((string) $emp->personnel_number) . ': IBAN seit der Freigabe geändert – zurück zur Prüfung, nicht in der Datei.';
+                    continue;
+                }
                 $posten[] = [
                     'id'    => 'V' . $v->id,
                     'name'  => $name,
@@ -75,13 +87,20 @@ class VorschussLaeufe
                 continue;
             }
 
+            // Firmenkonto seit der letzten Datei anders? Fällt auch auf, wenn es an der Einstellungsseite
+            // vorbei geändert wurde (Datenbank) — dann steht es in der Hinweis-Mail.
+            $letztesKonto = RecVorschussLauf::query()->where('firma', $firma)->whereNull('verworfen_at')->whereNotNull('konto_hash')->orderByDesc('id')->value('konto_hash');
+            if ($letztesKonto !== null && !hash_equals((string) $letztesKonto, IbanWache::hash($konto['iban']))) {
+                $probleme[] = "{$firmenName}: zahlendes Konto seit der letzten Datei geändert (jetzt " . IbanWache::maske($konto['iban']) . ') – bitte vor dem Hochladen prüfen.';
+            }
+
             $ort = ZeitAnzeige::ortszeit($jetzt);
             // Eindeutig auch bei zwei Läufen in derselben Sekunde (Hand + Zeitplan).
             $nachricht = 'RGVS' . $firma . $ort->format('YmdHis') . strtoupper(bin2hex(random_bytes(3)));
             $xml = SepaUeberweisung::xml($nachricht, $ort, self::ausfuehrungstag($ort), $konto, $posten);
 
             try {
-                $laeufe[] = DB::connection((new RecVorschuss())->getConnectionName())->transaction(function () use ($team, $firma, $nachricht, $posten, $ids, $xml) {
+                $laeufe[] = DB::connection((new RecVorschuss())->getConnectionName())->transaction(function () use ($team, $firma, $nachricht, $posten, $ids, $xml, $konto) {
                     $lauf = RecVorschussLauf::create([
                         'team_id'      => $team ?: null,
                         'firma'        => $firma,
@@ -89,6 +108,7 @@ class VorschussLaeufe
                         'anzahl'       => count($posten),
                         'summe_cent'   => array_sum(array_column($posten, 'cent')),
                         'datei'        => $xml,
+                        'konto_hash'   => IbanWache::hash($konto['iban']),
                     ]);
                     $n = RecVorschuss::query()->whereIn('id', $ids)->whereNull('rec_vorschuss_lauf_id')
                         ->where('status', RecVorschuss::FREIGEGEBEN)

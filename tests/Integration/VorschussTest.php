@@ -34,6 +34,7 @@ class VorschussTest extends ZeitTestCase
             '2026_05_21_000003_add_full_hr_field_set_to_rec_employees_and_hr_data',
             '2026_10_19_000001_add_zas_lohn_to_hr_data',
             '2026_11_30_000001_create_rec_vorschuss_tables',
+            '2026_11_30_000002_create_rec_iban_beobachtungen',
         ] as $name) {
             (require "{$own}/database/migrations/{$name}.php")->up();
         }
@@ -42,10 +43,15 @@ class VorschussTest extends ZeitTestCase
     protected function setUp(): void
     {
         parent::setUp();
-        foreach (['rec_vorschuesse', 'rec_vorschuss_laeufe', 'rec_employee_hr_data', 'rec_employees'] as $t) {
+        foreach (['rec_vorschuesse', 'rec_vorschuss_laeufe', 'rec_employee_hr_data', 'rec_employees', 'rec_iban_beobachtungen'] as $t) {
             Capsule::table($t)->delete();
         }
         Carbon::setTestNow('2026-11-20 12:00:00');
+        // Log-Attrappe für Hinweise der IBAN-Wache (Meldungen ohne IBAN, nur Masken).
+        \Illuminate\Container\Container::getInstance()->instance('log', new class {
+            public function __call($m, $a) {}
+        });
+        \Illuminate\Support\Facades\Facade::clearResolvedInstance('log');
         $this->einst = new class extends VorschussEinstellungen {
             public bool $an = true;
             public bool $ohne = false;
@@ -77,7 +83,7 @@ class VorschussTest extends ZeitTestCase
     {
         Capsule::table('rec_employees')->insert([
             'id' => $id, 'uuid' => 'u' . $id, 'team_id' => self::TEAM, 'first_name' => 'E', 'last_name' => 'M', 'is_active' => true,
-            'personnel_number' => $pnr, 'tax_class' => $stkl, 'created_at' => now(), 'updated_at' => now(),
+            'personnel_number' => $pnr, 'tax_class' => $stkl, 'iban' => 'DE89370400440532013000', 'created_at' => now(), 'updated_at' => now(),
         ]);
         Capsule::table('rec_employee_hr_data')->insert([
             'uuid' => 'h' . $id, 'team_id' => self::TEAM, 'rec_employee_id' => $id, 'zas_grundlohn' => $grund, 'zas_zuschlag' => $zuschlag, 'kein_vorschuss' => $kein,
@@ -189,15 +195,76 @@ class VorschussTest extends ZeitTestCase
         $this->assertSame(2000, $this->rechner()->rechne($e, now())['verfuegbarCent'], 'Kürzung gibt 20 € wieder frei');
     }
 
+    /** Vertraute IBAN: als Bestand aufgenommen (oder seit der Frist unverändert). */
+    private function vertraut(int $person): void
+    {
+        Capsule::table('rec_iban_beobachtungen')->insert([
+            'rec_employee_id' => $person, 'iban_hash' => \Platform\Recruiting\Services\Vorschuss\IbanWache::hash('DE89370400440532013000'),
+            'iban_maske' => 'DE89 •••• •••• 3000', 'zuerst_gesehen_at' => '2026-10-01 10:00:00', 'bestand' => false,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
     public function test_ohne_freigabe_gleich_freigegeben(): void
     {
         $e = $this->ma();
+        $this->vertraut(901);
         $this->schicht(901, '2026-11-05', 300);
         $this->einst->ohne = true;
 
         $this->assertSame('ok', $this->dienst()->anfordern($e, 5000, now(), 'Erika'));
         $v = RecVorschuss::query()->first();
         $this->assertSame([RecVorschuss::FREIGEGEBEN, 5000, 'automatisch'], [$v->status, $v->betrag_cent, $v->entschieden_von]);
+        $this->assertSame(\Platform\Recruiting\Services\Vorschuss\IbanWache::hash('DE89370400440532013000'), $v->iban_hash, 'merkt sich die IBAN');
+    }
+
+    public function test_neue_iban_geht_trotz_ohne_freigabe_zur_pruefung(): void
+    {
+        $e = $this->ma();
+        $this->vertraut(901);
+        $this->schicht(901, '2026-11-05', 300);
+        $this->einst->ohne = true;
+        // IBAN direkt in der Datenbank getauscht — an jeder Maske vorbei.
+        Capsule::table('rec_employees')->where('id', 901)->update(['iban' => 'AT611904300234573201']);
+
+        $this->assertSame('ok', $this->dienst()->anfordern($e->fresh(), 5000, now(), 'Erika'));
+        $v = RecVorschuss::query()->first();
+        $this->assertSame(RecVorschuss::ANGEFORDERT, $v->status, 'nicht automatisch');
+        $this->assertNull($v->iban_hash);
+        $this->assertSame('IBAN neu seit 20.11.', $v->notiz);
+
+        // Nach Ablauf der Frist wieder automatisch
+        Carbon::setTestNow('2026-11-27 13:00:00');
+        $this->assertSame('ok', $this->dienst()->anfordern($e->fresh(), 500, now(), 'Erika'));
+        $this->assertSame(RecVorschuss::FREIGEGEBEN, RecVorschuss::query()->orderByDesc('id')->first()->status);
+    }
+
+    public function test_iban_nach_der_freigabe_getauscht_kommt_nicht_in_die_datei(): void
+    {
+        $this->ma(901, 'RG901');
+        $v = $this->freigegeben(901, 'RG', 6000);
+        Capsule::table('rec_employees')->where('id', 901)->update(['iban' => 'AT611904300234573201']);
+
+        $r = $this->laeufe()->erzeugen(now());
+
+        $this->assertSame([], $r['laeufe']);
+        $this->assertStringContainsString('IBAN seit der Freigabe geändert', implode(' ', $r['probleme']));
+        $this->assertSame([RecVorschuss::ANGEFORDERT, null], [$v->fresh()->status, $v->fresh()->iban_hash], 'zurück zur Prüfung');
+        $this->assertStringNotContainsString('AT61', implode(' ', $r['probleme']), 'keine IBAN in der Mail');
+    }
+
+    public function test_freigabe_merkt_sich_die_aktuelle_iban(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-05', 300);
+        $this->dienst()->anfordern($e, 3000, now(), 'Erika');
+        $v = RecVorschuss::query()->first();
+        $this->assertSame('ok', $this->dienst()->freigeben($v, null, 'Clara'));
+        $this->assertSame(\Platform\Recruiting\Services\Vorschuss\IbanWache::hash('DE89370400440532013000'), $v->fresh()->iban_hash);
+
+        Capsule::table('rec_employees')->where('id', 901)->update(['iban' => '']);
+        $this->dienst()->anfordern($e->fresh(), 1000, now(), 'Erika');
+        $this->assertSame('keine_iban', $this->dienst()->anfordern($e->fresh(), 1000, now(), 'Erika'));
     }
 
     public function test_anfordern_mit_hindernis_und_buero_vorschuss(): void
@@ -235,14 +302,16 @@ class VorschussTest extends ZeitTestCase
     private function freigegeben(int $person, string $firma, int $cent, array $extra = []): RecVorschuss
     {
         return RecVorschuss::create($extra + ['rec_employee_id' => $person, 'firma' => $firma, 'monat' => '2026-11', 'quelle' => 'portal',
-            'status' => 'freigegeben', 'angefordert_cent' => $cent, 'betrag_cent' => $cent, 'angefordert_von' => 'x']);
+            'status' => 'freigegeben', 'angefordert_cent' => $cent, 'betrag_cent' => $cent, 'angefordert_von' => 'x',
+            'iban_hash' => \Platform\Recruiting\Services\Vorschuss\IbanWache::hash('DE89370400440532013000')]);
     }
 
     public function test_sepa_lauf_buendelt_je_firma_und_nur_einmal(): void
     {
         $this->ma(901, 'RG901');
         Capsule::table('rec_employees')->where('id', 901)->update(['iban' => 'DE89370400440532013000', 'account_holder' => 'Erika Muster']);
-        $this->ma(902, 'RG902'); // ohne IBAN
+        $this->ma(902, 'RG902');
+        Capsule::table('rec_employees')->where('id', 902)->update(['iban' => null]); // ohne IBAN
         $this->ma(903, 'MA903');
         Capsule::table('rec_employees')->where('id', 903)->update(['iban' => 'DE89370400440532013000']);
         $a = $this->freigegeben(901, 'RG', 6000);
@@ -333,12 +402,12 @@ class VorschussTest extends ZeitTestCase
         };
         \Illuminate\Container\Container::getInstance()->instance('log', $log);
         \Illuminate\Support\Facades\Facade::clearResolvedInstance('log');
-        // Datenbankfehler beim Anlegen des Laufs: Tabelle weg (QueryException mit SQL samt Bindings)
-        Capsule::schema()->rename('rec_vorschuss_laeufe', 'rec_vorschuss_laeufe_weg');
+        // Datenbankfehler beim Anlegen des Laufs: Spalte weg (QueryException mit SQL samt Bindings, also der Datei)
+        Capsule::schema()->table('rec_vorschuss_laeufe', fn ($t) => $t->renameColumn('datei', 'datei_weg'));
         try {
             $r = $this->laeufe()->erzeugen(now());
         } finally {
-            Capsule::schema()->rename('rec_vorschuss_laeufe_weg', 'rec_vorschuss_laeufe');
+            Capsule::schema()->table('rec_vorschuss_laeufe', fn ($t) => $t->renameColumn('datei_weg', 'datei'));
         }
 
         $this->assertSame([], $r['laeufe']);

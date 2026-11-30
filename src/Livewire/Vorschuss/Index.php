@@ -67,7 +67,8 @@ class Index extends Component
             'freigegeben' => [RecVorschuss::FREIGEGEBEN],
             default => [RecVorschuss::ABGELEHNT, RecVorschuss::BEZAHLT],
         };
-        $q = $this->imTeam(RecVorschuss::query())->with('employee:id,first_name,last_name,personnel_number')->whereIn('status', $status);
+        $q = $this->imTeam(RecVorschuss::query())->with('employee:id,first_name,last_name,personnel_number,iban')->whereIn('status', $status);
+        $wache = app(\Platform\Recruiting\Services\Vorschuss\IbanWache::class);
         if ($this->tab === 'freigegeben') {
             $q->whereNull('rec_vorschuss_lauf_id');
         }
@@ -86,6 +87,9 @@ class Index extends Component
                 'status'  => (string) $v->status,
                 'notiz'   => (string) ($v->notiz ?? ''),
                 'wer'     => (string) ($v->entschieden_von ?? ''),
+                // IBAN-Schutz: neue oder fehlende IBAN sichtbar machen, bevor jemand freigibt.
+                'iban'    => in_array($this->tab, ['offen', 'freigegeben'], true) && $v->employee !== null
+                    ? $wache->hinweis($wache->beobachte($v->employee, now()), now()) : null,
             ])->all();
     }
 
@@ -251,6 +255,7 @@ class Index extends Component
             'ok' => $ok,
             'ungueltig' => 'Bitte die Eingaben prüfen (Betrag mindestens 1 €, beim Kürzen höchstens der angeforderte Betrag, beim Anlegen und Zurückziehen mit Notiz).',
             'gesperrt' => 'In der Akte ist „kein Vorschuss“ gesetzt (z. B. Pfändung) – bitte ablehnen oder erst in der Akte klären.',
+            'keine_iban' => 'In der Akte steht keine gültige IBAN – erst in der Akte klären.',
             'schon_entschieden' => 'Darüber wurde schon entschieden.',
             'im_lauf' => 'Steckt schon in einer SEPA-Datei.',
             'aus' => 'Der Vorschuss ist ausgeschaltet.',

@@ -28,7 +28,25 @@ class Einstellungen extends Component
     /** [RG|MA => ['inhaber' => '', 'iban' => '', 'bic' => '']] */
     public array $vorschussKonten = [];
 
+    /** IBAN-Schutz (30.11.2026): Frist in Tagen und Vorlage „Bankverbindung geändert“. */
+    public string $ibanFristTage = '7';
+    public string $ibanHinweisVorlage = '';
+
     public bool $saved = false;
+
+    /** Freigegebene WhatsApp-Vorlagen für die Auswahl (wie in den Dispo-Einstellungen). @return list<array{id:int,name:string}> */
+    public function vorlagen(): array
+    {
+        if (!class_exists(\Platform\Integrations\Models\IntegrationsWhatsAppTemplate::class)) {
+            return [];
+        }
+        try {
+            return \Platform\Integrations\Models\IntegrationsWhatsAppTemplate::query()->where('status', 'APPROVED')->orderBy('name')
+                ->get(['id', 'name'])->map(fn ($t) => ['id' => (int) $t->id, 'name' => (string) $t->name])->all();
+        } catch (\Throwable) {
+            return [];
+        }
+    }
 
     public function mount(): void
     {
@@ -109,6 +127,9 @@ class Einstellungen extends Component
                 'bic'     => (string) ($k['bic'] ?? ''),
             ];
         }
+        $frist = $settings->getSetting(\Platform\Recruiting\Services\Vorschuss\IbanWache::SETTING_FRIST_TAGE);
+        $this->ibanFristTage = is_numeric($frist) ? (string) (int) $frist : (string) \Platform\Recruiting\Services\Vorschuss\IbanWache::STANDARD_FRIST_TAGE;
+        $this->ibanHinweisVorlage = (string) ($settings->getSetting(\Platform\Recruiting\Services\Vorschuss\IbanHinweisSender::SETTINGS_KEY) ?? '');
     }
 
     private function vorschussUndWaescheSpeichern(RecApplicantSettings $settings): void
@@ -158,9 +179,20 @@ class Einstellungen extends Component
             }
             $konten[$firma] = ['inhaber' => $inhaber, 'iban' => $iban, 'bic' => $bic];
         }
+        $frist = ctype_digit(trim($this->ibanFristTage)) ? (int) trim($this->ibanFristTage) : -1;
+        if ($frist < 1 || $frist > 60) {
+            $this->addError('ibanFristTage', 'Frist bitte als ganze Zahl von 1 bis 60 Tagen.');
+            $fehler = true;
+        }
+        $vorlage = trim($this->ibanHinweisVorlage);
+        if ($vorlage !== '' && !ctype_digit($vorlage)) {
+            $this->addError('ibanHinweisVorlage', 'Bitte eine Vorlage aus der Liste wählen.');
+            $fehler = true;
+        }
         if ($fehler) {
             return; // nichts aus diesem Block speichern, Eingaben bleiben zum Korrigieren stehen
         }
+        $kontenVorher = (array) ($settings->getSetting($V::SETTING_KONTEN) ?? []);
 
         $mails = array_values(array_unique(array_filter(
             array_map(fn ($e) => mb_strtolower(trim($e)), preg_split('/[\r\n,;\s]+/', $this->vorschussMail) ?: []),
@@ -173,6 +205,58 @@ class Einstellungen extends Component
         $settings->setSetting($V::SETTING_PROZENT_STKL6, $prozent6);
         $settings->setSetting($V::SETTING_MAIL, $mails);
         $settings->setSetting($V::SETTING_KONTEN, $konten);
+        $settings->setSetting(\Platform\Recruiting\Services\Vorschuss\IbanWache::SETTING_FRIST_TAGE, $frist);
+        $settings->setSetting(\Platform\Recruiting\Services\Vorschuss\IbanHinweisSender::SETTINGS_KEY, $vorlage === '' ? null : (int) $vorlage);
+        $this->kontoAenderungMelden($kontenVorher, $konten, $mails);
+    }
+
+    /**
+     * Firmenkonto geändert (IBAN-Schutz 30.11.2026): Mail an die Hinweis-Empfänger und an den Freigeber, mit maskierter
+     * alter und neuer IBAN und wer es war. Ein Fehler beim Versand hält das Speichern nicht auf, landet aber im Log.
+     *
+     * @param array<string, mixed> $vorher
+     * @param array<string, array{inhaber:string, iban:string, bic:string}> $nachher
+     * @param list<string> $empfaenger
+     */
+    private function kontoAenderungMelden(array $vorher, array $nachher, array $empfaenger): void
+    {
+        $W = \Platform\Recruiting\Services\Vorschuss\IbanWache::class;
+        $zeilen = [];
+        foreach (\Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::FIRMEN as $firma => $name) {
+            $alt = (string) (is_array($vorher[$firma] ?? null) ? ($vorher[$firma]['iban'] ?? '') : '');
+            $neu = (string) ($nachher[$firma]['iban'] ?? '');
+            if ($alt === $neu) {
+                continue;
+            }
+            $zeilen[] = $name . ': ' . ($alt === '' ? '(leer)' : $W::maske($alt)) . ' → ' . ($neu === '' ? '(leer)' : $W::maske($neu));
+        }
+        if ($zeilen === []) {
+            return;
+        }
+        $wer = (string) ($this->nutzer()?->email ?? 'unbekannt');
+        \Illuminate\Support\Facades\Log::notice('recruiting.vorschuss.firmenkonto_geaendert', ['von' => $wer, 'aenderungen' => $zeilen]);
+        $settings = RecApplicantSettings::getOrCreateForTeam($this->teamId());
+        $freigeber = DispoJobVersandweg::freigeberEmail($settings);
+        $an = array_values(array_unique(array_filter([...$empfaenger, $freigeber])));
+        if ($an === []) {
+            return;
+        }
+        try {
+            $kanal = \Platform\Crm\Models\CommsChannel::query()->where('team_id', $this->teamId())->where('type', 'email')->where('is_active', true)->first();
+            if ($kanal === null) {
+                \Illuminate\Support\Facades\Log::warning('recruiting.vorschuss.firmenkonto_mail_ohne_kanal');
+
+                return;
+            }
+            $text = "Hallo,\n\nim HCM wurde das zahlende Konto für Vorschüsse geändert:\n" . implode("\n", array_map(fn ($z) => '- ' . $z, $zeilen))
+                . "\n\nGeändert von: {$wer}, " . now()->setTimezone('Europe/Berlin')->format('d.m.Y H:i') . " Uhr.\nWar das nicht abgesprochen, bitte sofort prüfen.\n";
+            $html = nl2br(htmlspecialchars($text, ENT_QUOTES, 'UTF-8'));
+            foreach ($an as $mail) {
+                app(\Platform\Crm\Services\Comms\PostmarkEmailService::class)->send(channel: $kanal, to: $mail, subject: 'Vorschuss: zahlendes Konto geändert', htmlBody: $html, textBody: $text, opt: ['tag' => 'vorschuss-konto']);
+            }
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('recruiting.vorschuss.firmenkonto_mail_fehler', ['fehler' => $e::class]);
+        }
     }
 
     /** „25,00“ / „25“ / „25.5“ → Cent; null bei ungültig oder über 1.000 €. */

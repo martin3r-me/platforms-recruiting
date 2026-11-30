@@ -514,6 +514,11 @@ class Show extends Component
 
             return [
                 'ueberzogen' => $r !== null && $r['ueberzogenCent'] > 0 ? $euro($r['ueberzogenCent']) : null,
+                'iban'       => (function () use ($emp) {
+                    $w = app(\Platform\Recruiting\Services\Vorschuss\IbanWache::class);
+
+                    return $w->hinweis($w->beobachte($emp, now()), now());
+                })(),
                 'gesperrt'   => (bool) ($hr?->kein_vorschuss ?? false),
                 'grund'      => (string) ($hr?->kein_vorschuss_grund ?? ''),
                 'hinweis'    => $hindernis === null ? null : ($texte[$hindernis] ?? $hindernis),

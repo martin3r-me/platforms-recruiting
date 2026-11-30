@@ -7,6 +7,9 @@
                 <span class="text-gray-600">jetzt verfügbar: <strong>{{ $vk['verfuegbar'] }} €</strong></span>
             @endif
         </div>
+        @if (($vk['iban'] ?? null) !== null)
+            <p class="mb-1 text-xs font-medium text-red-700">⚠ {{ $vk['iban'] }} – Vorschüsse gehen bis zum Ende der Frist nur mit Freigabe raus.</p>
+        @endif
         @if ($vk['rechnung'] !== null)
             <p class="text-xs text-gray-500">{{ $vk['rechnung'] }}</p>
             @if ($vk['ueberzogen'] !== null)

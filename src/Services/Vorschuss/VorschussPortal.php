@@ -90,6 +90,7 @@ class VorschussPortal
                 : ($duzen ? 'Danke! Dein Vorschuss wird geprüft und dann überwiesen.' : 'Danke! Ihr Vorschuss wird geprüft und dann überwiesen.'),
             'zu_hoch' => $duzen ? 'Der Betrag ist höher als dein verfügbarer Vorschuss.' : 'Der Betrag ist höher als Ihr verfügbarer Vorschuss.',
             'ungueltig' => $duzen ? 'Bitte gib mindestens 1 € ein.' : 'Bitte geben Sie mindestens 1 € ein.',
+            'keine_iban' => $duzen ? 'Bitte hinterlege zuerst eine gültige IBAN in deinem Profil.' : 'Bitte hinterlegen Sie zuerst eine gültige IBAN in Ihrem Profil.',
             default => self::hindernisText($status, $duzen),
         };
     }

@@ -57,6 +57,10 @@ class VorschussEinstellungenTest extends TestCase
     protected function setUp(): void
     {
         Capsule::table('rec_applicant_settings')->delete();
+        Container::getInstance()->instance('log', new class {
+            public function __call($m, $a) {}
+        });
+        Facade::clearResolvedInstance('log');
     }
 
     private static function komponente(?string $email): Einstellungen
@@ -234,5 +238,44 @@ class VorschussEinstellungenTest extends TestCase
             }
             $this->assertSame(count($kaesten), substr_count($html, '<livewire:'), "Reiter {$tab}: genau diese Kästen");
         }
+    }
+
+    public function test_iban_schutz_einstellungen_und_meldung_bei_kontowechsel(): void
+    {
+        $log = new class {
+            public array $zeilen = [];
+            public function __call($m, $a) { $this->zeilen[] = [$m, $a]; }
+        };
+        Container::getInstance()->instance('log', $log);
+        Facade::clearResolvedInstance('log');
+        self::einstellungen([VorschussEinstellungen::SETTING_KONTEN => ['RG' => ['inhaber' => 'RheinGedeck GmbH', 'iban' => 'DE89370400440532013000', 'bic' => '']]]);
+
+        $c = self::komponente('anna@rg.de');
+        $this->assertSame('7', $c->ibanFristTage);
+        $c->ibanFristTage = '0';
+        $c->save();
+        $this->assertFalse($c->saved, 'Frist 0 ist ungültig');
+
+        $c->ibanFristTage = '10';
+        $c->ibanHinweisVorlage = '55';
+        $c->vorschussKonten['RG']['iban'] = 'AT611904300234573201';
+        $c->save();
+        $this->assertTrue($c->saved);
+        $s = self::frisch();
+        $this->assertSame(10, $s->getSetting(\Platform\Recruiting\Services\Vorschuss\IbanWache::SETTING_FRIST_TAGE));
+        $this->assertSame(55, $s->getSetting(\Platform\Recruiting\Services\Vorschuss\IbanHinweisSender::SETTINGS_KEY));
+
+        $meldung = collect($log->zeilen)->first(fn ($z) => ($z[1][0] ?? '') === 'recruiting.vorschuss.firmenkonto_geaendert');
+        $this->assertNotNull($meldung, 'Kontowechsel wird gemeldet');
+        $text = json_encode($meldung);
+        $this->assertStringContainsString('anna@rg.de', $text);
+        $this->assertStringContainsString('DE89 •••• •••• 3000', json_decode($text, true)[1][1]['aenderungen'][0]);
+        $this->assertStringNotContainsString('370400440532', $text, 'nur maskiert');
+
+        $log->zeilen = [];
+        $c->save();
+        $this->assertNull(collect($log->zeilen)->first(fn ($z) => ($z[1][0] ?? '') === 'recruiting.vorschuss.firmenkonto_geaendert'), 'ohne Änderung keine Meldung');
+        Container::getInstance()->forgetInstance('log');
+        Facade::clearResolvedInstance('log');
     }
 }

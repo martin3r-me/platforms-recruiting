@@ -23,6 +23,7 @@ class RecruitingServiceProvider extends ServiceProvider
                 \Platform\Recruiting\Console\Commands\LohnParkenFreigeben::class,
                 \Platform\Recruiting\Console\Commands\PersonalreportSenden::class,
                 \Platform\Recruiting\Console\Commands\VorschussSepaLauf::class,
+                \Platform\Recruiting\Console\Commands\IbanWacheLauf::class,
                 \Platform\Recruiting\Console\Commands\SyncContactPhonesCommand::class,
                 \Platform\Recruiting\Console\Commands\DispatchAutoPilotApplicants::class,
                 \Platform\Recruiting\Console\Commands\EnrichInboxApplicants::class,
@@ -344,6 +345,13 @@ class RecruitingServiceProvider extends ServiceProvider
         // Versand pro Tag (Merker im Kommando).
         // Vorschuss (Markus 11.11.2026): täglich 17 Uhr die freigegebenen Vorschüsse je Firma zu einer
         // SEPA-Datei bündeln und Hinweis senden. No-op, solange der Vorschuss ausgeschaltet ist.
+        // IBAN-Schutz (30.11.2026): täglich die IBANs abgleichen — eine neue fällt spätestens am nächsten Tag auf.
+        Schedule::command('recruiting:iban-wache')
+            ->dailyAt('06:10')
+            ->timezone('Europe/Berlin')
+            ->withoutOverlapping(30)
+            ->runInBackground();
+
         Schedule::command('recruiting:vorschuss-sepa')
             ->dailyAt('17:00')
             ->timezone('Europe/Berlin')

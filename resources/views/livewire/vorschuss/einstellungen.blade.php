@@ -60,6 +60,28 @@
                       class="w-full rounded-lg border border-gray-300 px-3 py-2 font-mono text-sm disabled:bg-gray-100 disabled:text-gray-500"></textarea>
             <span class="mt-1 block text-xs text-gray-500">Eine Adresse pro Zeile. Die Mail enthält keine Kontodaten, nur den Link zum Download im HCM.</span>
         </label>
+        <div class="rounded border border-gray-200 p-3 space-y-2">
+            <div class="text-sm font-medium text-gray-700">Schutz bei neuer Bankverbindung</div>
+            <p class="text-xs text-gray-500">Ist die IBAN eines Mitarbeiters neu, geht sein Vorschuss erst nach dieser Frist automatisch raus – vorher nur mit Freigabe. Der Mitarbeiter bekommt eine Nachricht, sobald eine neue IBAN auffällt, egal wer sie geändert hat.</p>
+            <div class="flex flex-wrap items-end gap-4 text-sm">
+                <label class="block">
+                    <span class="mb-1 block text-gray-700">Frist in Tagen</span>
+                    <input type="text" inputmode="numeric" wire:model="ibanFristTage" {{ $gesperrt ? 'disabled' : '' }}
+                           class="w-20 rounded border border-gray-300 px-2 py-1 text-sm disabled:bg-gray-100 disabled:text-gray-500">
+                </label>
+                <label class="block flex-1 min-w-[14rem]">
+                    <span class="mb-1 block text-gray-700">Vorlage „Bankverbindung geändert“ (WhatsApp, mit Knopf ins Portal)</span>
+                    <select wire:model="ibanHinweisVorlage" {{ $gesperrt ? 'disabled' : '' }} class="w-full rounded border border-gray-300 px-2 py-1 text-sm disabled:bg-gray-100">
+                        <option value="">— keine (Hinweis nur auf der Seite „Vorschüsse“) —</option>
+                        @foreach ($this->vorlagen() as $vl)
+                            <option value="{{ $vl['id'] }}">{{ $vl['name'] }} (#{{ $vl['id'] }})</option>
+                        @endforeach
+                    </select>
+                </label>
+            </div>
+            @error('ibanFristTage') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
+            @error('ibanHinweisVorlage') <span class="text-xs text-red-600">{{ $message }}</span> @enderror
+        </div>
         @foreach (\Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::FIRMEN as $fKey => $fName)
             <div class="rounded border border-gray-200 p-3">
                 <div class="mb-2 text-sm font-medium text-gray-700">Zahlendes Konto {{ $fName }}</div>
