@@ -64,7 +64,7 @@ class DispoWaesche
             }
             $artikel = WaescheArtikel::sonstiges($name, $preisCent);
         } else {
-            $artikel = WaescheArtikel::fest()[$key] ?? null;
+            $artikel = (new \Platform\Recruiting\Services\Zeit\Waesche\WaescheKatalog())->artikel($this->schalter->teamId())[$key] ?? null;
             if ($artikel === null) {
                 return 'ungueltig';
             }
