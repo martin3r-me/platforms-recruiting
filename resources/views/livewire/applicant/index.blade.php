@@ -9,7 +9,7 @@
             ['label' => 'Bewerber'],
         ]">
             <x-slot name="left">
-                <x-ui-button variant="ghost" size="sm" wire:click="$dispatch('open-applicant-settings')">
+                <x-ui-button variant="ghost" size="sm" :href="route('recruiting.einstellungen.index', ['tab' => 'bewerbung'])">
                     @svg('heroicon-o-cog-6-tooth', 'w-4 h-4')
                     <span>Einstellungen</span>
                 </x-ui-button>
@@ -425,7 +425,6 @@
         </x-slot>
     </x-ui-modal>
 
-    <livewire:recruiting.applicant.applicant-settings-modal />
 
     <x-slot name="sidebar">
         <x-ui-page-sidebar title="Filter" width="w-80" :defaultOpen="true" side="left">

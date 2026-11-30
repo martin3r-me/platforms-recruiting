@@ -35,7 +35,7 @@ use Platform\Recruiting\Services\IssueTrainingCertificateService;
 class SettingsModalCertificateToggleTest extends TestCase
 {
     /** Das Einstellungen-Modal, relativ zum Modul-Root. */
-    private const BLADE = 'resources/views/livewire/applicant/applicant-settings-modal.blade.php';
+    private const BLADE = 'resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php';
 
     /** Kopf der Zertifikat-Gruppe; Anfang des Schnitts. */
     private const MARKER_GRUPPE = '{{-- SCHULUNGSZERTIFIKAT';

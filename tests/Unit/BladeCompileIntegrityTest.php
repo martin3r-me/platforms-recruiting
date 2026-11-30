@@ -73,7 +73,7 @@ class BladeCompileIntegrityTest extends TestCase
     public function testDasEinstellungsModalUeberlebtDieKompilierung(): void
     {
         $kompilat = $this->kompiliere(
-            dirname(__DIR__, 2) . '/resources/views/livewire/applicant/applicant-settings-modal.blade.php'
+            dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php'
         );
 
         foreach ([

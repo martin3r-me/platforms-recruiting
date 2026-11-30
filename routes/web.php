@@ -141,7 +141,10 @@ Route::get('/dispo-events/{eventId}', \Platform\Recruiting\Livewire\Dispo\Events
 Route::get('/dispo-attachments/{uuid}', \Platform\Recruiting\Http\Controllers\DispoAttachmentHrController::class)
     ->name('recruiting.dispo.attachments.download')
     ->where('uuid', '[0-9a-fA-F-]{36}');
-Route::get('/dispo-settings', \Platform\Recruiting\Livewire\Dispo\Settings::class)
+// Einstellungen (Sebastian 30.11.2026): ein Ort mit Reitern. Die alte Dispo-Adresse leitet auf den Reiter weiter.
+Route::get('/einstellungen', \Platform\Recruiting\Livewire\Einstellungen\Index::class)
+    ->name('recruiting.einstellungen.index');
+Route::get('/dispo-settings', fn () => redirect()->route('recruiting.einstellungen.index', ['tab' => 'disposition']))
     ->name('recruiting.dispo.settings');
 Route::get('/dispo-dress-packages', \Platform\Recruiting\Livewire\Dispo\DressPackages::class)
     ->name('recruiting.dispo.dress-packages');

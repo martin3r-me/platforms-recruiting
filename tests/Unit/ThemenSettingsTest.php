@@ -19,7 +19,7 @@ final class ThemenSettingsTest extends TestCase
 
     private function blade(): string
     {
-        return (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/applicant-settings-modal.blade.php');
+        return (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php');
     }
 
     public function test_default_settings_haben_die_sechs_keys_mit_vorgaben(): void

@@ -120,7 +120,7 @@ class SettingsModalThemenTest extends TestCase
 
     public function test_erklaertext_nennt_alle_drei_themen(): void
     {
-        $blade = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/applicant-settings-modal.blade.php');
+        $blade = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php');
         $start = (int) strpos($blade, 'Themen-Auswahl für Mitarbeiter (WhatsApp)');
         $abschnitt = substr($blade, $start, 1200);
         foreach (['Disposition', 'Lohn &amp; Gehalt', 'HR allgemein'] as $thema) {

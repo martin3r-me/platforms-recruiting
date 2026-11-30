@@ -193,7 +193,11 @@
             @svg('heroicon-o-archive-box', 'w-4 h-4 text-[var(--ui-secondary)]')
             <span class="ml-2 text-sm">Wäschepakete</span>
         </x-ui-sidebar-item>
-        <x-ui-sidebar-item :href="route('recruiting.dispo.settings')">
+    </x-ui-sidebar-list>
+
+    {{-- Abschnitt: Einstellungen (Sebastian 30.11.2026: ein Ort, nach Thema unterteilt) --}}
+    <x-ui-sidebar-list label="Einstellungen">
+        <x-ui-sidebar-item :href="route('recruiting.einstellungen.index')">
             @svg('heroicon-o-cog-6-tooth', 'w-4 h-4 text-[var(--ui-secondary)]')
             <span class="ml-2 text-sm">Einstellungen</span>
         </x-ui-sidebar-item>

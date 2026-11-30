@@ -74,7 +74,7 @@ class SettingsModalEntangleKeysTest extends TestCase
      */
     private function gebundeneSettingsSchluessel(): array
     {
-        $blade = dirname(__DIR__, 2) . '/resources/views/livewire/applicant/applicant-settings-modal.blade.php';
+        $blade = dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php';
         if (!file_exists($blade)) {
             throw new \RuntimeException("Blade des Modals nicht gefunden: {$blade}");
         }

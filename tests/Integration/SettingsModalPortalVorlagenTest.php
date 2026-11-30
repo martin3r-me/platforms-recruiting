@@ -42,7 +42,7 @@ class SettingsModalPortalVorlagenTest extends TestCase
 {
     private const TEAM = 4712;
 
-    private const BLADE = 'resources/views/livewire/applicant/applicant-settings-modal.blade.php';
+    private const BLADE = 'resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php';
 
     /** Die neun Vorlagen-Schluessel in der Reihenfolge der Sektion (seit 19.10.2026 mit der Einladung zum Konto). */
     private const SCHLUESSEL = [

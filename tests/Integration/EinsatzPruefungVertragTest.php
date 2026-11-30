@@ -352,7 +352,7 @@ final class EinsatzPruefungVertragTest extends TestCase
     public function test_pilot_sperre_neue_einstellung_ist_im_fenster_verdrahtet(): void
     {
         $this->assertTrue(RecApplicantSettings::DEFAULT_SETTINGS[PortalVorlagen::EINSATZ_PRUEFUNG_NUR_PILOT]);
-        $blade = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/applicant-settings-modal.blade.php');
+        $blade = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php');
         $this->assertMatchesRegularExpression('~<input type="checkbox"[^>]*wire:model="settings\.einsatz_pruefung_nur_pilot"~s', $blade);
         $this->assertStringContainsString('HR-Fälle nur für die Pilotgruppe', $blade);
         $this->assertStringContainsString('Aus = für alle eingebuchten Mitarbeiter.', $blade);
@@ -667,7 +667,7 @@ final class EinsatzPruefungVertragTest extends TestCase
         $this->assertSame([], RecApplicantSettings::DEFAULT_SETTINGS['contract_check_companies'], 'Standard aus (Schlussreview I2)');
         $this->assertSame('Vertrag fehlt für Einsatz', RecHrDeskCase::REASON_LABELS[RecHrDeskCase::REASON_CONTRACT_MISSING]);
 
-        $modal = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/applicant-settings-modal.blade.php');
+        $modal = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php');
         $this->assertSame(2, substr_count($modal, 'wire:model="settings.contract_check_companies"'));
         $this->assertStringContainsString('Vertragsprüfung bei Einsätzen', $modal);
 

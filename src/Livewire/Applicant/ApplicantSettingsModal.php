@@ -22,6 +22,20 @@ class ApplicantSettingsModal extends Component
     public $modalShow = false;
     public $activeTab = 'general';
 
+    /** Auf der Seite „Einstellungen“ eingebettet statt als Fenster (Sebastian 30.11.2026). */
+    #[\Livewire\Attributes\Locked]
+    public bool $eingebettet = false;
+
+    public bool $gespeichert = false;
+
+    public function mount(bool $eingebettet = false): void
+    {
+        $this->eingebettet = $eingebettet;
+        if ($eingebettet) {
+            $this->openSettings();
+        }
+    }
+
     public ?RecApplicantSettings $settingsModel = null;
 
     /**
@@ -346,6 +360,7 @@ class ApplicantSettingsModal extends Component
         }
 
         $this->modalShow = false;
+        $this->gespeichert = true;
     }
 
     /** Hoechstlaenge der Team-Texte: Meta erlaubt 1024 Zeichen Body, der Abwesenheits-Vorspann kommt noch davor. */

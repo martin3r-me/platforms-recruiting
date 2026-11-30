@@ -12,7 +12,7 @@ final class SettingsModalLohnBladeTest extends TestCase
 {
     private function blade(): string
     {
-        return (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/applicant-settings-modal.blade.php');
+        return (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php');
     }
 
     private function reiter(string $name): string

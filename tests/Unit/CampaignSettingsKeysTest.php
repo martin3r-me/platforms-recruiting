@@ -31,7 +31,7 @@ final class CampaignSettingsKeysTest extends TestCase
         $this->assertArrayHasKey('no_assignment_campaign_wa_template_id', RecApplicantSettings::DEFAULT_SETTINGS);
         $this->assertNull(RecApplicantSettings::DEFAULT_SETTINGS['no_assignment_campaign_wa_template_id']);
 
-        $blade = file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/applicant-settings-modal.blade.php');
+        $blade = file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php');
         $this->assertStringContainsString('settings.no_assignment_campaign_wa_template_id', $blade);
     }
 
@@ -45,7 +45,7 @@ final class CampaignSettingsKeysTest extends TestCase
         $this->assertArrayHasKey('campaign_full_training_wa_template_id', RecApplicantSettings::DEFAULT_SETTINGS);
         $this->assertNull(RecApplicantSettings::DEFAULT_SETTINGS['campaign_full_training_wa_template_id']);
 
-        $blade = file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/applicant-settings-modal.blade.php');
+        $blade = file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php');
         $this->assertStringContainsString('settings.campaign_full_training_wa_template_id', $blade);
 
         $index = file_get_contents(dirname(__DIR__, 2) . '/src/Livewire/Statistics/Index.php');
@@ -59,7 +59,7 @@ final class CampaignSettingsKeysTest extends TestCase
 
     public function testModalBietetBeideSelects(): void
     {
-        $blade = file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/applicant-settings-modal.blade.php');
+        $blade = file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php');
         $this->assertStringContainsString('settings.campaign_form_wa_template_id', $blade);
         $this->assertStringContainsString('settings.campaign_booking_wa_template_id', $blade);
     }

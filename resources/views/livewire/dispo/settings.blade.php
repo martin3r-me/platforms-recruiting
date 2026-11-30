@@ -1,4 +1,5 @@
-<div class="p-6 max-w-4xl space-y-6">
+<div class="{{ $eingebettet ? '' : 'p-6' }} max-w-4xl space-y-6">
+    @unless ($eingebettet)
     <div>
         <div class="flex items-center gap-2">
             <h1 class="text-xl font-semibold">Dispo-Einstellungen</h1>
@@ -6,6 +7,7 @@
         </div>
         <p class="text-sm text-gray-500">Konfiguration des Bestätigungs-Versands — getrennt von den Bewerber-Einstellungen.</p>
     </div>
+    @endunless
 
     <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-4">
         <label class="block text-sm">

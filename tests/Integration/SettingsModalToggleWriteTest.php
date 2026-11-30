@@ -141,7 +141,7 @@ class SettingsModalToggleWriteTest extends TestCase
 
     public function testBladeHatCheckboxUndZahlenfelderUndKeinSelect(): void
     {
-        $blade = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/applicant-settings-modal.blade.php');
+        $blade = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php');
 
         $this->assertMatchesRegularExpression('/type="checkbox"\s+wire:model="settings\.konto_notfall_weg_aktiv"/', $blade);
         $this->assertMatchesRegularExpression('/name="settings\.hr_erinnert_tage"[^>]*type="number"/s', $blade);

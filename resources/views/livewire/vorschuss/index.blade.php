@@ -9,7 +9,7 @@
 <div class="space-y-6 p-6">
     <x-ui-panel title="Vorschüsse" subtitle="Anforderungen aus dem Portal und vom Büro angelegte Vorschüsse">
         @if (!$this->aktiv)
-            <p class="mb-3 rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">Der Vorschuss ist ausgeschaltet (Reiter „Einstellungen“). Mitarbeiter können nichts anfordern, es entstehen keine SEPA-Dateien.</p>
+            <p class="mb-3 rounded bg-amber-50 px-3 py-2 text-sm text-amber-800">Der Vorschuss ist ausgeschaltet (<a href="{{ route('recruiting.einstellungen.index', ['tab' => 'mitarbeiter']) }}" class="underline">Einstellungen → Mitarbeiter</a>). Mitarbeiter können nichts anfordern, es entstehen keine SEPA-Dateien.</p>
         @endif
 
         <div class="mb-4 flex flex-wrap gap-2">
@@ -28,9 +28,7 @@
             <p class="mb-3 rounded bg-gray-50 px-3 py-2 text-sm text-gray-700">{{ $meldung }}</p>
         @endif
 
-        @if ($tab === 'einstellungen')
-            <livewire:recruiting.vorschuss.einstellungen wire:key="vorschuss-einstellungen" />
-        @elseif ($tab === 'dateien')
+        @if ($tab === 'dateien')
             @if ($this->laeufe === [])
                 <p class="text-sm text-gray-500">Noch keine SEPA-Dateien. Sie entstehen täglich um 17 Uhr aus den freigegebenen Vorschüssen.</p>
             @else
@@ -110,7 +108,6 @@
         @endif
     </x-ui-panel>
 
-    @if ($tab !== 'einstellungen')
     <x-ui-panel title="Vorschuss vom Büro anlegen" subtitle="Z. B. für Nachbuchungen aus dem Vormonat. Ohne Stunden-Grenze, gleich freigegeben.">
         <div class="flex flex-wrap items-end gap-3 text-sm">
             <label class="block">
@@ -128,5 +125,4 @@
             <button type="button" wire:click="anlegen" class="rounded bg-blue-600 px-3 py-1.5 text-white hover:bg-blue-700">Anlegen</button>
         </div>
     </x-ui-panel>
-    @endif
 </div>

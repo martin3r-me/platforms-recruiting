@@ -75,8 +75,13 @@ class Settings extends Component
     public array $filialeDeclineCheckLoaded = [];
     public ?int $savedFilialNr = null;
 
-    public function mount(): void
+    /** Auf der Seite „Einstellungen“ eingebettet (Sebastian 30.11.2026): ohne eigene Überschrift. */
+    #[Locked]
+    public bool $eingebettet = false;
+
+    public function mount(bool $eingebettet = false): void
     {
+        $this->eingebettet = $eingebettet;
         // dispo_*-Settings haengen am ZAS-Anker-Team, damit Public-Seite/Scheduler
         // dieselben Werte lesen; Fallback currentTeam wenn unkonfiguriert.
         $settings = RecApplicantSettings::getOrCreateForTeam($this->teamId());
