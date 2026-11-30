@@ -132,6 +132,11 @@ class ZasInboundRowMapper
         'MaxStdMonat'        => 'zas_max_stunden_monat',
     ];
 
+    /** Erlaubter Bereich je HR_INTS-Spalte; ohne Eintrag unbegrenzt. 744 = Stunden eines 31-Tage-Monats. */
+    private const HR_INT_BEREICH = [
+        'MaxStdMonat' => [0, 744],
+    ];
+
     /**
      * CSV-Spalte → rec_employee_hr_data-Dezimalspalte (decimal(6,2)).
      *
@@ -302,6 +307,13 @@ class ZasInboundRowMapper
             }
             if (preg_match('/^-?\d+$/', $v) !== 1) {
                 $warnings[] = "{$col}: '{$v}' ist keine ganze Zahl — Feld nicht uebernommen";
+                continue;
+            }
+            // Spalten mit festem Bereich: ein Ausreisser darf nie die ganze Zeile kippen (die Spalte ist
+            // vorzeichenlos/klein — MySQL bricht sonst mit 22003 ab und die Person fehlt).
+            [$min, $max] = self::HR_INT_BEREICH[$col] ?? [PHP_INT_MIN, PHP_INT_MAX];
+            if ((int) $v < $min || (int) $v > $max) {
+                $warnings[] = "{$col}: '{$v}' liegt nicht zwischen {$min} und {$max} — Feld nicht uebernommen";
                 continue;
             }
             $hr[$field] = (int) $v;

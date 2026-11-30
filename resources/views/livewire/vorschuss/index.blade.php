@@ -3,7 +3,7 @@
     selbst einen Vorschuss anlegen, SEPA-Dateien herunterladen und als bezahlt abhaken.
 --}}
 @php
-    $zeilen = $this->zeilen;
+    $zeilen = in_array($tab, ['offen', 'freigegeben', 'verlauf'], true) ? $this->zeilen : [];
     $statusText = ['angefordert' => 'angefordert', 'freigegeben' => 'freigegeben', 'abgelehnt' => 'abgelehnt', 'bezahlt' => 'bezahlt'];
 @endphp
 <div class="space-y-6 p-6">

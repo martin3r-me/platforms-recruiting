@@ -5,7 +5,7 @@ namespace Platform\Recruiting\Services\Zeit\Waesche;
 use Platform\Recruiting\Models\RecApplicantSettings;
 
 /**
- * Feste Wäsche-Artikel mit den Preisen aus den Dispo-Einstellungen (Markus 18.11.2026: „Wir definieren
+ * Feste Wäsche-Artikel mit den Preisen aus Vorschüsse → Einstellungen (Markus 18.11.2026: „Wir definieren
  * feste Artikel mit Preisen“). Ohne Eintrag gelten Markus' Werte aus WaescheArtikel::fest().
  * Setting `waesche_preise`: {key: {preis_cent:int, reinigung_cent:int}}; Jacke/Weste haben keine
  * Reinigung im Lohn (Leihgebühr an den Kunden), dort zählt nur der Preis.

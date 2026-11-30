@@ -81,6 +81,7 @@ class Einstellungen extends Component
         $settings->save();
         $this->vorschussUndWaescheLaden($settings);
         $this->saved = true;
+        $this->dispatch('vorschuss-einstellungen-gespeichert');
     }
 
     private function vorschussUndWaescheLaden(RecApplicantSettings $settings): void

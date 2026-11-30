@@ -111,6 +111,13 @@ class Index extends Component
         return $this->imTeam(RecVorschuss::query())->where('status', RecVorschuss::ANGEFORDERT)->count();
     }
 
+    /** Der Reiter „Einstellungen“ hat gespeichert: Hinweis „ausgeschaltet“ neu bewerten. */
+    #[\Livewire\Attributes\On('vorschuss-einstellungen-gespeichert')]
+    public function einstellungenGespeichert(): void
+    {
+        unset($this->aktiv);
+    }
+
     public function tabWechseln(string $tab): void
     {
         $this->tab = array_key_exists($tab, self::TABS) ? $tab : 'offen';

@@ -46,6 +46,13 @@ class ZasTagekontoInboundTest extends TestCase
         $res = $this->map(['MaxStdMonat' => '80']);
         $this->assertSame(80, $res['hr']['zas_max_stunden_monat']);
         $this->assertArrayNotHasKey('zas_max_stunden_monat', $this->map(['MaxStdMonat' => ''])['hr'], 'leer: nicht anfassen');
+        foreach (['-1', '745', '70000'] as $kaputt) {
+            $res = $this->map(['MaxStdMonat' => $kaputt]);
+            $this->assertArrayNotHasKey('zas_max_stunden_monat', $res['hr'], "{$kaputt}: nicht übernehmen");
+            $this->assertNotSame([], $res['warnings']);
+        }
+        $this->assertSame(744, $this->map(['MaxStdMonat' => '744'])['hr']['zas_max_stunden_monat']);
+        $this->assertSame(-5, $this->map(['ArbeitstageRest' => '-5'])['hr']['short_term_days_remaining'], 'Tagekonto bleibt unbegrenzt');
     }
 
     public function test_null_ist_ein_wert(): void
