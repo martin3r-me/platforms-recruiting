@@ -1,0 +1,174 @@
+<?php
+
+namespace Platform\Recruiting\Tests\Integration;
+
+use Illuminate\Config\Repository as ConfigRepository;
+use Illuminate\Container\Container;
+use Illuminate\Database\Capsule\Manager as Capsule;
+use Illuminate\Database\Eloquent\Model;
+use Illuminate\Events\Dispatcher;
+use Illuminate\Support\Facades\Facade;
+use PHPUnit\Framework\TestCase;
+use Platform\Recruiting\Livewire\Vorschuss\Einstellungen;
+use Platform\Recruiting\Models\RecApplicantSettings;
+use Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen;
+use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobVersandweg;
+
+/**
+ * Einstellungen Vorschuss + Wäsche-Preise auf der Seite „Vorschüsse“ (Sebastian 30.11.2026: raus aus
+ * den Dispo-Einstellungen) — echte Komponente, nur der Nutzer wird über nutzer() gesetzt.
+ */
+class VorschussEinstellungenTest extends TestCase
+{
+    private const TEAM = 7;
+
+    public static function setUpBeforeClass(): void
+    {
+        $container = Container::getInstance();
+        $capsule = new Capsule();
+        $capsule->addConnection(['driver' => 'sqlite', 'database' => ':memory:']);
+        $capsule->setEventDispatcher(new Dispatcher($container));
+        $capsule->setAsGlobal();
+        $capsule->bootEloquent();
+        Model::unguard();
+        Model::clearBootedModels();
+        $container->instance('db', $capsule->getDatabaseManager());
+        $container->instance('db.schema', $capsule->getConnection()->getSchemaBuilder());
+        Facade::setFacadeApplication($container);
+        $container->instance('config', new ConfigRepository(['recruiting' => ['zas' => ['inbound_team_id' => self::TEAM]]]));
+        $container->instance('view', new class {
+            public function getShared(): array
+            {
+                return [];
+            }
+        });
+        $container->singleton(\Livewire\Mechanisms\DataStore::class);
+        (require dirname(__DIR__, 2) . '/database/migrations/2026_02_09_000008_create_rec_applicant_settings_table.php')->up();
+    }
+
+    public static function tearDownAfterClass(): void
+    {
+        Container::getInstance()->forgetInstance('config');
+        Container::getInstance()->forgetInstance('view');
+        Container::getInstance()->forgetInstance(\Livewire\Mechanisms\DataStore::class);
+        Facade::clearResolvedInstances();
+    }
+
+    protected function setUp(): void
+    {
+        Capsule::table('rec_applicant_settings')->delete();
+    }
+
+    private static function komponente(?string $email): Einstellungen
+    {
+        $c = new class extends Einstellungen {
+            public mixed $testNutzer = null;
+            protected function nutzer(): mixed
+            {
+                return $this->testNutzer;
+            }
+        };
+        $c->testNutzer = $email === null ? null : (object) ['email' => $email];
+        $c->mount();
+
+        return $c;
+    }
+
+    private static function einstellungen(array $werte = []): void
+    {
+        $s = RecApplicantSettings::getOrCreateForTeam(self::TEAM);
+        foreach ($werte as $k => $v) {
+            $s->setSetting($k, $v);
+        }
+        $s->save();
+    }
+
+    private static function frisch(): RecApplicantSettings
+    {
+        return RecApplicantSettings::where('team_id', self::TEAM)->first();
+    }
+
+    public function test_speichern_und_laden(): void
+    {
+        self::einstellungen();
+        $c = self::komponente('anna@rg.de');
+        $this->assertSame(['preis' => '25,00', 'reinigung' => '4,00'], $c->waeschePreise['hemd'], 'Standard nach Markus');
+        $this->assertSame('80', $c->vorschussProzent);
+        $this->assertSame('70', $c->vorschussProzentStkl6);
+
+        $c->waeschePreise['hemd'] = ['preis' => '27,5', 'reinigung' => '4,50'];
+        $c->vorschussAktiv = '1';
+        $c->vorschussProzentStkl6 = '65';
+        $c->vorschussMail = "Markus@RG.de\nkaputt";
+        $c->vorschussKonten['RG'] = ['inhaber' => ' RheinGedeck  GmbH ', 'iban' => 'de89 3704 0044 0532 0130 00', 'bic' => ''];
+        $c->save();
+        $this->assertTrue($c->saved);
+
+        $s = self::frisch();
+        $V = VorschussEinstellungen::class;
+        $this->assertSame(['preis_cent' => 2750, 'reinigung_cent' => 450], $s->getSetting('waesche_preise')['hemd']);
+        $this->assertTrue($s->getSetting($V::SETTING_AKTIV));
+        $this->assertFalse($s->getSetting($V::SETTING_OHNE_FREIGABE));
+        $this->assertSame(65, $s->getSetting($V::SETTING_PROZENT_STKL6));
+        $this->assertSame(['markus@rg.de'], $s->getSetting($V::SETTING_MAIL));
+        $this->assertSame(['RG' => ['inhaber' => 'RheinGedeck GmbH', 'iban' => 'DE89370400440532013000', 'bic' => '']], $s->getSetting($V::SETTING_KONTEN), 'leeres MA-Konto wird nicht gespeichert');
+
+        $neu = self::komponente('anna@rg.de');
+        $this->assertSame(['preis' => '27,50', 'reinigung' => '4,50'], $neu->waeschePreise['hemd']);
+        $this->assertSame('DE89370400440532013000', $neu->vorschussKonten['RG']['iban']);
+    }
+
+    public function test_ungueltige_iban_speichert_nichts(): void
+    {
+        self::einstellungen();
+        $c = self::komponente('anna@rg.de');
+        $c->vorschussAktiv = '1';
+        $c->vorschussKonten['MA'] = ['inhaber' => 'MA UG', 'iban' => 'DE89370400440532013001', 'bic' => ''];
+        $c->save();
+
+        $s = self::frisch();
+        $this->assertFalse($c->saved);
+        $this->assertNull($s->getSetting(VorschussEinstellungen::SETTING_AKTIV), 'Schalter nicht übernommen');
+        $this->assertNull($s->getSetting(VorschussEinstellungen::SETTING_KONTEN));
+        $this->assertSame('DE89370400440532013001', $c->vorschussKonten['MA']['iban'], 'Eingabe bleibt zum Korrigieren stehen');
+    }
+
+    public function test_nicht_freigeber_aendert_nichts(): void
+    {
+        $V = VorschussEinstellungen::class;
+        self::einstellungen([
+            DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de',
+            $V::SETTING_KONTEN => ['RG' => ['inhaber' => 'RheinGedeck GmbH', 'iban' => 'DE89370400440532013000', 'bic' => '']],
+        ]);
+        $c = self::komponente('anna@rg.de');
+        $this->assertTrue($c->gesperrt());
+        $c->vorschussKonten['RG'] = ['inhaber' => 'Betrüger', 'iban' => 'AT611904300234573201', 'bic' => ''];
+        $c->vorschussAktiv = '1';
+        $c->save();
+
+        $s = self::frisch();
+        $this->assertSame('RheinGedeck GmbH', $s->getSetting($V::SETTING_KONTEN)['RG']['inhaber']);
+        $this->assertNull($s->getSetting($V::SETTING_AKTIV));
+        $this->assertSame('RheinGedeck GmbH', $c->vorschussKonten['RG']['inhaber'], 'Ansicht zeigt den gespeicherten Stand');
+
+        $freigeber = self::komponente('Markus@RG.de');
+        $this->assertFalse($freigeber->gesperrt());
+        $freigeber->vorschussAktiv = '1';
+        $freigeber->save();
+        $this->assertTrue(self::frisch()->getSetting($V::SETTING_AKTIV));
+    }
+
+    public function test_eventzugang_kommt_nicht_hinein(): void
+    {
+        self::einstellungen(['dispo_event_only_emails' => ['event@rg.de']]);
+        \Platform\Recruiting\Services\Zas\Dispo\DispoAccess::flush();
+        try {
+            self::komponente('event@rg.de');
+            $this->fail('403 erwartet');
+        } catch (\Symfony\Component\HttpKernel\Exception\HttpException $e) {
+            $this->assertSame(403, $e->getStatusCode());
+        } finally {
+            \Platform\Recruiting\Services\Zas\Dispo\DispoAccess::flush();
+        }
+    }
+}

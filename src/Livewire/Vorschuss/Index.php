@@ -36,7 +36,7 @@ class Index extends Component
 
     public ?string $meldung = null;
 
-    public const TABS = ['offen' => 'Offen', 'freigegeben' => 'Freigegeben', 'dateien' => 'SEPA-Dateien', 'verlauf' => 'Verlauf'];
+    public const TABS = ['offen' => 'Offen', 'freigegeben' => 'Freigegeben', 'dateien' => 'SEPA-Dateien', 'verlauf' => 'Verlauf', 'einstellungen' => 'Einstellungen'];
 
     public function mount(): void
     {

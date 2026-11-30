@@ -59,19 +59,10 @@
                 <span class="ml-auto flex-shrink-0 inline-flex items-center justify-center px-1.5 py-0.5 rounded-full text-xs font-medium bg-red-50 text-red-600">{{ $this->stats['hr_desk_applicants'] }}</span>
             @endif
         </x-ui-sidebar-item>
-        @php
-            try {
-                $vorschussAn = app(\Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::class)->aktiv();
-            } catch (\Throwable) {
-                $vorschussAn = false;
-            }
-        @endphp
-        @if ($vorschussAn)
-            <x-ui-sidebar-item :href="route('recruiting.vorschuss.index')">
-                @svg('heroicon-o-banknotes', 'w-4 h-4 text-[var(--ui-secondary)]')
-                <span class="ml-2 text-sm">Vorschüsse</span>
-            </x-ui-sidebar-item>
-        @endif
+        <x-ui-sidebar-item :href="route('recruiting.vorschuss.index')">
+            @svg('heroicon-o-banknotes', 'w-4 h-4 text-[var(--ui-secondary)]')
+            <span class="ml-2 text-sm">Vorschüsse</span>
+        </x-ui-sidebar-item>
         <x-ui-sidebar-item :href="route('recruiting.inbox.index')">
             @svg('heroicon-o-inbox', 'w-4 h-4 text-[var(--ui-secondary)]')
             <span class="ml-2 text-sm">Eingangs-Inbox</span>
