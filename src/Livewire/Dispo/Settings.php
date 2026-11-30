@@ -223,6 +223,7 @@ class Settings extends Component
 
     public function save(): void
     {
+        $this->saved = false;
         $this->validate([
             'templateId'            => 'nullable|string|max:20',
             'escalationTime1'       => 'required|date_format:H:i',
@@ -319,7 +320,7 @@ class Settings extends Component
         $settings->save();
 
         unset($this->versandwegGesperrt);
-        $this->saved = true;
+        $this->saved = !$this->getErrorBag()->any();
     }
 
     /** Fehlertext fuer die (normalisierte) Freigeber-Adresse oder null; leer = kein Freigeber, erlaubt. */

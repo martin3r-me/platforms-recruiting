@@ -19,6 +19,10 @@
         <livewire:recruiting.applicant.applicant-settings-modal :eingebettet="true" bereich="bewerbung" wire:key="einst-bewerbung" />
     @elseif ($tab === 'disposition')
         <div class="space-y-6">
+            <div class="flex items-center gap-2 text-sm text-gray-600">
+                Hilfe zu diesem Reiter
+                @include('recruiting::anleitungen._hilfe', ['route' => 'recruiting.dispo.settings'])
+            </div>
             <livewire:recruiting.dispo.settings :eingebettet="true" bereich="disposition" wire:key="einst-disposition" />
             <div>
                 <h2 class="mb-2 text-base font-semibold">Vertragsprüfung bei Einsätzen</h2>

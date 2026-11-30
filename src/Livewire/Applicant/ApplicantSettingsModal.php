@@ -309,6 +309,7 @@ class ApplicantSettingsModal extends Component
 
     public function save(): void
     {
+        $this->gespeichert = false;
         // Validate: auto_start requires both WA templates
         if (!empty($this->settings['auto_start_auto_pilot'])) {
             if (empty($this->settings['auto_pilot_wa_initial_template_id']) || empty($this->settings['auto_pilot_wa_reminder_template_id'])) {

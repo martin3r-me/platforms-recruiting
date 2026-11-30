@@ -57,4 +57,11 @@ class EinstellungenSeiteTest extends TestCase
         }
         $this->assertSame(1, substr_count($dispo, 'E-Mail-Adresse des Freigebers'), 'Freigeber nur einmal');
     }
+
+    public function test_hilfe_zur_disposition_ist_auf_der_seite_erreichbar(): void
+    {
+        // Die Dispo-Einstellungen sind immer eingebettet (alte Adresse leitet weiter): ihr eigenes „?“ rendert nie.
+        $seite = self::quelle('resources/views/livewire/einstellungen/index.blade.php');
+        $this->assertStringContainsString("@include('recruiting::anleitungen._hilfe', ['route' => 'recruiting.dispo.settings'])", $seite);
+    }
 }

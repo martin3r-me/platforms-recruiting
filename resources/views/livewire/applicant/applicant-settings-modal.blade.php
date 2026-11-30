@@ -7,6 +7,8 @@
             <x-ui-button variant="success" wire:click="save">Speichern</x-ui-button>
             @if ($gespeichert)
                 <span class="text-sm text-green-700">Gespeichert.</span>
+            @elseif ($errors->any())
+                <span class="text-sm text-red-600">Nicht gespeichert: {{ $errors->first() }}</span>
             @endif
         </div>
     </div>

@@ -215,7 +215,7 @@
     @php
         $versandwegGesperrt = $this->versandwegGesperrt;
         $versandwegOhneFreigeber = $versandwegAktiv !== '' && trim($freigeberEmail) === '';
-        $ohneNeuesPortal = $this->ohneNeuesPortal;
+        $ohneNeuesPortal = in_array($bereich, ['alle', 'disposition'], true) ? $this->ohneNeuesPortal : 0;
     @endphp
     @if (in_array($bereich, ['alle', 'disposition'], true))
 
@@ -228,7 +228,7 @@
         @if ($versandwegGesperrt)
             <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
         @else
-            <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen. Schalter aus: jede Anfrage geht sofort per WhatsApp raus, ohne Freigabe.</p>
+            <p class="text-xs text-gray-500">Wird mit „Speichern“ (oben oder ganz unten) übernommen. Schalter aus: jede Anfrage geht sofort per WhatsApp raus, ohne Freigabe.</p>
         @endif
         @if ($versandwegOhneFreigeber)
             <p class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
@@ -395,11 +395,13 @@
     </div>
     @endif
 
-    @if (in_array($bereich, ['mitarbeiter', 'zugriffe'], true))
+    @if (in_array($bereich, ['mitarbeiter', 'zugriffe', 'disposition'], true))
     <div class="flex items-center gap-3">
         <button wire:click="save" class="rounded bg-blue-600 px-4 py-2 text-sm font-medium text-white hover:bg-blue-700">Speichern</button>
         @if ($saved)
             <span class="text-sm text-green-600">✓ Gespeichert</span>
+        @elseif ($errors->any())
+            <span class="text-sm text-red-600">Nicht gespeichert: {{ $errors->first() }}</span>
         @endif
     </div>
     @endif

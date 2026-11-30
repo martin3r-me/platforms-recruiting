@@ -59,7 +59,7 @@
 
     @if ($this->channelIds === [])
         <div class="m-6 rounded-lg border border-gray-200 bg-white p-6 text-sm text-gray-600">
-            Kein Dispo-Kanal konfiguriert — bitte in <a href="{{ route('recruiting.dispo.settings') }}" class="text-blue-600 hover:underline">Disposition → Einstellungen</a> ein Bestätigungs-Template wählen.
+            Kein Dispo-Kanal konfiguriert — bitte in <a href="{{ route('recruiting.dispo.settings') }}" class="text-blue-600 hover:underline">Einstellungen → Disposition</a> ein Bestätigungs-Template wählen.
         </div>
     @else
         <div class="grid min-h-0 flex-1 grid-cols-1 lg:grid-cols-[340px_1fr]">
