@@ -49,6 +49,9 @@ class RecEmployeeHrData extends Model
         // Lohn laut ZAS (19.10.2026) — reine Lesewerte, gehen nie zurueck.
         'zas_grundlohn',
         'zas_zuschlag',
+        // Vorschuss gesperrt (z. B. Pfändung, Clara 20.11.2026) — nur HR, geht nie an ZAS.
+        'kein_vorschuss',
+        'kein_vorschuss_grund',
     ];
 
     protected $casts = [
@@ -67,6 +70,7 @@ class RecEmployeeHrData extends Model
         'short_term_days_remaining' => 'integer',
         'zas_grundlohn'             => 'decimal:2',
         'zas_zuschlag'              => 'decimal:2',
+        'kein_vorschuss'            => 'boolean',
         'rating_erscheinungsbild' => 'integer',
         'rating_fachkompetenz'    => 'integer',
         'rating_auffassungsgabe'  => 'integer',

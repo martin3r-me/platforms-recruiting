@@ -1,0 +1,153 @@
+<?php
+
+namespace Platform\Recruiting\Services\Vorschuss;
+
+use Carbon\CarbonImmutable;
+use Platform\Recruiting\Models\RecEmployee;
+use Platform\Recruiting\Models\RecEmployeeHrData;
+use Platform\Recruiting\Models\RecVorschuss;
+use Platform\Recruiting\Models\RecZeitWaesche;
+use Platform\Recruiting\Services\Comms\AkteAmpel;
+use Platform\Recruiting\Services\Zeit\DispoZeitBezug;
+use Platform\Recruiting\Services\Zeit\DispoZeiten;
+use Platform\Recruiting\Services\Zeit\RheingedeckZeitRegeln;
+use Platform\Recruiting\Services\Zeit\Waesche\WaescheRechner;
+use Platform\Recruiting\Services\Zeit\ZeitAnzeige;
+use Platform\Recruiting\Zeit\ZeitEintrag;
+use Platform\Recruiting\Zeit\ZeitRechner;
+
+/**
+ * Wie viel Vorschuss eine Anstellung (rec_employee) im laufenden Monat noch bekommen kann
+ * (Markus 11.11.: „80% der Stunden * Stundensatz ansetzten / Lohnabzug im aktuellen Monat vorhanden,
+ * dann abziehen / Auszahlung nur wenn die Akte grün ist“; Clara 20.11.: bei Steuerklasse 6 nur 70 %):
+ *
+ *   Basis     = erledigte Stunden des Monats (Ortszeit, Tag des Einsatzes) × Stundenlohn
+ *   Stundenlohn = Grundlohn + Zuschlag laut ZAS (EINE Stelle — kommt der Lohn je Einsatz von Olaf,
+ *                 wird nur stundenlohnCent() geändert)
+ *   Grenze    = Basis × 80 % (Steuerklasse 6: 70 %), abgerundet auf volle Euro
+ *   verfügbar = Grenze − Vorschüsse des Monats (nicht abgelehnt) − Wäsche-Abzüge des Monats
+ *
+ * Nur erledigte Stunden: die sind gesperrt und ändern sich nicht mehr (Sebastian 18.11.2026).
+ */
+class VorschussRechner
+{
+    public function __construct(
+        private readonly VorschussEinstellungen $einstellungen,
+        private readonly ?AkteAmpel $ampel = null,
+        private readonly RheingedeckZeitRegeln $regeln = new RheingedeckZeitRegeln(),
+    ) {}
+
+    /** RG / MA aus der Personalnummer; null ohne Firmenkennung. */
+    public static function firma(?string $pnr): ?string
+    {
+        $pnr = strtoupper(trim((string) $pnr));
+        foreach (array_keys(VorschussEinstellungen::FIRMEN) as $f) {
+            if (str_starts_with($pnr, $f) && strlen($pnr) > strlen($f)) {
+                return $f;
+            }
+        }
+
+        return null;
+    }
+
+    public static function monat(\DateTimeInterface $jetzt): string
+    {
+        return ZeitAnzeige::ortszeit($jetzt)->format('Y-m');
+    }
+
+    /**
+     * Warum kein Vorschuss geht (null = geht). Reihenfolge: das, was der Mitarbeiter selbst ändern kann, zuletzt.
+     *
+     * aus | gesperrt | ohne_firma | kein_lohn | akte
+     */
+    public function hindernis(RecEmployee $e): ?string
+    {
+        if (!$this->einstellungen->aktiv()) {
+            return 'aus';
+        }
+        $hr = $e->relationLoaded('hrData') ? $e->hrData : RecEmployeeHrData::query()->where('rec_employee_id', $e->id)->first();
+        if ($hr !== null && (bool) $hr->kein_vorschuss) {
+            return 'gesperrt';
+        }
+        if (self::firma($e->personnel_number) === null) {
+            return 'ohne_firma';
+        }
+        if ($this->stundenlohnCent($hr) <= 0) {
+            return 'kein_lohn';
+        }
+        if (!($this->ampel ?? app(AkteAmpel::class))->fuer($e)['gruen']) {
+            return 'akte';
+        }
+
+        return null;
+    }
+
+    /**
+     * @return array{monat:string, minuten:int, stundenlohnCent:int, prozent:int, grenzeCent:int, vorschuesseCent:int, waescheCent:int, verfuegbarCent:int}
+     */
+    public function rechne(RecEmployee $e, \DateTimeInterface $jetzt): array
+    {
+        $monat = self::monat($jetzt);
+        $hr = $e->relationLoaded('hrData') ? $e->hrData : RecEmployeeHrData::query()->where('rec_employee_id', $e->id)->first();
+        $lohn = $this->stundenlohnCent($hr);
+        $prozent = $this->einstellungen->prozent(trim((string) $e->tax_class) === '6');
+
+        $start = CarbonImmutable::parse($monat . '-01')->format('Y-m-d');
+        $ende = CarbonImmutable::parse($monat . '-01')->endOfMonth()->format('Y-m-d');
+        $eintraege = ZeitEintrag::query()
+            ->where('person_typ', DispoZeitBezug::PERSON_TYP)
+            ->where('person_id', (int) $e->id)
+            ->where('bezug_typ', DispoZeitBezug::BEZUG_TYP)
+            ->whereNotNull('gesperrt_at')
+            ->where('gesperrt_grund', DispoZeiten::GRUND_ERLEDIGT)
+            ->whereNotNull('kommen_at')->whereNotNull('gehen_at')
+            ->whereDate('tag', '>=', $start)->whereDate('tag', '<=', $ende)
+            ->get();
+
+        $minuten = 0;
+        foreach ($eintraege as $z) {
+            $anwesend = ZeitRechner::anwesendMinuten($z->kommen_at, $z->gehen_at);
+            $pause = ZeitRechner::pauseMinuten($z->pause_minuten === null ? null : (int) $z->pause_minuten, $anwesend, $this->regeln);
+            $minuten += (int) ZeitRechner::arbeitsMinuten($anwesend, $pause);
+        }
+
+        // Volle Euro: kein Cent-Gefummel bei Teilbeträgen, immer zugunsten der Firma abgerundet.
+        $grenze = intdiv(intdiv($minuten * $lohn * $prozent, 60 * 100), 100) * 100;
+
+        $vorschuesse = 0;
+        foreach (RecVorschuss::query()->where('rec_employee_id', $e->id)->where('monat', $monat)->whereIn('status', RecVorschuss::ZAEHLT)->get() as $v) {
+            $vorschuesse += $v->zaehltCent();
+        }
+
+        $posten = RecZeitWaesche::query()
+            ->where('rec_employee_id', $e->id)
+            ->whereIn('rec_dispo_assignment_id', $eintraege->pluck('bezug_id')->all())
+            ->get();
+        $waesche = WaescheRechner::rechne($posten->map(fn (RecZeitWaesche $w) => $w->posten())->all())['abzugCent'];
+
+        return [
+            'monat'           => $monat,
+            'minuten'         => $minuten,
+            'stundenlohnCent' => $lohn,
+            'prozent'         => $prozent,
+            'grenzeCent'      => $grenze,
+            'vorschuesseCent' => $vorschuesse,
+            'waescheCent'     => $waesche,
+            'verfuegbarCent'  => max(0, $grenze - $vorschuesse - $waesche),
+        ];
+    }
+
+    /** Grundlohn + Zuschlag laut ZAS in Cent; 0 = nicht gepflegt (ZAS liefert bei frischen MA oft 0/0). */
+    public function stundenlohnCent(?RecEmployeeHrData $hr): int
+    {
+        if ($hr === null) {
+            return 0;
+        }
+        $grund = (float) ($hr->zas_grundlohn ?? 0);
+        if ($grund <= 0) {
+            return 0;
+        }
+
+        return (int) round(($grund + max(0, (float) ($hr->zas_zuschlag ?? 0))) * 100);
+    }
+}

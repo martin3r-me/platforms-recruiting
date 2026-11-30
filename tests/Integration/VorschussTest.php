@@ -1,0 +1,224 @@
+<?php
+
+namespace Platform\Recruiting\Tests\Integration;
+
+use Carbon\Carbon;
+use Illuminate\Database\Capsule\Manager as Capsule;
+use Platform\Recruiting\Models\RecEmployee;
+use Platform\Recruiting\Models\RecVorschuss;
+use Platform\Recruiting\Models\RecZeitWaesche;
+use Platform\Recruiting\Services\Comms\AkteAmpel;
+use Platform\Recruiting\Services\Vorschuss\VorschussDienst;
+use Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen;
+use Platform\Recruiting\Services\Vorschuss\VorschussRechner;
+
+/**
+ * Vorschuss (Markus 11./12.11., Clara 20.11.2026): Grenze aus erledigten Stunden des Monats × Lohn laut ZAS,
+ * 80 % bzw. 70 % bei Steuerklasse 6, abzüglich Vorschüsse und Wäsche; Hindernisse; Freigabe.
+ */
+class VorschussTest extends ZeitTestCase
+{
+    private object $einst;
+    private object $ampel;
+
+    public static function setUpBeforeClass(): void
+    {
+        parent::setUpBeforeClass();
+        $own = dirname(__DIR__, 2);
+        foreach ([
+            '2026_05_20_000001_create_rec_employees_table',
+            '2026_05_22_000001_add_personnel_number_to_rec_employees',
+            '2026_10_21_000001_add_is_test_to_rec_employees',
+            '2026_05_21_000002_create_rec_employee_hr_data_table',
+            '2026_05_21_000003_add_full_hr_field_set_to_rec_employees_and_hr_data',
+            '2026_10_19_000001_add_zas_lohn_to_hr_data',
+            '2026_11_30_000001_create_rec_vorschuss_tables',
+        ] as $name) {
+            (require "{$own}/database/migrations/{$name}.php")->up();
+        }
+    }
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+        foreach (['rec_vorschuesse', 'rec_vorschuss_laeufe', 'rec_employee_hr_data', 'rec_employees'] as $t) {
+            Capsule::table($t)->delete();
+        }
+        Carbon::setTestNow('2026-11-20 12:00:00');
+        $this->einst = new class extends VorschussEinstellungen {
+            public bool $an = true;
+            public bool $ohne = false;
+            public function aktiv(): bool { return $this->an; }
+            public function ohneFreigabe(): bool { return $this->ohne; }
+            public function teamId(): int { return 1101; }
+            public function prozent(bool $s6): int { return $s6 ? 70 : 80; }
+        };
+        $this->ampel = new class extends AkteAmpel {
+            public bool $gruen = true;
+            public function fuer(\Platform\Recruiting\Models\RecEmployee $employee): array
+            {
+                return ['gruen' => $this->gruen, 'luecken' => [], 'nachweise' => 0, 'agenda' => null];
+            }
+        };
+    }
+
+    private function rechner(): VorschussRechner
+    {
+        return new VorschussRechner($this->einst, $this->ampel);
+    }
+
+    private function dienst(): VorschussDienst
+    {
+        return new VorschussDienst($this->einst, $this->rechner());
+    }
+
+    private function ma(int $id = 901, string $pnr = 'RG901', ?string $stkl = '1', ?float $grund = 13.90, float $zuschlag = 1.10, bool $kein = false): RecEmployee
+    {
+        Capsule::table('rec_employees')->insert([
+            'id' => $id, 'uuid' => 'u' . $id, 'team_id' => self::TEAM, 'first_name' => 'E', 'last_name' => 'M', 'is_active' => true,
+            'personnel_number' => $pnr, 'tax_class' => $stkl, 'created_at' => now(), 'updated_at' => now(),
+        ]);
+        Capsule::table('rec_employee_hr_data')->insert([
+            'uuid' => 'h' . $id, 'team_id' => self::TEAM, 'rec_employee_id' => $id, 'zas_grundlohn' => $grund, 'zas_zuschlag' => $zuschlag, 'kein_vorschuss' => $kein,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return RecEmployee::query()->findOrFail($id);
+    }
+
+    /** Erledigte Schicht: Minuten Arbeitszeit ohne Pause (≤ 6 h, also keine Regelpause). */
+    private function schicht(int $person, string $tag, int $minuten, bool $erledigt = true): int
+    {
+        $a = $this->assignment($this->event(), ['rec_employee_id' => $person, 'datum' => $tag]);
+        $kommen = Carbon::parse("{$tag} 10:00:00", 'UTC');
+        Capsule::table('rec_zeit_eintraege')->insert([
+            'uuid' => uniqid('z', true), 'team_id' => self::TEAM, 'person_typ' => 'rec_employee', 'person_id' => $person,
+            'bezug_typ' => 'rec_dispo_assignment', 'bezug_id' => $a->id, 'tag' => $tag,
+            'kommen_at' => $kommen, 'gehen_at' => $kommen->copy()->addMinutes($minuten),
+            'gesperrt_at' => $erledigt ? $kommen->copy()->addDay() : null, 'gesperrt_grund' => $erledigt ? 'erledigt' : null,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+
+        return (int) $a->id;
+    }
+
+    public function test_regelpause_zaehlt_nicht_mit(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-05', 600); // 10 h anwesend, 45 Min Pause (über 9 h) → 9:15 h
+
+        $r = $this->rechner()->rechne($e, now());
+        $this->assertSame(555, $r['minuten']);
+        $this->assertSame(11100, $r['grenzeCent'], '9,25 h × 15 € × 80 % = 111 €');
+    }
+
+    public function test_grenze_80_prozent_der_erledigten_stunden_des_monats(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-05', 300);           // 5 h
+        $this->schicht(901, '2026-11-12', 300);           // 5 h
+        $this->schicht(901, '2026-11-18', 300, false);    // nicht erledigt: zählt nicht
+        $this->schicht(901, '2026-10-30', 300);           // Vormonat: zählt nicht
+
+        $r = $this->rechner()->rechne($e, now());
+        $this->assertSame(600, $r['minuten']);
+        $this->assertSame(1500, $r['stundenlohnCent'], '13,90 + 1,10');
+        $this->assertSame(12000, $r['grenzeCent'], '10 h × 15 € × 80 % = 120 €');
+        $this->assertSame(12000, $r['verfuegbarCent']);
+    }
+
+    public function test_steuerklasse_6_70_prozent_und_abrunden_auf_volle_euro(): void
+    {
+        $e = $this->ma(stkl: '6', grund: 13.90, zuschlag: 0.0);
+        $this->schicht(901, '2026-11-05', 245);  // 4:05 h × 13,90 = 56,76 € × 70 % = 39,73 → 39 €
+
+        $this->assertSame(3900, $this->rechner()->rechne($e, now())['grenzeCent']);
+    }
+
+    public function test_abzug_vorschuesse_und_waesche(): void
+    {
+        $e = $this->ma();
+        $aid = $this->schicht(901, '2026-11-05', 360); // 6 h × 15 € × 80 % = 72 €
+        RecVorschuss::create(['rec_employee_id' => 901, 'firma' => 'RG', 'monat' => '2026-11', 'quelle' => 'portal', 'status' => 'bezahlt', 'angefordert_cent' => 3000, 'betrag_cent' => 2000, 'angefordert_von' => 'x']);
+        RecVorschuss::create(['rec_employee_id' => 901, 'firma' => 'RG', 'monat' => '2026-11', 'quelle' => 'portal', 'status' => 'abgelehnt', 'angefordert_cent' => 5000, 'angefordert_von' => 'x']);
+        RecVorschuss::create(['rec_employee_id' => 901, 'firma' => 'RG', 'monat' => '2026-10', 'quelle' => 'portal', 'status' => 'bezahlt', 'angefordert_cent' => 5000, 'betrag_cent' => 5000, 'angefordert_von' => 'x']);
+        RecZeitWaesche::create(['rec_dispo_assignment_id' => $aid, 'rec_employee_id' => 901, 'artikel_key' => 'weste', 'bezeichnung' => 'Weste',
+            'preis_cent' => 3000, 'reinigung_lohn_cent' => 0, 'leihe_kunde' => true, 'anzahl' => 1, 'zurueck' => 0, 'ausgegeben_von' => 'TL']);
+
+        $r = $this->rechner()->rechne($e, now());
+        $this->assertSame(2000, $r['vorschuesseCent'], 'gekürzter Betrag zählt, abgelehnt und Vormonat nicht');
+        $this->assertSame(3000, $r['waescheCent']);
+        $this->assertSame(2200, $r['verfuegbarCent'], '72 − 20 − 30');
+    }
+
+    public function test_hindernisse(): void
+    {
+        $this->assertSame('gesperrt', $this->rechner()->hindernis($this->ma(1, 'RG1', kein: true)));
+        $this->assertSame('ohne_firma', $this->rechner()->hindernis($this->ma(2, '1234')));
+        $this->assertSame('kein_lohn', $this->rechner()->hindernis($this->ma(3, 'MA3', grund: 0.0)));
+        $this->ampel->gruen = false;
+        $this->assertSame('akte', $this->rechner()->hindernis($this->ma(4, 'RG4')));
+        $this->ampel->gruen = true;
+        $this->assertNull($this->rechner()->hindernis($this->ma(5, 'MA5')));
+        $this->einst->an = false;
+        $this->assertSame('aus', $this->rechner()->hindernis($this->ma(6, 'RG6')));
+    }
+
+    public function test_anfordern_bis_zur_grenze_und_freigabe(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-05', 300);
+        $this->schicht(901, '2026-11-06', 300); // zusammen 10 h ohne Regelpause → 120 €
+        $d = $this->dienst();
+
+        $this->assertSame('zu_hoch', $d->anfordern($e, 12100, now(), 'Erika'));
+        $this->assertSame('ungueltig', $d->anfordern($e, 50, now(), 'Erika'), 'unter 1 €');
+        $this->assertSame('ok', $d->anfordern($e, 8000, now(), 'Erika'));
+        $this->assertSame('zu_hoch', $d->anfordern($e, 5000, now(), 'Erika'), 'angefordert zählt schon mit');
+        $this->assertSame('ok', $d->anfordern($e, 4000, now(), 'Erika'));
+
+        $v = RecVorschuss::query()->orderBy('id')->first();
+        $this->assertSame([RecVorschuss::ANGEFORDERT, 'RG', '2026-11', null], [$v->status, $v->firma, $v->monat, $v->betrag_cent]);
+
+        $this->assertSame('ungueltig', $d->freigeben($v, 9000, 'Clara'), 'nie höher als angefordert');
+        $this->assertSame('ok', $d->freigeben($v, 6000, 'Clara'));
+        $this->assertSame('schon_entschieden', $d->ablehnen($v->fresh(), '', 'Clara'));
+        $this->assertSame([RecVorschuss::FREIGEGEBEN, 6000, 'Clara'], [$v->fresh()->status, $v->fresh()->betrag_cent, $v->fresh()->entschieden_von]);
+
+        $this->assertSame(2000, $this->rechner()->rechne($e, now())['verfuegbarCent'], 'Kürzung gibt 20 € wieder frei');
+    }
+
+    public function test_ohne_freigabe_gleich_freigegeben(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-05', 300);
+        $this->einst->ohne = true;
+
+        $this->assertSame('ok', $this->dienst()->anfordern($e, 5000, now(), 'Erika'));
+        $v = RecVorschuss::query()->first();
+        $this->assertSame([RecVorschuss::FREIGEGEBEN, 5000, 'automatisch'], [$v->status, $v->betrag_cent, $v->entschieden_von]);
+    }
+
+    public function test_anfordern_mit_hindernis_und_buero_vorschuss(): void
+    {
+        $e = $this->ma(kein: true);
+        $this->schicht(901, '2026-11-05', 600);
+        $d = $this->dienst();
+        $this->assertSame('gesperrt', $d->anfordern($e, 1000, now(), 'Erika'));
+
+        // Büro: ohne Stunden-Grenze und ohne Akten-Prüfung, aber mit Notiz
+        $this->assertSame('ungueltig', $d->anlegen($e, 30000, '', now(), 'Clara'));
+        $this->assertSame('ok', $d->anlegen($e, 30000, 'Nachbuchung Oktober', now(), 'Clara'));
+        $v = RecVorschuss::query()->first();
+        $this->assertSame([RecVorschuss::FREIGEGEBEN, 'buero', 30000], [$v->status, $v->quelle, $v->betrag_cent]);
+    }
+
+    public function test_entscheiden_nicht_wenn_schon_in_einer_sepa_datei(): void
+    {
+        $e = $this->ma();
+        $v = RecVorschuss::create(['rec_employee_id' => 901, 'firma' => 'RG', 'monat' => '2026-11', 'quelle' => 'portal', 'status' => 'angefordert',
+            'angefordert_cent' => 3000, 'angefordert_von' => 'x', 'rec_vorschuss_lauf_id' => 5]);
+
+        $this->assertSame('im_lauf', $this->dienst()->ablehnen($v, 'zu spät', 'Clara'));
+    }
+}
