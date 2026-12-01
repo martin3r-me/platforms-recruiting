@@ -19,6 +19,9 @@ class ZasDispoBlockSplitter
             'datum', 'einsatzfirma_kurz', 'pnr', 'einsatz_id', 'ze', 'tlp_nr',
             'ds_id', 'von', 'bis', 'status_id', 'essengeld', 'taetigkeit',
             'tlp_nr2', 'verrechnungssatz',
+            // Lohn je Einsatz (Mail an Olaf 30.11.2026, „Baue ich ein.“): Lohn plus Zuschlag, wie ZAS ihn fuer
+            // diesen Einsatz ansetzt, Betrag mit Komma. Bis Olaf liefert, ist die Zelle leer (Zeilenende `;`).
+            'lohn',
         ],
         'Dispo2' => [
             'datum', 'text', 'einsatz_id', 'taetigkeit_von_bis', 'anzahl',

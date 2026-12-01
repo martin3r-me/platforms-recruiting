@@ -82,6 +82,17 @@ class ZasDispoImportPlannerTest extends TestCase
         $this->assertSame('RG13450', $a['source_meta']['tlp_nr']);
     }
 
+    public function test_lohn_je_einsatz_aus_der_spalte_nach_dem_verrechnungssatz(): void
+    {
+        $zeile = ['datum' => '19.05.2026', 'einsatzfirma_kurz' => '', 'pnr' => 'RG1', 'einsatz_id' => 'RG9', 'ze' => '', 'tlp_nr' => '', 'ds_id' => '900001',
+            'von' => '10:00', 'bis' => '18:00', 'status_id' => '2', 'essengeld' => '', 'taetigkeit' => 'TL', 'tlp_nr2' => '', 'verrechnungssatz' => '27,49'];
+        $mit = $this->planner->plan([$zeile + ['lohn' => '24,56']], [], [], '2026-04-01');
+        $this->assertSame(24.56, $mit['assignments']['900001']['source_meta']['lohn']);
+
+        $ohne = $this->planner->plan([$zeile + ['lohn' => '']], [], [], '2026-04-01');
+        $this->assertArrayNotHasKey('lohn', $ohne['assignments']['900001']['source_meta'], 'leer: nicht gesetzt, bis Olaf liefert');
+    }
+
     public function test_placeholder_event_for_assignment_without_dispo2(): void
     {
         [$dispo, $dispo2] = $this->rowsFromFixture();

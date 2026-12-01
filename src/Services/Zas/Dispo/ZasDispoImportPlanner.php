@@ -111,6 +111,7 @@ class ZasDispoImportPlanner
                     'tlp_nr2'           => ZasDispoFieldParser::text($row['tlp_nr2'] ?? null),
                     'essengeld'         => ZasDispoFieldParser::decimal($row['essengeld'] ?? null),
                     'verrechnungssatz'  => ZasDispoFieldParser::decimal($row['verrechnungssatz'] ?? null),
+                    'lohn'              => ZasDispoFieldParser::decimal($row['lohn'] ?? null),
                 ], fn ($v) => $v !== null),
             ];
         }

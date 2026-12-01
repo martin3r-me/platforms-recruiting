@@ -87,12 +87,13 @@ class ZasDispoBlockSplitterTest extends TestCase
 
     public function test_row_overhang_gets_col_keys_and_short_row_pads(): void
     {
-        // 15 Werte auf 14 Dispo-Spalten -> Ueberhang col_14; 5 Werte -> Rest ''
-        $long  = "1;2;3;4;5;6;7;8;9;10;11;12;13;14;15";
+        // 16 Werte auf 15 Dispo-Spalten -> Ueberhang col_15; 5 Werte -> Rest ''
+        $long  = "1;2;3;4;5;6;7;8;9;10;11;12;13;14;15;16";
         $short = "1;2;3;4;5";
         $result = $this->splitter->split("{Dispo}\r\n{$long}\r\n{$short}\r\n");
 
-        $this->assertSame('15', $result['known']['Dispo'][0]['col_14']);
+        $this->assertSame('15', $result['known']['Dispo'][0]['lohn'], 'Lohn je Einsatz: Spalte nach dem Verrechnungssatz');
+        $this->assertSame('16', $result['known']['Dispo'][0]['col_15']);
         $this->assertSame('', $result['known']['Dispo'][1]['ds_id']);
     }
 
@@ -105,7 +106,7 @@ class ZasDispoBlockSplitterTest extends TestCase
 
     public function test_columns_constant_shape(): void
     {
-        $this->assertCount(14, ZasDispoBlockSplitter::COLUMNS['Dispo']);
+        $this->assertCount(15, ZasDispoBlockSplitter::COLUMNS['Dispo']); // 15. = Lohn je Einsatz (Olaf 01.12.2026)
         $this->assertCount(19, ZasDispoBlockSplitter::COLUMNS['Dispo2']);
         $this->assertSame('ds_id', ZasDispoBlockSplitter::COLUMNS['Dispo'][6]);
         $this->assertSame('projektbezeichnung', ZasDispoBlockSplitter::COLUMNS['Dispo2'][6]);
