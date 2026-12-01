@@ -73,6 +73,11 @@ Route::middleware([ZasBearerAuth::class])->group(function () {
     // MIT Marker: jeder Zeiteintrag genau einmal. ?dry_run liefert ohne zu markieren, ?einsatz= begrenzt auf eine VA.
     Route::get('/dispo/zeiten.csv', \Platform\Recruiting\Http\Controllers\ZasZeitenExportController::class)
         ->name('recruiting.zas.dispo.zeiten');
+
+    // Rueckkanal: bezahlte Vorschuesse als Zusatzlohn „Vorschuss“ (Olaf 01.12.2026), PNr;Datum;Betrag.
+    // MIT Marker: jede Zahlung genau einmal. ?dry_run liefert ohne zu markieren.
+    Route::get('/vorschuss.csv', \Platform\Recruiting\Http\Controllers\ZasVorschussExportController::class)
+        ->name('recruiting.zas.vorschuss');
 });
 
 // Bewerber-Datei-Stream (Slot-Prefix `upl-*`)
