@@ -107,8 +107,8 @@ class ZasZeitenExportTest extends ZeitTestCase
         $x = $this->export();
         $csv = $x->csv($x->ermitteln(), new ZasCsvBuilder());
 
-        $kopf = "PNr;VID;EDatum;VDatum;Start;Ende;Pause;Stunden;Fahrzeit;ZASID;erfasstvon;Bemerkung;Wäsche;Wgross;abgesagt;verspaetet;Wzurueck;WAbzug;WKunde;Wfehlt|;\r\n";
-        $zeile = "RG217;RG20523;14.11.2026;13.11.2026;17:30;00:00;0,5;6,00;;936181;RG217;kam, spaeter wegen Bahn Wagen 3;;;;;;;;;|;\r\n";
+        $kopf = "PNr;VID;EDatum;VDatum;Start;Ende;Pause;Stunden;Fahrzeit;ZASID;erfasstvon;Bemerkung;Wäsche;Wgross;abgesagt;verspaetet;Wzurueck;WAbzug;WKunde;Wfehlt;WPreis|;\r\n";
+        $zeile = "RG217;RG20523;14.11.2026;13.11.2026;17:30;00:00;0,5;6,00;;936181;RG217;kam, spaeter wegen Bahn Wagen 3;;;;;;;;;;|;\r\n";
         $this->assertSame($kopf . $zeile, $csv);
         $this->assertStringStartsNotWith(ZasCsvBuilder::BOM, $csv, 'wie das alte Portal: ohne BOM');
     }
@@ -274,11 +274,38 @@ class ZasZeitenExportTest extends ZeitTestCase
         $zeilen = collect($x->ermitteln())->keyBy('PNr');
         $this->assertSame('54,00', $zeilen['RG1']['WAbzug'], 'Hemd zurück 4 + Weste weg 30 + Hose weg 20');
         $this->assertSame('Weste|Hose lang', $zeilen['RG1']['Wfehlt']);
+        $this->assertSame('30,00|20,00', $zeilen['RG1']['WPreis'], 'Preis je fehlendem Teil, gleiche Reihenfolge wie Wfehlt');
         $this->assertSame('', $zeilen['RG2']['WAbzug'], 'ohne Wäsche leer');
         $this->assertSame('', $zeilen['RG2']['Wfehlt']);
+        $this->assertSame('', $zeilen['RG2']['WPreis']);
 
         $csv = $x->csv([$zeilen['RG1']], new ZasCsvBuilder());
-        $this->assertStringEndsWith(';;;;;;54,00;;Weste|Hose lang;|;' . "\r\n", $csv, 'Wäsche/Wgross/abgesagt/verspaetet/Wzurueck/WKunde bleiben leer, bis Olaf antwortet');
+        $this->assertStringEndsWith(';;;;;;54,00;;Weste|Hose lang;30,00|20,00;|;' . "\r\n", $csv, 'Wäsche/Wgross/abgesagt/verspaetet/Wzurueck/WKunde bleiben leer, bis Olaf antwortet');
+    }
+
+    public function test_wpreis_bleibt_paarweise_zu_wfehlt_und_ist_leer_wenn_alles_zurueck(): void
+    {
+        $va = $this->va();
+        $paar = $this->assignment($va, ['rec_employee_id' => $this->ma(1, 'RG1')]);
+        $zurueck = $this->assignment($va, ['rec_employee_id' => $this->ma(2, 'RG2')]);
+        $this->eintrag($paar);
+        $this->eintrag($zurueck);
+        $rein = function ($a, string $k, string $n, int $p, int $anz, int $zur) {
+            Capsule::table('rec_zeit_waesche')->insert([
+                'team_id' => self::TEAM, 'rec_dispo_assignment_id' => $a->id, 'rec_employee_id' => $a->rec_employee_id,
+                'artikel_key' => $k, 'bezeichnung' => $n, 'preis_cent' => $p, 'reinigung_lohn_cent' => 0, 'leihe_kunde' => false,
+                'anzahl' => $anz, 'zurueck' => $zur, 'ausgegeben_von' => 'TL', 'created_at' => now(), 'updated_at' => now(),
+            ]);
+        };
+        $rein($paar, 'sonstiges', ' | ', 999, 1, 0);      // Name nach dem Säubern leer → fällt samt Preis raus
+        $rein($paar, 'schuerze', 'Schürze', 1500, 2, 0);  // zwei Stück weg → zweimal Name und Preis
+        $rein($zurueck, 'hemd', 'Hemd', 2500, 1, 1);
+
+        $z = collect($this->export()->ermitteln())->keyBy('PNr');
+        $this->assertSame('Schürze|Schürze', $z['RG1']['Wfehlt']);
+        $this->assertSame('15,00|15,00', $z['RG1']['WPreis'], 'der Preis des leeren Namens darf die Paare nicht verschieben');
+        $this->assertSame('', $z['RG2']['Wfehlt']);
+        $this->assertSame('', $z['RG2']['WPreis'], 'alles zurück: kein Preis');
     }
 
     public function test_erfasstvon_bei_zwei_gleichnamigen_bleibt_leer(): void

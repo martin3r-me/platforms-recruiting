@@ -24,7 +24,8 @@ use Platform\Recruiting\Zeit\ZeitRechner;
  *   PNr;VID;EDatum;VDatum;Start;Ende;Pause;Stunden;Fahrzeit;ZASID;erfasstvon;Bemerkung;Wäsche;Wgross;abgesagt;verspaetet;Wzurueck|;
  *
  * Hinten haengen WAbzug/WKunde/Wfehlt (Mail an Olaf 20.11.: „zusätzliche
- * Felder hinten dran, kein Problem“). WAbzug (Euro, Komma) und Wfehlt (Teile mit
+ * Felder hinten dran, kein Problem“) und WPreis (Olaf 01.12. „Kostenfaktor“: Preis
+ * je fehlendem Teil, paarweise zu Wfehlt, z. B. 12,00|8,50). WAbzug (Euro, Komma) und Wfehlt (Teile mit
  * | getrennt) kommen aus der Wäsche-Erfassung (DispoWaesche, Markus' Regeln).
  * Wäsche/Wgross/Wzurueck/WKunde bleiben vorerst LEER: was ZAS dort heute rechnet
  * und welche IDs aus {Dispo6} gelten, beantwortet Olaf noch — eine falsche
@@ -45,7 +46,7 @@ class ZasZeitenExport
     public const COLUMNS = [
         'PNr', 'VID', 'EDatum', 'VDatum', 'Start', 'Ende', 'Pause', 'Stunden', 'Fahrzeit', 'ZASID',
         'erfasstvon', 'Bemerkung', 'Wäsche', 'Wgross', 'abgesagt', 'verspaetet', 'Wzurueck',
-        'WAbzug', 'WKunde', 'Wfehlt',
+        'WAbzug', 'WKunde', 'Wfehlt', 'WPreis',
     ];
 
     private const ZEITFELDER = ['kommen_at', 'gehen_at'];
@@ -182,19 +183,32 @@ class ZasZeitenExport
     }
 
     /**
-     * @param array{abzugCent:int, fehlt:list<string>, ausgegeben:list<string>}|null $rechnung
-     * @return array{WAbzug:string, Wfehlt:string}
+     * @param array{abzugCent:int, fehlt:list<string>, fehltCent:list<int>, ausgegeben:list<string>}|null $rechnung
+     * @return array{WAbzug:string, Wfehlt:string, WPreis:string}
      */
     private static function waescheSpalten(?array $rechnung): array
     {
         if ($rechnung === null || $rechnung['ausgegeben'] === []) {
-            return ['WAbzug' => '', 'Wfehlt' => ''];
+            return ['WAbzug' => '', 'Wfehlt' => '', 'WPreis' => ''];
+        }
+        // Wfehlt und WPreis paarweise: Teil n in Wfehlt kostet Preis n in WPreis (Olaf 01.12.: „Kostenfaktor“).
+        // Ein Name, der nach dem Säubern leer ist, fällt mit seinem Preis zusammen raus.
+        $namen = [];
+        $preise = [];
+        foreach ($rechnung['fehlt'] as $i => $name) {
+            $name = self::freitext($name);
+            if ($name === '') {
+                continue;
+            }
+            $namen[] = $name;
+            $preise[] = WaescheRechner::euro((int) ($rechnung['fehltCent'][$i] ?? 0));
         }
 
         return [
             'WAbzug' => WaescheRechner::euro($rechnung['abzugCent']),
             // Trenner wie in Wgross (Olaf 20.11.); ein | im Namen selbst wird zum Leerzeichen.
-            'Wfehlt' => implode('|', array_values(array_filter(array_map(fn ($n) => self::freitext($n), $rechnung['fehlt']), fn ($n) => $n !== ''))),
+            'Wfehlt' => implode('|', $namen),
+            'WPreis' => implode('|', $preise),
         ];
     }
 

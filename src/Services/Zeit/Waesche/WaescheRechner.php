@@ -11,13 +11,15 @@ final class WaescheRechner
 {
     /**
      * @param list<array{artikel: WaescheArtikel, anzahl: int, zurueck: int}> $posten
-     * @return array{abzugCent: int, kunde: array<string, int>, fehlt: list<string>, ausgegeben: list<string>, allesZurueck: bool}
+     * @return array{abzugCent: int, kunde: array<string, int>, fehlt: list<string>, fehltCent: list<int>, ausgegeben: list<string>, allesZurueck: bool}
+     *         `fehltCent` steht parallel zu `fehlt`: der Preis je nicht zurückgegebenem Teil (Olaf 01.12.: „Kostenfaktor“).
      */
     public static function rechne(array $posten): array
     {
         $abzug = 0;
         $kunde = [];
         $fehlt = [];
+        $fehltCent = [];
         $ausgegeben = [];
         foreach ($posten as $p) {
             $anzahl = max(0, (int) $p['anzahl']);
@@ -37,6 +39,7 @@ final class WaescheRechner
             }
             for ($i = 0; $i < $offen; $i++) {
                 $fehlt[] = $a->name;
+                $fehltCent[] = $a->preisCent;
             }
         }
 
@@ -44,6 +47,7 @@ final class WaescheRechner
             'abzugCent'    => $abzug,
             'kunde'        => $kunde,
             'fehlt'        => $fehlt,
+            'fehltCent'    => $fehltCent,
             'ausgegeben'   => $ausgegeben,
             'allesZurueck' => $ausgegeben !== [] && $fehlt === [],
         ];
