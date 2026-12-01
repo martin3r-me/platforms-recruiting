@@ -17,7 +17,8 @@ use Platform\Recruiting\Support\ZasPersonnelNumber;
  *    in einer noch offenen Datei können verworfen werden — die abzuziehen hieße, Geld abzuziehen, das nie floss.
  *  - Jede Zahlung genau einmal (Marker `zas_exported_at`, beanspruchen vor dem Ausliefern wie bei den Buchungen).
  *  - Datum = der Tag der Anforderung (Ortszeit). Er liegt im Monat, gegen den der Vorschuss im HCM zählt
- *    (`monat`) — so rechnen ZAS und HCM denselben Monat. Passt er ausnahmsweise nicht, gilt der 1. des Monats.
+ *    (`monat`) — so rechnen ZAS und HCM denselben Monat. Bis zum Stichtag (5. des Folgemonats) zählt ein
+ *    Vorschuss noch für den Vormonat (VorschussRechner::monat); dann steht der letzte Tag dieses Monats da.
  *  - Betrag in Euro mit Komma (150,00), immer positiv; ZAS bucht ihn als Abzug.
  *  - Ohne gültige Personalnummer (RG/MA) bleibt die Zeile liegen und kommt, sobald die Nummer da ist.
  *    Testpersonen nie.
@@ -104,8 +105,9 @@ class ZasVorschussExport
         if ($tag !== null && $tag->format('Y-m') === $monat) {
             return $tag->format('d.m.Y');
         }
-        if (preg_match('/^(\d{4})-(\d{2})$/', $monat, $m)) {
-            return '01.' . $m[2] . '.' . $m[1];
+        // Vor dem Stichtag (bis 5. des Folgemonats) angefordert, zählt für den Vormonat → dessen letzter Tag.
+        if (preg_match('/^\d{4}-\d{2}$/', $monat)) {
+            return \Carbon\CarbonImmutable::parse($monat . '-01')->endOfMonth()->format('d.m.Y');
         }
 
         return $tag?->format('d.m.Y') ?? '';

@@ -488,10 +488,53 @@ class VorschussTest extends ZeitTestCase
         $this->schicht(901, '2026-11-30', 300);
         $this->schicht(901, '2026-12-01', 300);
 
-        Carbon::setTestNow(Carbon::parse('2026-11-30 23:30:00', 'UTC')); // in Berlin schon der 1.12.
+        $this->schicht(901, '2026-12-06', 120);
+
+        Carbon::setTestNow(Carbon::parse('2026-12-05 23:30:00', 'UTC')); // in Berlin schon der 6.12. (00:30) → Dezember
         $r = $this->rechner()->rechne($e, now());
         $this->assertSame('2026-12', $r['monat']);
-        $this->assertSame(300, $r['minuten'], 'nur der Dezember-Einsatz');
+        $this->assertSame(420, $r['minuten'], 'nur die Dezember-Einsätze');
+    }
+
+    /** Stichtag (Markus/Clara 01.12.2026): bis einschließlich 5. des Folgemonats zählt der Vormonat. */
+    public function test_stichtag_bis_zum_fuenften_zaehlt_der_vormonat(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-30', 300);
+        $this->schicht(901, '2026-12-01', 300);
+
+        Carbon::setTestNow(Carbon::parse('2026-11-30 23:30:00', 'UTC')); // Berlin 1.12. → noch November
+        $r = $this->rechner()->rechne($e, now());
+        $this->assertSame('2026-11', $r['monat']);
+        $this->assertSame(300, $r['minuten'], 'nur der November-Einsatz');
+
+        $this->assertSame('2026-11', VorschussRechner::monat(Carbon::parse('2026-12-05 22:59:00', 'UTC'))); // 23:59 am 5.
+        $this->assertSame('2026-12', VorschussRechner::monat(Carbon::parse('2026-12-05 23:00:00', 'UTC'))); // 00:00 am 6.
+        $this->assertSame('2025-12', VorschussRechner::monat(Carbon::parse('2026-01-03 10:00:00', 'UTC'))); // über den Jahreswechsel
+        $this->assertSame('2026-01', VorschussRechner::monat(Carbon::parse('2026-01-31 10:00:00', 'UTC')));
+        $this->assertSame('November', VorschussRechner::monatName('2026-11'));
+    }
+
+    /** Anforderung am 3.12.: zählt gegen November-Stunden und November-Vorschüsse, wird als November gespeichert. */
+    public function test_anforderung_vor_dem_stichtag_zaehlt_fuer_den_vormonat(): void
+    {
+        $e = $this->ma();
+        $this->vertraut(901);
+        $this->schicht(901, '2026-11-05', 300);
+        $this->schicht(901, '2026-11-06', 300);   // November: 10 h ohne Regelpause → 120 €
+        $this->schicht(901, '2026-12-01', 300);
+        $this->schicht(901, '2026-12-02', 300);   // Dezember: zählt erst ab dem 6.
+        Carbon::setTestNow('2026-12-03 10:00:00');
+        $d = $this->dienst();
+
+        $this->assertSame('zu_hoch', $d->anfordern($e, 12100, now(), 'Erika'));
+        $this->assertSame('ok', $d->anfordern($e, 12000, now(), 'Erika'));
+        $this->assertSame('2026-11', RecVorschuss::query()->first()->monat);
+
+        Carbon::setTestNow('2026-12-06 10:00:00');   // ab dem 6.: Dezember, neue Grenze
+        $this->assertSame('2026-12', $this->rechner()->rechne($e->fresh(), now())['monat']);
+        $this->assertSame('ok', $d->anfordern($e->fresh(), 12000, now(), 'Erika'));
+        $this->assertSame(['2026-11', '2026-12'], RecVorschuss::query()->orderBy('id')->pluck('monat')->all());
     }
 
     public function test_ueberzogen_wenn_stunden_nachtraeglich_sinken(): void

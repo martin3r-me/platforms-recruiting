@@ -474,7 +474,8 @@ class ZasDispoBookingExportTest extends TestCase
         ]);
     }
 
-    public function test_austragen_ohne_schalter_kommt_nie_und_datei_bleibt_wie_bisher(): void
+    /** Olaf 01.12.2026: „Kannst Du die neue Spalte schon mal leer anhängen?“ — Spalte immer da, 1 nur mit Schalter. */
+    public function test_austragen_ohne_schalter_kommt_nie_aber_spalte_steht_leer_in_der_datei(): void
     {
         $va = RecDispoEvent::create(['einsatz_ref' => 'RG19801', 'name' => 'Borussia']);
         $s = $this->schicht($this->anfrage(), $va, now()->addDay()->toDateString());
@@ -483,8 +484,17 @@ class ZasDispoBookingExportTest extends TestCase
         $aus = new ZasDispoBookingExport(new AustragenSchalterFest(null));
         $ermittelt = $aus->ermitteln();
         $this->assertSame([], $ermittelt['rows']);
-        $this->assertFalse($ermittelt['mit_austragen']);
-        $this->assertSame("\xEF\xBB\xBF" . "PNr;Projekt;Dispo;VDatum;|;\n", $aus->csv([], new ZasCsvBuilder(), $ermittelt['mit_austragen']));
+        $this->assertTrue($ermittelt['mit_austragen']);
+        $this->assertSame("\xEF\xBB\xBF" . "PNr;Projekt;Dispo;VDatum;Austragen;|;\n", $aus->csv([], new ZasCsvBuilder(), $ermittelt['mit_austragen']));
+
+        // Eine normale Buchung ohne Schalter: Austragen-Zelle leer
+        $this->zusage($s, $this->ma(2, 'RG2'));
+        $ermittelt = $aus->ermitteln();
+        $d = now()->addDay()->format('d.m.Y');
+        $this->assertSame(
+            "\xEF\xBB\xBF" . "PNr;Projekt;Dispo;VDatum;Austragen;|;\n" . "RG2;RG19801;121000;{$d};;;|;\n",
+            $aus->csv($ermittelt['rows'], new ZasCsvBuilder(), $ermittelt['mit_austragen'])
+        );
     }
 
     public function test_austragen_zeile_byteweise_neben_einer_buchung(): void

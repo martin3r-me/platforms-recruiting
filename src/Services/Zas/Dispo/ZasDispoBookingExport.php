@@ -77,7 +77,8 @@ class ZasDispoBookingExport
      * oder angekommen ist — sie werden nicht geliefert, nur als eingetragen
      * markiert.
      *
-     * `mit_austragen`: Schalter an — Datei mit Spalte Austragen; Zeilen mit `Austragen` = '1' sind Austragungen.
+     * `mit_austragen`: immer true — die Spalte Austragen steht immer in der Datei (Olaf 01.12.2026: „Kannst Du
+     * die neue Spalte schon mal leer anhängen?“). Eine 1 kommt nur bei Schalter an; sonst bleibt sie leer.
      *
      * @return array{rows: list<array{id:int, ids:list<int>, PNr:string, Projekt:string, Dispo:string, VDatum:string, Austragen?:string}>, abgedeckt: list<int>, mit_austragen: bool}
      */
@@ -135,7 +136,7 @@ class ZasDispoBookingExport
         }
         $austragen = $ab !== null ? $this->austragenKandidaten($einsatzRef, $teamId, $ab) : [];
         if ($kandidaten === [] && $austragen === []) {
-            return ['rows' => [], 'abgedeckt' => [], 'mit_austragen' => $ab !== null];
+            return ['rows' => [], 'abgedeckt' => [], 'mit_austragen' => true];
         }
 
         $belegt = $this->belegteSchluessel(
@@ -181,7 +182,7 @@ class ZasDispoBookingExport
         return [
             'rows'          => array_map(fn (array $g) => array_diff_key($g, ['_sort' => true, 'schluessel' => true]), array_values($gruppen)),
             'abgedeckt'     => $abgedeckt,
-            'mit_austragen' => $ab !== null,
+            'mit_austragen' => true,
         ];
     }
 
@@ -409,7 +410,8 @@ class ZasDispoBookingExport
 
     /**
      * Datei im ZAS-Format: Kopf mit vier Spalten, Datenzeilen mit fuenfter leerer Zelle.
-     * Mit Schalter „Austragen“: fuenfte Spalte Austragen, Datenzeilen mit sechster leerer Zelle.
+     * Mit Spalte Austragen (seit 01.12.2026 immer, s. ermitteln()): fuenfte Spalte Austragen, Datenzeilen mit
+     * sechster leerer Zelle. Ohne (nur noch in Tests/Altaufrufen): vier Spalten.
      *
      * @param list<array<string, mixed>> $rows
      */

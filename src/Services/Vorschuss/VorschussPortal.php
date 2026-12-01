@@ -23,7 +23,7 @@ class VorschussPortal
     /**
      * null = Vorschuss aus (dann zeigt das Portal nichts).
      *
-     * @return list<array{id:int, firma:string, verfuegbar:?string, hinweis:?string, eintraege:list<array{betrag:string, status:string, wann:string}>}>|null
+     * @return list<array{id:int, firma:string, monat:string, verfuegbar:?string, hinweis:?string, eintraege:list<array{betrag:string, status:string, wann:string}>}>|null
      */
     public function uebersicht(RecEmployee $angemeldet, \DateTimeInterface $jetzt, bool $duzen): ?array
     {
@@ -31,6 +31,9 @@ class VorschussPortal
             return null;
         }
         $zeilen = [];
+        // Bis zum Stichtag zählt der Vorschuss noch für den Vormonat — das Portal nennt den Monat beim Namen.
+        $monat = VorschussRechner::monat($jetzt);
+        $monatName = VorschussRechner::monatName($monat);
         foreach ($this->anstellungen($angemeldet) as $e) {
             $firma = VorschussRechner::firma($e->personnel_number);
             if ($firma === null) {
@@ -40,7 +43,7 @@ class VorschussPortal
             $r = $hindernis === null ? $this->rechner->rechne($e, $jetzt) : null;
             $eintraege = RecVorschuss::query()
                 ->where('rec_employee_id', $e->id)
-                ->where('monat', VorschussRechner::monat($jetzt))
+                ->where('monat', $monat)
                 ->orderByDesc('id')->get()
                 ->map(fn (RecVorschuss $v) => [
                     'betrag' => number_format($v->zaehltCent() / 100, 2, ',', '.'),
@@ -50,11 +53,12 @@ class VorschussPortal
             $zeilen[] = [
                 'id'         => (int) $e->id,
                 'firma'      => VorschussEinstellungen::FIRMEN[$firma],
+                'monat'      => $monatName,
                 'verfuegbar' => $r === null ? null : number_format($r['verfuegbarCent'] / 100, 2, ',', '.'),
                 'hinweis'    => $hindernis !== null ? self::hindernisText($hindernis, $duzen)
                     : ($r['verfuegbarCent'] < 100 ? ($duzen
-                        ? 'Im Moment ist kein Vorschuss verfügbar. Er richtet sich nach deinen erledigten Stunden in diesem Monat.'
-                        : 'Im Moment ist kein Vorschuss verfügbar. Er richtet sich nach Ihren erledigten Stunden in diesem Monat.') : null),
+                        ? 'Im Moment ist kein Vorschuss verfügbar. Er richtet sich nach deinen erledigten Stunden im ' . $monatName . '.'
+                        : 'Im Moment ist kein Vorschuss verfügbar. Er richtet sich nach Ihren erledigten Stunden im ' . $monatName . '.') : null),
                 'eintraege'  => $eintraege,
             ];
         }

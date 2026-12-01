@@ -92,14 +92,14 @@ class ZasVorschussExportTest extends ZeitTestCase
     {
         $this->vorschuss($this->ma(1, 'RG1'), RecVorschuss::BEZAHLT, 15000, '2026-11-30 22:30:00');         // 23:30 Ortszeit, 30.11.
         $this->vorschuss($this->ma(2, 'MA2'), RecVorschuss::BEZAHLT, 2550, '2026-11-30 23:30:00', '2026-12'); // 01.12. Ortszeit, Monat 12
-        $this->vorschuss($this->ma(3, 'RG3'), RecVorschuss::BEZAHLT, 1000, '2026-12-01 08:00:00', '2026-11'); // passt nicht: 1. des Monats
+        $this->vorschuss($this->ma(3, 'RG3'), RecVorschuss::BEZAHLT, 1000, '2026-12-03 08:00:00', '2026-11'); // vor dem Stichtag: letzter Tag des Vormonats
 
         $x = new ZasVorschussExport();
         $this->assertSame(
             "\xEF\xBB\xBF" . "PNr;Datum;Betrag;|;\n"
             . "RG1;30.11.2026;150,00;|;\n"
             . "MA2;01.12.2026;25,50;|;\n"
-            . "RG3;01.11.2026;10,00;|;\n",
+            . "RG3;30.11.2026;10,00;|;\n",
             $x->csv($x->ermitteln(), new ZasCsvBuilder())
         );
     }

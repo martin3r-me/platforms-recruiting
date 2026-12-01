@@ -53,9 +53,26 @@ class VorschussRechner
         return null;
     }
 
+    /**
+     * Stichtag (Markus/Clara 01.12.2026): Bis einschließlich zum 5. des Folgemonats zählt ein Vorschuss noch für
+     * den alten Monat (Clara ist vor dem 6. nie mit dem Lohn durch), ab dem 6. für den laufenden.
+     */
+    public const STICHTAG = 5;
+
+    /** Der Monat (Y-m), für den ein Vorschuss zu diesem Zeitpunkt zählt — Ortszeit, mit Stichtag. */
     public static function monat(\DateTimeInterface $jetzt): string
     {
-        return ZeitAnzeige::ortszeit($jetzt)->format('Y-m');
+        $ort = CarbonImmutable::instance(ZeitAnzeige::ortszeit($jetzt));
+
+        return ((int) $ort->format('j') <= self::STICHTAG ? $ort->startOfMonth()->subMonth() : $ort)->format('Y-m');
+    }
+
+    /** „November“ für '2026-11'. */
+    public static function monatName(string $monat): string
+    {
+        $namen = [1 => 'Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
+
+        return $namen[(int) substr($monat, 5, 2)] ?? $monat;
     }
 
     /**

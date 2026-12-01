@@ -12,7 +12,7 @@
             @if ($vs['hinweis'] !== null)
                 <p>{{ $vs['hinweis'] }}</p>
             @else
-                <p>{{ $duzen ? 'Du kannst' : 'Sie können' }} bis zu <strong>{{ $vs['verfuegbar'] }} €</strong> anfordern.</p>
+                <p>{{ $duzen ? 'Du kannst' : 'Sie können' }} für {{ $vs['monat'] }} bis zu <strong>{{ $vs['verfuegbar'] }} €</strong> anfordern.</p>
                 <div style="display:flex; gap:8px; margin-top:8px; align-items:center">
                     <input type="text" inputmode="decimal" wire:model="vorschussEuro.{{ $vs['id'] }}" placeholder="Betrag in €"
                            style="flex:1; min-width:0; padding:8px 10px; border:1px solid #d1d5db; border-radius:8px; font-size:16px">
