@@ -206,6 +206,8 @@ class RecruitingServiceProvider extends ServiceProvider
         ) {
             PlatformCore::registerModule([
                 'key'        => 'recruiting',
+                'maturity'   => 'v1',
+                'frozen'     => true,
                 'title'      => 'Recruiting',
                 'group'      => 'sales',
                 'routing'    => config('recruiting.routing'),
