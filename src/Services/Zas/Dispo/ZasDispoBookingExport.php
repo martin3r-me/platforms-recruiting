@@ -31,7 +31,7 @@ use Platform\Recruiting\Support\ZasPersonnelNumber;
  * nicht vor dem Tag der Austragung liegt. Steht fuer dieselbe Buchung (Person,
  * Posten, Tag) wieder eine Zusage, geht keine 1 raus — ZAS behaelt die
  * Buchung, und die neue Zusage gilt als schon eingetragen (keine Dublette).
- * Ohne Schalter ist die Datei byteweise wie bisher.
+ * Die Spalte Austragen steht immer in der Datei (Olaf 01.12.2026); ohne Schalter bleibt sie leer.
  */
 class ZasDispoBookingExport
 {

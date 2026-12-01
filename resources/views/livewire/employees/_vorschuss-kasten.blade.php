@@ -4,7 +4,7 @@
         <div class="mb-2 flex items-baseline justify-between gap-2">
             <h3 class="font-semibold">Vorschuss</h3>
             @if ($vk['verfuegbar'] !== null)
-                <span class="text-gray-600">jetzt verfügbar: <strong>{{ $vk['verfuegbar'] }} €</strong></span>
+                <span class="text-gray-600">für {{ $vk['monat'] ?? '' }} verfügbar: <strong>{{ $vk['verfuegbar'] }} €</strong></span>
             @endif
         </div>
         @if (($vk['iban'] ?? null) !== null)

@@ -523,6 +523,8 @@ class Show extends Component
                 'grund'      => (string) ($hr?->kein_vorschuss_grund ?? ''),
                 'hinweis'    => $hindernis === null ? null : ($texte[$hindernis] ?? $hindernis),
                 'verfuegbar' => $r === null ? null : $euro($r['verfuegbarCent']),
+                // Bis zum Stichtag (5.) zählt der Vormonat — der Kasten nennt den Monat.
+                'monat'      => \Platform\Recruiting\Services\Vorschuss\VorschussRechner::monatName(\Platform\Recruiting\Services\Vorschuss\VorschussRechner::monat(now())),
                 'rechnung'   => $r === null ? null : sprintf('%s Std.%s × %s € × %d %% = %s €, abzüglich Vorschüsse %s €, Wäsche %s € und Überzahlung %s €',
                     number_format($r['gezaehltMinuten'] / 60, 2, ',', ''),
                     $r['gezaehltMinuten'] < $r['minuten'] ? ' (von ' . number_format($r['minuten'] / 60, 2, ',', '') . ', Grenze ' . $r['maxStunden'] . ' Std.)' : '', $euro($r['stundenlohnCent']), $r['prozent'], $euro($r['grenzeCent']), $euro($r['vorschuesseCent']), $euro($r['waescheCent']), $euro($r['ueberzahlungCent'])),

@@ -14,7 +14,7 @@ use Symfony\Component\HttpFoundation\Response;
  * Ausliefern (bedingter UPDATE je Zeile), parallele Abrufe liefern nie doppelt.
  *
  * ?einsatz=  optional auf einen Einsatz (EinsatzRef) begrenzen — fuer Tests
- * Spalte Austragen nur mit Schalter (ZasAustragenSchalter), siehe ZasDispoBookingExport.
+ * Spalte Austragen immer, eine 1 darin nur mit Schalter (ZasAustragenSchalter), siehe ZasDispoBookingExport.
  *
  * ?dry_run   Datei liefern, nichts markieren (auch ohne Wert; nur 0/false/no/off/nein heisst scharf)
  */
