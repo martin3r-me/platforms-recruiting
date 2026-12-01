@@ -241,6 +241,22 @@
             </p>
         @endif
     </div>
+
+    <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
+        <h2 class="text-base font-semibold">Jobs anbieten: Austragen an ZAS</h2>
+        <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" wire:model="zasAustragenAktiv" class="mt-0.5 rounded border-gray-300" {{ $versandwegGesperrt ? 'disabled' : '' }}>
+            <span>
+                <span class="block font-medium text-gray-700">Ausgetragene Zusagen automatisch aus ZAS entfernen</span>
+                <span class="block text-xs text-gray-500">Erst einschalten, wenn ZAS die Spalte „Austragen“ verarbeitet. Gilt für Austragungen ab dem Einschalten, nur wenn die Buchung schon in ZAS steht und der Tag nicht vorbei ist. Alles andere bleibt Handarbeit in ZAS.</span>
+            </span>
+        </label>
+        @if ($versandwegGesperrt)
+            <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
+        @else
+            <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen.</p>
+        @endif
+    </div>
     @endif
 
     @if (in_array($bereich, ['alle', 'zugriffe'], true))

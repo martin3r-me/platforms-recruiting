@@ -29,6 +29,13 @@ class BookingExportLog
     public function error(string $m, array $c = []): void { self::$zeilen[] = [$m, $c]; }
 }
 
+/** Schalter-Attrappe: fester Einschalt-Zeitpunkt oder aus. */
+class AustragenSchalterFest extends \Platform\Recruiting\Services\Zas\Dispo\Jobs\ZasAustragenSchalter
+{
+    public function __construct(public ?\Carbon\CarbonInterface $wert) {}
+    public function ab(): ?\Carbon\CarbonInterface { return $this->wert; }
+}
+
 /**
  * Zusagen als Buchungen an ZAS (Spec 2026-10-30 §1–§3): Auswahlregeln je
  * Bedingung, Olafs Zeilenformat byteweise, Beanspruchen vor dem Liefern,
@@ -66,6 +73,8 @@ class ZasDispoBookingExportTest extends TestCase
             'database/migrations/2026_10_29_000001_create_rec_dispo_bedarfe_table.php',
             'database/migrations/2026_10_29_000002_add_dispoposten_id_to_rec_dispo_job_shifts.php',
             'database/migrations/2026_10_30_000001_add_zas_exported_at_to_rec_dispo_job_offer_shifts.php',
+            'database/migrations/2026_11_20_000001_add_ausgetragen_to_rec_dispo_job_offer_shifts.php',
+            'database/migrations/2026_12_01_000001_add_zas_austragen_exported_at_to_rec_dispo_job_offer_shifts.php',
         ] as $rel) {
             (require $own . '/' . $rel)->up();
         }
@@ -444,5 +453,132 @@ class ZasDispoBookingExportTest extends TestCase
 
         $this->assertSame([(int) $neu->id], array_column($ermittelt['rows'], 'id'));
         $this->assertSame([], $ermittelt['abgedeckt']);
+    }
+
+    // ---- Austragen an ZAS (Olaf/Sebastian 01.12.2026) ----
+
+    private function austragenExport(?\Carbon\CarbonInterface $ab = null): ZasDispoBookingExport
+    {
+        return new ZasDispoBookingExport(new AustragenSchalterFest($ab ?? now()->subDays(2)));
+    }
+
+    /** Zusage, die schon in ZAS steht, danach ausgetragen (wie DispoJobZusageAustragen::ausfuehren). */
+    private function ausgetragen(RecDispoJobShift $shift, int $emp, array $zas = ['zas_exported_at' => null], ?string $am = null): RecDispoJobOfferShift
+    {
+        $am ??= now()->subHour()->toDateTimeString();
+        $zas = $zas === ['zas_exported_at' => null] ? ['zas_exported_at' => now()->subDay(), 'zas_entered_at' => now()->subDay()] : $zas;
+
+        return $this->zusage($shift, $emp, $zas + [
+            'accepted_at' => null, 'ausgetragen_zusage_at' => now()->subDays(2),
+            'declined_at' => $am, 'declined_reason' => 'ausgetragen',
+        ]);
+    }
+
+    public function test_austragen_ohne_schalter_kommt_nie_und_datei_bleibt_wie_bisher(): void
+    {
+        $va = RecDispoEvent::create(['einsatz_ref' => 'RG19801', 'name' => 'Borussia']);
+        $s = $this->schicht($this->anfrage(), $va, now()->addDay()->toDateString());
+        $this->ausgetragen($s, $this->ma(1, 'RG1'));
+
+        $aus = new ZasDispoBookingExport(new AustragenSchalterFest(null));
+        $ermittelt = $aus->ermitteln();
+        $this->assertSame([], $ermittelt['rows']);
+        $this->assertFalse($ermittelt['mit_austragen']);
+        $this->assertSame("\xEF\xBB\xBF" . "PNr;Projekt;Dispo;VDatum;|;\n", $aus->csv([], new ZasCsvBuilder(), $ermittelt['mit_austragen']));
+    }
+
+    public function test_austragen_zeile_byteweise_neben_einer_buchung(): void
+    {
+        $va = RecDispoEvent::create(['einsatz_ref' => 'RG19801', 'name' => 'Borussia']);
+        $r = $this->anfrage();
+        $tag = now()->addDays(3);
+        $s = $this->schicht($r, $va, $tag->toDateString());
+        $this->zusage($s, $this->ma(1, 'RG1'));
+        $this->ausgetragen($s, $this->ma(2, 'RG2'));
+
+        $x = $this->austragenExport();
+        $ermittelt = $x->ermitteln();
+        $this->assertTrue($ermittelt['mit_austragen']);
+        $d = $tag->format('d.m.Y');
+        $this->assertSame(
+            "\xEF\xBB\xBF" . "PNr;Projekt;Dispo;VDatum;Austragen;|;\n"
+            . "RG1;RG19801;121000;{$d};;;|;\n"
+            . "RG2;RG19801;121000;{$d};1;;|;\n",
+            $x->csv($ermittelt['rows'], new ZasCsvBuilder(), true)
+        );
+    }
+
+    public function test_austragen_nur_was_zas_hat_nach_dem_einschalten_und_nicht_fuer_vergangene_tage(): void
+    {
+        $va = RecDispoEvent::create(['einsatz_ref' => 'RG19801', 'name' => 'Borussia']);
+        $r = $this->anfrage();
+        $morgen = $this->schicht($r, $va, now()->addDay()->toDateString(), '1');
+        $heute = $this->schicht($r, $va, now()->toDateString(), '2');
+        $gestern = $this->schicht($r, $va, now()->subDay()->toDateString(), '3');
+
+        $this->ausgetragen($morgen, $this->ma(1, 'RG1'));                                          // übergeben → ja
+        $this->ausgetragen($morgen, $this->ma(2, 'RG2'), ['zas_entered_at' => now(), 'zas_entered_by_user_id' => 5]); // Haken von Hand → ja
+        $this->ausgetragen($morgen, $this->ma(3, 'RG3'), ['zas_assignment_id' => 77]);            // angekommen → ja
+        $this->ausgetragen($morgen, $this->ma(4, 'RG4'), []);                                      // nie in ZAS → nein
+        $this->ausgetragen($morgen, $this->ma(5, 'RG5'), ['zas_exported_at' => now()->subDays(9)], now()->subDays(5)->toDateTimeString()); // vor dem Einschalten → nein
+        $this->ausgetragen($heute, $this->ma(6, 'RG6'));                                           // heute für heute → ja
+        $this->ausgetragen($gestern, $this->ma(7, 'RG7'));                                         // Tag vor der Austragung → nein
+        $this->ausgetragen($gestern, $this->ma(8, 'RG8'), ['zas_exported_at' => now()->subDays(3)], now()->subDays(2)->addMinute()->toDateTimeString()); // vor dem Tag ausgetragen → ja
+        $this->ausgetragen($morgen, $this->ma(9, 'RG9'), ['zas_exported_at' => now(), 'zas_austragen_exported_at' => now()]); // 1 schon raus → nein
+        $this->ausgetragen($morgen, $this->ma(10, 'RG10', true));                                  // Testperson → nein
+
+        $rows = $this->austragenExport(now()->subDays(3))->ermitteln()['rows'];
+        $pnr = array_column($rows, 'PNr');
+        sort($pnr);
+        $this->assertSame(['RG1', 'RG2', 'RG3', 'RG6', 'RG8'], $pnr);
+        $this->assertSame(['1'], array_values(array_unique(array_column($rows, 'Austragen'))));
+    }
+
+    public function test_wieder_zugesagt_keine_eins_und_keine_dublette(): void
+    {
+        $va = RecDispoEvent::create(['einsatz_ref' => 'RG19801', 'name' => 'Borussia']);
+        $s1 = $this->schicht($this->anfrage(), $va, now()->addDay()->toDateString());
+        $s2 = $this->schicht($this->anfrage(), $va, now()->addDay()->toDateString()); // dieselbe Buchung in einer zweiten Anfrage
+        $alt = $this->ausgetragen($s1, $this->ma(1, 'RG1'));
+        $neu = $this->zusage($s2, 1);
+
+        $x = $this->austragenExport();
+        $ermittelt = $x->ermitteln();
+        $this->assertSame([], $ermittelt['rows'], 'ZAS behält die Buchung: weder 1 noch zweite Buchung');
+        $this->assertSame([(int) $neu->id], $ermittelt['abgedeckt']);
+        $x->beanspruchen($ermittelt);
+        $this->assertNotNull(RecDispoJobOfferShift::find($neu->id)->zas_entered_at, 'neue Zusage gilt als eingetragen');
+        $this->assertNull(RecDispoJobOfferShift::find($alt->id)->zas_austragen_exported_at);
+
+        // Später wird auch die neue ausgetragen: jetzt geht genau eine 1 raus, für beide Zeilen
+        RecDispoJobOfferShift::find($neu->id)->update(['accepted_at' => null, 'declined_at' => now(), 'declined_reason' => 'ausgetragen']);
+        $rows = $x->ermitteln()['rows'];
+        $this->assertCount(1, $rows);
+        $this->assertSame([(int) $alt->id, (int) $neu->id], $rows[0]['ids']);
+    }
+
+    public function test_austragen_genau_einmal_und_ruecknahme_vor_dem_abholen_gewinnt(): void
+    {
+        $va = RecDispoEvent::create(['einsatz_ref' => 'RG19801', 'name' => 'Borussia']);
+        $s = $this->schicht($this->anfrage(), $va, now()->addDay()->toDateString());
+        $a = $this->ausgetragen($s, $this->ma(1, 'RG1'));
+        $b = $this->ausgetragen($s, $this->ma(2, 'RG2'));
+        $x = $this->austragenExport();
+
+        $stand = $x->ermitteln();
+        $this->assertNull(RecDispoJobOfferShift::find($a->id)->zas_austragen_exported_at, 'Trockenlauf markiert nichts');
+        // B wird zurückgenommen, bevor der Abruf beansprucht
+        RecDispoJobOfferShift::find($b->id)->update(['accepted_at' => now(), 'declined_at' => null, 'declined_reason' => null]);
+
+        $geliefert = $x->beanspruchen($stand);
+        $this->assertSame(['RG1'], array_column($geliefert, 'PNr'));
+        $this->assertNotNull(RecDispoJobOfferShift::find($a->id)->zas_austragen_exported_at);
+        $this->assertNull(RecDispoJobOfferShift::find($b->id)->zas_austragen_exported_at);
+        $this->assertSame([], $x->beanspruchen($stand), 'zweiter Abruf mit demselben Stand liefert nichts');
+        $this->assertSame([], $x->ermitteln()['rows']);
+
+        $log = BookingExportLog::$zeilen[0][1];
+        $this->assertSame([], $log['ids'], 'Austragungen nie in `ids` (Eingabe für dispo-buchungen-erneut)');
+        $this->assertSame([(int) $a->id], $log['ausgetragen']);
     }
 }

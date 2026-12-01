@@ -12,6 +12,7 @@ use Platform\Recruiting\Services\Zas\Dispo\DispoDeclineAlarm;
 use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobAnlass;
 use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobVersandweg;
 use Platform\Recruiting\Services\Zas\ZasContactLinkReport;
+use Platform\Recruiting\Services\Zas\Dispo\Jobs\ZasAustragenSchalter;
 use Platform\Recruiting\Services\Zeit\ZeitSchalter;
 use Platform\Recruiting\Support\Filialen;
 
@@ -47,6 +48,9 @@ class Settings extends Component
     public string $jobTemplateDringendId = '';
     /** Jobs anbieten: Versandweg-Schalter ('1' = an) und Freigeber-E-Mail (Spec 2026-11-13, 6.1). */
     public string $versandwegAktiv = '';
+
+    /** Austragen an ZAS ('1' = an; gespeichert wird der Zeitpunkt des Einschaltens, Sebastian 01.12.2026). */
+    public string $zasAustragenAktiv = '';
     public string $freigeberEmail = '';
     /** Alarm ans Diensthandy bei moeglicher Absage (Spec 2026-10-08). */
     public string $declineAlarmTemplateId = '';
@@ -116,6 +120,7 @@ class Settings extends Component
         $this->jobTemplateNaechsteWocheId = (string) ($settings->getSetting(DispoJobAnlass::settingsKey('naechste_woche')) ?? '');
         $this->jobTemplateDringendId      = (string) ($settings->getSetting(DispoJobAnlass::settingsKey('dringend')) ?? '');
         $this->versandwegAktiv       = DispoJobVersandweg::aktiv($settings) ? '1' : '';
+        $this->zasAustragenAktiv     = ZasAustragenSchalter::lesen($settings->getSetting(ZasAustragenSchalter::SETTING_AB)) !== null ? '1' : '';
         $this->freigeberEmail        = (string) ($settings->getSetting(DispoJobVersandweg::SETTING_FREIGEBER) ?? '');
         $this->infoTemplateId        = (string) ($settings->getSetting('dispo_info_template_id') ?? '');
         $this->declineAlarmTemplateId = (string) ($settings->getSetting(DispoDeclineAlarm::SETTINGS_KEY) ?? '');
@@ -310,6 +315,18 @@ class Settings extends Component
                 $settings->setSetting(DispoJobVersandweg::SETTING_FREIGEBER, $freigeber ?: null);
             }
         }
+        // Austragen an ZAS: dieselbe Sperre wie der Versandweg (aendert, was ZAS loescht). Beim Einschalten
+        // zaehlt der Zeitpunkt — aeltere Austragungen hat das Buero von Hand erledigt und gehen nie raus.
+        if (DispoJobVersandweg::darfEinstellungenAendern($freigeberVorher, $this->nutzer())) {
+            $warAn = ZasAustragenSchalter::lesen($settings->getSetting(ZasAustragenSchalter::SETTING_AB)) !== null;
+            if ($this->zasAustragenAktiv !== '' && !$warAn) {
+                $settings->setSetting(ZasAustragenSchalter::SETTING_AB, now()->toIso8601String());
+            } elseif ($this->zasAustragenAktiv === '' && $warAn) {
+                $settings->setSetting(ZasAustragenSchalter::SETTING_AB, null);
+            }
+        }
+        $this->zasAustragenAktiv = ZasAustragenSchalter::lesen($settings->getSetting(ZasAustragenSchalter::SETTING_AB)) !== null ? '1' : '';
+
         if ($freigeberFehler !== null) {
             // Eingabe bleibt zum Korrigieren stehen; gespeichert ist fuer beide Felder nichts.
             $this->addError('freigeberEmail', $freigeberFehler);

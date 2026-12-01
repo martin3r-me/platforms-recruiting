@@ -14,6 +14,8 @@ use Symfony\Component\HttpFoundation\Response;
  * Ausliefern (bedingter UPDATE je Zeile), parallele Abrufe liefern nie doppelt.
  *
  * ?einsatz=  optional auf einen Einsatz (EinsatzRef) begrenzen — fuer Tests
+ * Spalte Austragen nur mit Schalter (ZasAustragenSchalter), siehe ZasDispoBookingExport.
+ *
  * ?dry_run   Datei liefern, nichts markieren (auch ohne Wert; nur 0/false/no/off/nein heisst scharf)
  */
 class ZasDispoBookingExportController extends Controller
@@ -30,7 +32,7 @@ class ZasDispoBookingExportController extends Controller
 
         $ermittelt = $this->export->ermitteln($einsatz !== '' ? $einsatz : null);
         $rows = $dryRun ? $ermittelt['rows'] : $this->export->beanspruchen($ermittelt);
-        $csv = $this->export->csv($rows, $this->csvBuilder);
+        $csv = $this->export->csv($rows, $this->csvBuilder, (bool) ($ermittelt['mit_austragen'] ?? false));
 
         return response($csv, 200)
             ->header('Content-Type', 'text/csv; charset=utf-8')

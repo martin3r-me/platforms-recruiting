@@ -9,6 +9,7 @@ use Illuminate\Database\Eloquent\Model;
 use Illuminate\Events\Dispatcher;
 use Illuminate\Support\Facades\Facade;
 use PHPUnit\Framework\TestCase;
+use Platform\Recruiting\Services\Zas\Dispo\Jobs\ZasAustragenSchalter;
 use Platform\Recruiting\Models\RecDispoJobOffer;
 use Platform\Recruiting\Models\RecDispoJobOfferShift;
 use Platform\Recruiting\Models\RecDispoJobRequest;
@@ -18,6 +19,12 @@ use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobGedeckt;
 use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobZusageAustragen;
 use Platform\Recruiting\Services\Zas\Dispo\Jobs\JobOffersZusage;
 use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobSchonZugesagt;
+
+class AustragenSchalterAttrappe extends ZasAustragenSchalter
+{
+    public function __construct(public ?\Carbon\CarbonInterface $wert) {}
+    public function ab(): ?\Carbon\CarbonInterface { return $this->wert; }
+}
 
 /**
  * Zusage austragen (Spec 2026-11-20, Markus 20.11.2026 „so bitte umsetzen“):
@@ -55,6 +62,7 @@ final class DispoJobZusageAustragenTest extends TestCase
             'database/migrations/2026_10_29_000002_add_dispoposten_id_to_rec_dispo_job_shifts.php',
             'database/migrations/2026_10_30_000001_add_zas_exported_at_to_rec_dispo_job_offer_shifts.php',
             'database/migrations/2026_11_20_000001_add_ausgetragen_to_rec_dispo_job_offer_shifts.php',
+            'database/migrations/2026_12_01_000001_add_zas_austragen_exported_at_to_rec_dispo_job_offer_shifts.php',
         ] as $rel) {
             (require $own . '/' . $rel)->up();
         }
@@ -66,8 +74,14 @@ final class DispoJobZusageAustragenTest extends TestCase
         });
     }
 
+    protected function setUp(): void
+    {
+        Container::getInstance()->instance(ZasAustragenSchalter::class, new AustragenSchalterAttrappe(null));
+    }
+
     public static function tearDownAfterClass(): void
     {
+        Container::getInstance()->forgetInstance(ZasAustragenSchalter::class);
         Container::getInstance()->forgetInstance('config');
         Facade::clearResolvedInstances();
     }
@@ -250,5 +264,69 @@ final class DispoJobZusageAustragenTest extends TestCase
         $andererMa = ++self::$mitarbeiter;
         $offen = $this->zusage($c, $sc, $andererMa, ['accepted_at' => null]);
         $this->assertSame('ok', JobOffersZusage::ausfuehren((int) $offen->id, [$andererMa]), 'andere Personen sind nicht betroffen');
+    }
+
+    // ---- Austragen an ZAS (Sebastian 01.12.2026) ----
+
+    public function test_hinweis_automatisch_nur_mit_schalter_und_in_zas(): void
+    {
+        [$r, $s] = $this->anfrage(RecDispoJobRequest::MODUS_ZUERST, 5);
+        $inZas = $this->zusage($r, $s, null, ['zas_exported_at' => now()]);
+        $nichtInZas = $this->zusage($r, $s);
+
+        $aus = DispoJobZusageAustragen::ausfuehren($r, (int) $inZas->id, 1);
+        $this->assertFalse($aus['automatisch'], 'Schalter aus');
+        $this->assertSame(DispoJobZusageAustragen::IN_ZAS_TEXT, DispoJobZusageAustragen::zasHinweis($aus));
+
+        Container::getInstance()->instance(ZasAustragenSchalter::class, new AustragenSchalterAttrappe(now()->subDay()));
+        $this->assertSame(DispoJobZusageAustragen::OK, DispoJobZusageAustragen::zuruecknehmen($r, (int) $inZas->id));
+        $an = DispoJobZusageAustragen::ausfuehren($r, (int) $inZas->id, 1);
+        $this->assertTrue($an['automatisch']);
+        $this->assertSame(DispoJobZusageAustragen::AUTOMATISCH_TEXT, DispoJobZusageAustragen::zasHinweis($an));
+
+        $ohne = DispoJobZusageAustragen::ausfuehren($r, (int) $nichtInZas->id, 1);
+        $this->assertFalse($ohne['automatisch']);
+        $this->assertSame('', DispoJobZusageAustragen::zasHinweis($ohne), 'nicht in ZAS: kein Hinweis');
+    }
+
+    public function test_ruecknahme_nach_abgeholter_eins_schickt_die_buchung_neu(): void
+    {
+        [$r, $s] = $this->anfrage();
+        $z = $this->zusage($r, $s, null, ['zas_exported_at' => now()->subDay(), 'zas_entered_at' => now()->subDay(), 'zas_entered_by_user_id' => 4, 'zas_assignment_id' => 9]);
+        DispoJobZusageAustragen::ausfuehren($r, (int) $z->id, 1);
+        RecDispoJobOfferShift::query()->whereKey($z->id)->update(['zas_austragen_exported_at' => now()]); // ZAS hat die 1 abgeholt
+
+        $this->assertSame(DispoJobZusageAustragen::OK, DispoJobZusageAustragen::zuruecknehmen($r, (int) $z->id));
+        $z->refresh();
+        $this->assertNotNull($z->accepted_at);
+        foreach (['zas_exported_at', 'zas_entered_at', 'zas_entered_by_user_id', 'zas_assignment_id', 'zas_austragen_exported_at'] as $feld) {
+            $this->assertNull($z->{$feld}, $feld . ' geleert: der nächste Abruf liefert die Buchung neu');
+        }
+    }
+
+    public function test_ruecknahme_vor_dem_abholen_laesst_zas_in_ruhe(): void
+    {
+        [$r, $s] = $this->anfrage();
+        $uebergeben = now()->subDay()->startOfSecond();
+        $z = $this->zusage($r, $s, null, ['zas_exported_at' => $uebergeben, 'zas_entered_at' => $uebergeben]);
+        DispoJobZusageAustragen::ausfuehren($r, (int) $z->id, 1);
+
+        $this->assertSame(DispoJobZusageAustragen::OK, DispoJobZusageAustragen::zuruecknehmen($r, (int) $z->id));
+        $z->refresh();
+        $this->assertSame($uebergeben->toDateTimeString(), $z->zas_exported_at?->toDateTimeString(), 'ZAS hat die Buchung noch — kein zweites Senden');
+        $this->assertNotNull($z->zas_entered_at);
+    }
+
+    public function test_ruecknahme_nach_abgeholter_eins_fuer_vergangenen_tag_verweigert(): void
+    {
+        [$r, $s] = $this->anfrage();
+        $z = $this->zusage($r, $s, null, ['zas_exported_at' => now()->subDays(5)]);
+        DispoJobZusageAustragen::ausfuehren($r, (int) $z->id, 1);
+        RecDispoJobOfferShift::query()->whereKey($z->id)->update(['zas_austragen_exported_at' => now()]);
+        $s->update(['datum' => now()->subDay()->toDateString()]);
+
+        $this->assertSame(DispoJobZusageAustragen::VORBEI, DispoJobZusageAustragen::zuruecknehmen($r, (int) $z->id));
+        $this->assertNull($z->fresh()->accepted_at, 'bleibt ausgetragen');
+        $this->assertArrayHasKey(DispoJobZusageAustragen::VORBEI, DispoJobZusageAustragen::TEXTE);
     }
 }

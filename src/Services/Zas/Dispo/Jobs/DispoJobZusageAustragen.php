@@ -24,6 +24,13 @@ use Platform\Recruiting\Models\RecDispoJobShift;
  * §9) werden mit ausgetragen — sonst ginge die Buchung ueber die Schwester doch
  * an ZAS. Sperren wie bei der Zusage: erst die Schicht-Zeilen in aufsteigender
  * ID, danach die Angebots-Zeilen sperrend frisch lesen.
+ *
+ * Austragen an ZAS (Sebastian 01.12.2026): mit Schalter (ZasAustragenSchalter)
+ * holt ZAS die Austragung mit der Buchungsdatei ab (Austragen = 1). Die
+ * Ruecknahme schickt die Buchung dann neu; ist die 1 noch nicht raus, merkt
+ * ZAS nichts. War die 1 schon raus und der Tag ist vorbei, wird die
+ * Ruecknahme verweigert — die Buchung fuer einen vergangenen Tag gehoert von
+ * Hand in ZAS.
  */
 final class DispoJobZusageAustragen
 {
@@ -35,18 +42,33 @@ final class DispoJobZusageAustragen
     public const WEG = 'weg';
     public const VOLL = 'voll';
     public const TAG = 'tag';
+    public const VORBEI = 'vorbei';
 
     public const TEXTE = [
         self::OK   => 'Zusage ausgetragen. Der Platz ist wieder frei.',
         self::WEG  => 'Diese Zusage gibt es nicht mehr.',
         self::VOLL => 'Die Schicht ist inzwischen voll oder als gedeckt markiert — erst wieder öffnen.',
         self::TAG  => 'Die Person hat an dem Tag inzwischen eine andere Schicht zugesagt.',
+        self::VORBEI => 'Die Austragung ist schon an ZAS gegangen und der Tag ist vorbei — bitte die Buchung in ZAS von Hand eintragen.',
     ];
 
     public const IN_ZAS_TEXT = 'Die Zusage steht schon in ZAS (übergeben oder eingetragen) — bitte dort auch austragen.';
+    public const AUTOMATISCH_TEXT = 'Die Zusage steht schon in ZAS — die Austragung geht automatisch an ZAS, bitte dort nicht von Hand austragen.';
+
+    /** Hinweis nach dem Austragen: von Hand in ZAS austragen oder geht automatisch. */
+    public static function zasHinweis(array $ergebnis): string
+    {
+        if (empty($ergebnis['in_zas'])) {
+            return '';
+        }
+
+        return !empty($ergebnis['automatisch']) ? self::AUTOMATISCH_TEXT : self::IN_ZAS_TEXT;
+    }
 
     /**
-     * @return array{ergebnis: string, in_zas: bool, anzahl: int}
+     * `automatisch`: die Austragung geht per Buchungsdatei an ZAS (Schalter an, Tag nicht vorbei).
+     *
+     * @return array{ergebnis: string, in_zas: bool, automatisch: bool, anzahl: int}
      */
     public static function ausfuehren(RecDispoJobRequest $request, int $offerShiftId, ?int $userId, string $notiz = ''): array
     {
@@ -55,19 +77,20 @@ final class DispoJobZusageAustragen
                 ->whereHas('offer', fn ($q) => $q->where('request_id', $request->id))
                 ->with(['shift', 'offer'])->first();
             if ($vorab === null || $vorab->shift === null || $vorab->offer === null) {
-                return ['ergebnis' => self::WEG, 'in_zas' => false, 'anzahl' => 0];
+                return ['ergebnis' => self::WEG, 'in_zas' => false, 'automatisch' => false, 'anzahl' => 0];
             }
             $schwestern = self::schwestern($vorab, fn ($q) => $q->whereNotNull('accepted_at')->whereNull('declined_at'));
             self::schichtenSperren(array_merge([$vorab], $schwestern));
 
             $os = RecDispoJobOfferShift::query()->whereKey($offerShiftId)->lockForUpdate()->first();
             if ($os === null || $os->accepted_at === null || $os->declined_at !== null) {
-                return ['ergebnis' => self::WEG, 'in_zas' => false, 'anzahl' => 0];
+                return ['ergebnis' => self::WEG, 'in_zas' => false, 'automatisch' => false, 'anzahl' => 0];
             }
 
             $jetzt = now();
             $inZas = false;
             $anzahl = 0;
+            $ab = app(ZasAustragenSchalter::class)->ab();
             $schichten = [];
             foreach (array_merge([$os], $schwestern) as $zeile) {
                 $frisch = (int) $zeile->id === (int) $os->id ? $os : RecDispoJobOfferShift::query()->whereKey($zeile->id)->lockForUpdate()->first();
@@ -87,8 +110,9 @@ final class DispoJobZusageAustragen
                 $schichten[(int) $frisch->shift_id] = true;
             }
             self::nachzaehlen(array_keys($schichten));
+            $automatisch = $inZas && ZasAustragenSchalter::gehtAutomatisch($ab, true, $vorab->shift->datum, $jetzt);
 
-            return ['ergebnis' => self::OK, 'in_zas' => $inZas, 'anzahl' => $anzahl];
+            return ['ergebnis' => self::OK, 'in_zas' => $inZas, 'automatisch' => $automatisch, 'anzahl' => $anzahl];
         }, 3);
     }
 
@@ -96,7 +120,7 @@ final class DispoJobZusageAustragen
      * Austragen zuruecknehmen, solange der Platz frei ist. Schwestern mit
      * demselben Austrage-Zeitpunkt kommen mit, wenn ihr Platz auch frei ist.
      *
-     * @return self::OK|self::WEG|self::VOLL|self::TAG
+     * @return self::OK|self::WEG|self::VOLL|self::TAG|self::VORBEI
      */
     public static function zuruecknehmen(RecDispoJobRequest $request, int $offerShiftId): string
     {
@@ -118,7 +142,9 @@ final class DispoJobZusageAustragen
                 $shift = $shifts[(int) $zeile->shift_id] ?? null;
                 $grund = ($frisch === null || $shift === null || $frisch->declined_reason !== self::GRUND || $frisch->offer === null)
                     ? self::WEG
-                    : self::platzFrei($shift, $frisch);
+                    : (($frisch->zas_austragen_exported_at !== null && $shift->datum->format('Y-m-d') < now()->setTimezone('Europe/Berlin')->format('Y-m-d'))
+                        ? self::VORBEI
+                        : self::platzFrei($shift, $frisch));
                 if ($grund !== self::OK) {
                     // Hauptzeile scheitert → nichts anfassen (Review 20.11. I1): sonst kaeme die
                     // Schwester still zurueck und ginge ueber die andere Anfrage doch an ZAS.
@@ -127,7 +153,12 @@ final class DispoJobZusageAustragen
                     }
                     continue;
                 }
-                $frisch->update([
+                // 1 schon bei ZAS: dort ist die Buchung weg → alle ZAS-Marker leeren, der naechste Abruf
+                // liefert sie neu. 1 noch nicht raus: ZAS hat die Buchung noch, Marker bleiben.
+                $zasNeu = $frisch->zas_austragen_exported_at !== null
+                    ? ['zas_exported_at' => null, 'zas_entered_at' => null, 'zas_entered_by_user_id' => null, 'zas_assignment_id' => null, 'zas_austragen_exported_at' => null]
+                    : [];
+                $frisch->update($zasNeu + [
                     'accepted_at'            => $frisch->ausgetragen_zusage_at ?? now(),
                     'ausgetragen_zusage_at'  => null,
                     'ausgetragen_by_user_id' => null,

@@ -517,7 +517,7 @@ class Show extends Component
         $ergebnis = DispoJobZusageAustragen::ausfuehren($this->anfrage(), $offerShiftId, auth()->id() !== null ? (int) auth()->id() : null);
         if ($ergebnis['ergebnis'] === DispoJobZusageAustragen::OK) {
             $this->hinweis = DispoJobZusageAustragen::TEXTE[DispoJobZusageAustragen::OK]
-                . ($ergebnis['in_zas'] ? ' ' . DispoJobZusageAustragen::IN_ZAS_TEXT : '');
+                . (DispoJobZusageAustragen::zasHinweis($ergebnis) !== '' ? ' ' . DispoJobZusageAustragen::zasHinweis($ergebnis) : '');
         } else {
             $this->fehler = DispoJobZusageAustragen::TEXTE[$ergebnis['ergebnis']] ?? DispoJobZusageAustragen::TEXTE[DispoJobZusageAustragen::WEG];
         }

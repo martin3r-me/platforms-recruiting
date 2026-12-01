@@ -526,4 +526,29 @@ class DispoSettingsVersandwegTest extends TestCase
 
         $this->assertSame(3, DispoJobVersandweg::ohneNeuesPortal(self::TEAM));
     }
+
+    public function test_austragen_schalter_merkt_den_einschaltzeitpunkt_und_nur_der_freigeber_schaltet(): void
+    {
+        $k = \Platform\Recruiting\Services\Zas\Dispo\Jobs\ZasAustragenSchalter::SETTING_AB;
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de']);
+
+        self::komponente('anna@rg.de', ['zasAustragenAktiv' => '1', 'freigeberEmail' => 'markus@rg.de'])->save();
+        $this->assertNull(self::frisch()->getSetting($k), 'Fremder schaltet nicht ein');
+
+        $c = self::komponente('markus@rg.de', ['zasAustragenAktiv' => '1', 'freigeberEmail' => 'markus@rg.de']);
+        $c->save();
+        $ab = self::frisch()->getSetting($k);
+        $this->assertNotNull(\Platform\Recruiting\Services\Zas\Dispo\Jobs\ZasAustragenSchalter::lesen($ab));
+        $this->assertSame('1', $c->zasAustragenAktiv);
+
+        self::komponente('markus@rg.de', ['zasAustragenAktiv' => '1', 'freigeberEmail' => 'markus@rg.de'])->save();
+        $this->assertSame($ab, self::frisch()->getSetting($k), 'erneutes Speichern verschiebt den Zeitpunkt nicht');
+
+        self::komponente('anna@rg.de', ['zasAustragenAktiv' => '', 'freigeberEmail' => 'markus@rg.de'])->save();
+        $this->assertSame($ab, self::frisch()->getSetting($k), 'Fremder schaltet nicht aus');
+
+        self::komponente('markus@rg.de', ['zasAustragenAktiv' => '', 'freigeberEmail' => 'markus@rg.de'])->save();
+        $this->assertNull(self::frisch()->getSetting($k));
+        $this->assertContains($k, \Platform\Recruiting\Livewire\Applicant\ApplicantSettingsModal::gesperrteSchluessel([]), 'im Bewerber-Fenster gesperrt');
+    }
 }
