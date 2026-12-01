@@ -456,6 +456,9 @@ class VorschussTest extends ZeitTestCase
         $this->assertSame('bei_zas', $l->verwerfen($dritter[0]->fresh(), 'Markus'), 'ZAS hat schon abgezogen → Korrektur in ZAS');
         $this->assertSame(RecVorschuss::BEZAHLT, $v->fresh()->status);
         $this->assertNull($dritter[0]->fresh()->verworfen_at);
+
+        // Review 01.12.: bezahlt UND verworfen → gilt als verworfen, die Datei geht nie wieder raus (sonst doppelt bezahlt)
+        $this->assertSame('verworfen', $l->bezahlt($neu[0]->fresh(), 'Markus'));
     }
 
     /** Markus 01.12.2026: „Status automatisch setzen, wenn ich die Daten hole“ — der Knopf Herunterladen setzt bezahlt. */

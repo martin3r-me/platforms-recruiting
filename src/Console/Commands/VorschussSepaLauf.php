@@ -89,7 +89,7 @@ class VorschussSepaLauf extends Command
             $text .= "\nBitte prüfen:\n" . implode("\n", array_map(fn ($p) => '- ' . $p, $probleme)) . "\n";
         }
         if ($link !== null) {
-            $text .= "\nHerunterladen und nach dem Hochladen als bezahlt abhaken: {$link}\n";
+            $text .= "\nHerunterladen und bei der Bank hochladen (mit dem Herunterladen gilt die Datei als bezahlt): {$link}\n";
         }
         $e = fn (string $t) => htmlspecialchars($t, ENT_QUOTES, 'UTF-8');
         $html = '<p>Hallo,</p>';
@@ -98,7 +98,7 @@ class VorschussSepaLauf extends Command
             $html .= '<p>Bitte prüfen:</p><ul>' . implode('', array_map(fn ($p) => '<li>' . $e($p) . '</li>', $probleme)) . '</ul>';
         }
         if ($link !== null) {
-            $html .= '<p><a href="' . $e($link) . '">Herunterladen und nach dem Hochladen als bezahlt abhaken</a></p>';
+            $html .= '<p><a href="' . $e($link) . '">Herunterladen und bei der Bank hochladen</a> (mit dem Herunterladen gilt die Datei als bezahlt)</p>';
         }
 
         return [$betreff, $text, $html];

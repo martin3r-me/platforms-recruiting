@@ -199,11 +199,13 @@ class VorschussLaeufe
             if ($frisch === null) {
                 return 'weg';
             }
-            if ($frisch->bezahlt_at !== null) {
-                return 'schon';
-            }
+            // Verworfen zuerst: eine nach dem Herunterladen verworfene Datei hat beide Stempel und darf nie
+            // wieder ausgeliefert werden (ihre Vorschüsse stecken schon im nächsten Lauf → doppelt bezahlt).
             if ($frisch->verworfen_at !== null) {
                 return 'verworfen';
+            }
+            if ($frisch->bezahlt_at !== null) {
+                return 'schon';
             }
             $frisch->update(['bezahlt_at' => now(), 'bezahlt_von' => mb_substr($wer, 0, 120)]);
             RecVorschuss::query()->where('rec_vorschuss_lauf_id', $frisch->id)->update(['status' => RecVorschuss::BEZAHLT]);
