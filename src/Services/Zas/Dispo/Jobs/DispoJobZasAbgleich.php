@@ -10,6 +10,11 @@ use Platform\Recruiting\Services\Zas\Dispo\DispoIdentityResolver;
  * Verknuepft zugesagte Angebots-Schichten mit der aus ZAS angekommenen
  * Einbuchung (gleiche Person-Gruppe, gleiche VA, gleicher Tag, Status Auftrag, nicht
  * verschwunden/zur Loeschung gemeldet/abgesagt — dieselbe Zeilenregel wie ueberall).
+ *
+ * Austragen an ZAS (Review 01.12.2026): ist fuer Person/VA/Tag eine 1 an ZAS gegangen (oder wurde die Zusage
+ * danach zurueckgenommen, `zas_neu_ab`), ist eine aeltere Einbuchung die geloeschte — sie wird nicht verknuepft,
+ * auch wenn der Webexport sie noch zeigt. Sonst gaelte die neu zu liefernde Buchung als angekommen und ginge
+ * nie raus.
  */
 class DispoJobZasAbgleich
 {
@@ -27,14 +32,18 @@ class DispoJobZasAbgleich
         $groups = app(DispoIdentityResolver::class)->groupsFor($employeeIds);
         $varianten = self::zeitvarianten($offen->map(fn ($os) => $os->shift)->filter());
         $gesetzt = 0;
+        // Nur nachschlagen, wenn es ueberhaupt abgeholte Austragungen gibt (eine Abfrage statt einer je Zeile).
+        $gibtGeloeschte = RecDispoJobOfferShift::query()->whereNotNull('zas_austragen_exported_at')->exists();
         foreach ($offen as $os) {
             if ($os->offer === null || $os->shift === null) {
                 continue;
             }
             $ids = $groups[(int) $os->offer->rec_employee_id] ?? [(int) $os->offer->rec_employee_id];
             $zeiten = $varianten[(int) $os->shift->id] ?? [[$os->shift->von, $os->shift->bis]];
+            $grenze = ($gibtGeloeschte || $os->zas_neu_ab !== null) ? self::geloeschtBis($os, $ids) : null;
             $a = self::kandidaten($ids, (int) $os->shift->rec_dispo_event_id, $os->shift->datum->format('Y-m-d'))
-                ->first(fn (RecDispoAssignment $a) => self::zeitPasstEine($a, $zeiten));
+                ->first(fn (RecDispoAssignment $a) => self::zeitPasstEine($a, $zeiten)
+                    && ($grenze === null || ($a->created_at !== null && $a->created_at->greaterThan($grenze))));
             if ($a !== null) {
                 $os->update(['zas_assignment_id' => (int) $a->id]);
                 $gesetzt++;
@@ -42,6 +51,31 @@ class DispoJobZasAbgleich
         }
 
         return $gesetzt;
+    }
+
+    /**
+     * Spaetester Zeitpunkt, zu dem ZAS fuer Person/VA/Tag eine Buchung geloescht hat (abgeholte 1) bzw. die
+     * Zusage danach zurueckkam; null = nie.
+     *
+     * @param list<int> $employeeIds
+     */
+    private static function geloeschtBis(RecDispoJobOfferShift $os, array $employeeIds): ?\Carbon\CarbonInterface
+    {
+        $marker = RecDispoJobOfferShift::query()
+            ->whereNotNull('zas_austragen_exported_at')
+            ->whereHas('offer', fn ($q) => $q->whereIn('rec_employee_id', $employeeIds))
+            ->whereHas('shift', fn ($q) => $q->where('rec_dispo_event_id', $os->shift->rec_dispo_event_id)->whereDate('datum', $os->shift->datum->format('Y-m-d')))
+            ->max('zas_austragen_exported_at');
+        $kandidaten = array_filter([
+            $marker !== null ? \Carbon\Carbon::parse($marker) : null,
+            $os->zas_neu_ab,
+        ]);
+        if ($kandidaten === []) {
+            return null;
+        }
+        usort($kandidaten, fn ($x, $y) => $y <=> $x);
+
+        return $kandidaten[0];
     }
 
     /**

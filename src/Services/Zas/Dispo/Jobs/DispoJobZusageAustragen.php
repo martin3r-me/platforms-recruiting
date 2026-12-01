@@ -66,13 +66,13 @@ final class DispoJobZusageAustragen
     }
 
     /**
-     * `automatisch`: die Austragung geht per Buchungsdatei an ZAS (Schalter an, Tag nicht vorbei).
+     * `automatisch`: die Austragung geht per Buchungsdatei an ZAS (ZasDispoBookingExport::austragenGehtRaus).
      *
      * @return array{ergebnis: string, in_zas: bool, automatisch: bool, anzahl: int}
      */
     public static function ausfuehren(RecDispoJobRequest $request, int $offerShiftId, ?int $userId, string $notiz = ''): array
     {
-        return DB::transaction(function () use ($request, $offerShiftId, $userId, $notiz) {
+        $erg = DB::transaction(function () use ($request, $offerShiftId, $userId, $notiz) {
             $vorab = RecDispoJobOfferShift::query()->whereKey($offerShiftId)
                 ->whereHas('offer', fn ($q) => $q->where('request_id', $request->id))
                 ->with(['shift', 'offer'])->first();
@@ -90,7 +90,6 @@ final class DispoJobZusageAustragen
             $jetzt = now();
             $inZas = false;
             $anzahl = 0;
-            $ab = app(ZasAustragenSchalter::class)->ab();
             $schichten = [];
             foreach (array_merge([$os], $schwestern) as $zeile) {
                 $frisch = (int) $zeile->id === (int) $os->id ? $os : RecDispoJobOfferShift::query()->whereKey($zeile->id)->lockForUpdate()->first();
@@ -110,10 +109,26 @@ final class DispoJobZusageAustragen
                 $schichten[(int) $frisch->shift_id] = true;
             }
             self::nachzaehlen(array_keys($schichten));
-            $automatisch = $inZas && ZasAustragenSchalter::gehtAutomatisch($ab, true, $vorab->shift->datum, $jetzt);
-
-            return ['ergebnis' => self::OK, 'in_zas' => $inZas, 'automatisch' => $automatisch, 'anzahl' => $anzahl];
+            return ['ergebnis' => self::OK, 'in_zas' => $inZas, 'automatisch' => false, 'anzahl' => $anzahl];
         }, 3);
+
+        // Nach der Transaktion und mit derselben Regel wie der Abruf (Review 01.12.): sonst hiesse es „geht
+        // automatisch“, obwohl die 1 nie rausgeht. Ein Fehler hier heisst „bitte von Hand“ und kann das schon
+        // gespeicherte Austragen nicht mehr kippen.
+        if ($erg['ergebnis'] === self::OK && $erg['in_zas']) {
+            try {
+                $ab = app(ZasAustragenSchalter::class)->ab();
+                $mitBezug = $ab !== null
+                    ? RecDispoJobOfferShift::query()->with(\Platform\Recruiting\Services\Zas\Dispo\ZasDispoBookingExport::AUSTRAGEN_WITH)->find($offerShiftId)
+                    : null;
+                $erg['automatisch'] = $mitBezug !== null && \Platform\Recruiting\Services\Zas\Dispo\ZasDispoBookingExport::austragenGehtRaus(
+                    $mitBezug, $ab, (int) (config('recruiting.zas.inbound_team_id') ?: 0));
+            } catch (\Throwable) {
+                $erg['automatisch'] = false;
+            }
+        }
+
+        return $erg;
     }
 
     /**
@@ -156,7 +171,7 @@ final class DispoJobZusageAustragen
                 // 1 schon bei ZAS: dort ist die Buchung weg → alle ZAS-Marker leeren, der naechste Abruf
                 // liefert sie neu. 1 noch nicht raus: ZAS hat die Buchung noch, Marker bleiben.
                 $zasNeu = $frisch->zas_austragen_exported_at !== null
-                    ? ['zas_exported_at' => null, 'zas_entered_at' => null, 'zas_entered_by_user_id' => null, 'zas_assignment_id' => null, 'zas_austragen_exported_at' => null]
+                    ? ['zas_exported_at' => null, 'zas_entered_at' => null, 'zas_entered_by_user_id' => null, 'zas_assignment_id' => null, 'zas_austragen_exported_at' => null, 'zas_neu_ab' => now()]
                     : [];
                 $frisch->update($zasNeu + [
                     'accepted_at'            => $frisch->ausgetragen_zusage_at ?? now(),

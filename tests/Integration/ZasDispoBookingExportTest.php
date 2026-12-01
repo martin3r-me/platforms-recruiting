@@ -523,14 +523,16 @@ class ZasDispoBookingExportTest extends TestCase
         $this->ausgetragen($morgen, $this->ma(5, 'RG5'), ['zas_exported_at' => now()->subDays(9)], now()->subDays(5)->toDateTimeString()); // vor dem Einschalten → nein
         $this->ausgetragen($heute, $this->ma(6, 'RG6'));                                           // heute für heute → ja
         $this->ausgetragen($gestern, $this->ma(7, 'RG7'));                                         // Tag vor der Austragung → nein
-        $this->ausgetragen($gestern, $this->ma(8, 'RG8'), ['zas_exported_at' => now()->subDays(3)], now()->subDays(2)->addMinute()->toDateTimeString()); // vor dem Tag ausgetragen → ja
+        $this->ausgetragen($gestern, $this->ma(8, 'RG8'), ['zas_exported_at' => now()->subDays(3)], now()->subDays(2)->addMinute()->toDateTimeString()); // vor dem Tag ausgetragen, Tag aber vorbei → nein (Review 01.12.)
+        $this->zusage($morgen, $this->ma(11, 'RG11'), ['zas_exported_at' => now()->subDay(), 'accepted_at' => null, 'declined_at' => now()->subHour(),
+            'declined_reason' => 'ausgetragen', 'declined_note' => \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobZusageAustragen::NOTIZ_ABSAGE]); // über Absage auf der VA-Seite → nein
         $this->ausgetragen($morgen, $this->ma(9, 'RG9'), ['zas_exported_at' => now(), 'zas_austragen_exported_at' => now()]); // 1 schon raus → nein
         $this->ausgetragen($morgen, $this->ma(10, 'RG10', true));                                  // Testperson → nein
 
         $rows = $this->austragenExport(now()->subDays(3))->ermitteln()['rows'];
         $pnr = array_column($rows, 'PNr');
         sort($pnr);
-        $this->assertSame(['RG1', 'RG2', 'RG3', 'RG6', 'RG8'], $pnr);
+        $this->assertSame(['RG1', 'RG2', 'RG3', 'RG6'], $pnr);
         $this->assertSame(['1'], array_values(array_unique(array_column($rows, 'Austragen'))));
     }
 
@@ -580,5 +582,49 @@ class ZasDispoBookingExportTest extends TestCase
         $log = BookingExportLog::$zeilen[0][1];
         $this->assertSame([], $log['ids'], 'Austragungen nie in `ids` (Eingabe für dispo-buchungen-erneut)');
         $this->assertSame([(int) $a->id], $log['ausgetragen']);
+    }
+
+    public function test_austragen_nicht_wenn_zwischen_ermitteln_und_abholen_wieder_zugesagt(): void
+    {
+        $va = RecDispoEvent::create(['einsatz_ref' => 'RG19801', 'name' => 'Borussia']);
+        $s1 = $this->schicht($this->anfrage(), $va, now()->addDay()->toDateString());
+        $s2 = $this->schicht($this->anfrage(), $va, now()->addDay()->toDateString());
+        $a = $this->ausgetragen($s1, $this->ma(1, 'RG1'));
+        $x = $this->austragenExport();
+        $stand = $x->ermitteln();
+        $this->assertCount(1, $stand['rows']);
+
+        $this->zusage($s2, 1, ['zas_exported_at' => now()]); // dieselbe Buchung steht wieder
+
+        $this->assertSame([], $x->beanspruchen($stand), 'keine 1: ZAS soll die Buchung behalten');
+        $this->assertNull(RecDispoJobOfferShift::find($a->id)->zas_austragen_exported_at);
+    }
+
+    public function test_hinweis_nach_dem_austragen_nutzt_dieselbe_regel_wie_der_abruf(): void
+    {
+        $container = \Illuminate\Container\Container::getInstance();
+        $container->instance(\Platform\Recruiting\Services\Zas\Dispo\Jobs\ZasAustragenSchalter::class, new AustragenSchalterFest(now()->subDay()));
+        try {
+            $va = RecDispoEvent::create(['einsatz_ref' => 'RG19801', 'name' => 'Borussia']);
+            $r = $this->anfrage();
+            $mitPosten = $this->schicht($r, $va, now()->addDays(2)->toDateString(), '5');
+            $ohnePosten = $this->schicht($r, $va, now()->addDays(3)->toDateString(), null);
+            $gut = $this->zusage($mitPosten, $this->ma(1, 'RG1'), ['zas_exported_at' => now()]);
+            $haken = $this->zusage($ohnePosten, $this->ma(2, 'RG2'), ['zas_entered_at' => now(), 'zas_entered_by_user_id' => 3]);
+            $ohneNr = $this->zusage($mitPosten, $this->ma(3, '4711'), ['zas_entered_at' => now(), 'zas_entered_by_user_id' => 3]);
+
+            $erg = \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobZusageAustragen::ausfuehren($r, (int) $gut->id, 1);
+            $this->assertTrue($erg['automatisch']);
+            $this->assertSame(['RG1'], array_column($this->austragenExport(now()->subDay())->ermitteln()['rows'], 'PNr'), '… und geht wirklich raus');
+
+            foreach ([$haken, $ohneNr] as $z) {
+                $e = \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobZusageAustragen::ausfuehren($r, (int) $z->id, 1);
+                $this->assertTrue($e['in_zas']);
+                $this->assertFalse($e['automatisch'], 'ohne Posten bzw. ohne RG/MA geht keine 1 raus → Hinweis „bitte dort auch austragen“');
+                $this->assertSame(\Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobZusageAustragen::IN_ZAS_TEXT, \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobZusageAustragen::zasHinweis($e));
+            }
+        } finally {
+            $container->forgetInstance(\Platform\Recruiting\Services\Zas\Dispo\Jobs\ZasAustragenSchalter::class);
+        }
     }
 }

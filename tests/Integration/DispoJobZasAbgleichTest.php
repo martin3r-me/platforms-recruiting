@@ -54,6 +54,9 @@ class DispoJobZasAbgleichTest extends TestCase
             'database/migrations/2026_07_07_000001_add_cost_center_to_rec_employees.php',
             'database/migrations/2026_08_24_000004_add_portal_lock_to_rec_employees.php',
             'database/migrations/2026_08_26_000002_add_company_to_rec_employees.php',
+            'database/migrations/2026_10_30_000001_add_zas_exported_at_to_rec_dispo_job_offer_shifts.php',
+            'database/migrations/2026_11_20_000001_add_ausgetragen_to_rec_dispo_job_offer_shifts.php',
+            'database/migrations/2026_12_01_000001_add_zas_austragen_exported_at_to_rec_dispo_job_offer_shifts.php',
         ] as $rel) {
             (require $own . '/' . $rel)->up();
         }
@@ -180,5 +183,38 @@ class DispoJobZasAbgleichTest extends TestCase
 
         $this->assertSame(0, app(DispoJobZasAbgleich::class)->run());
         $this->assertNull($os->fresh()->zas_assignment_id);
+    }
+
+    public function test_nach_abgeholter_austragung_wird_die_alte_einbuchung_nicht_wieder_verknuepft(): void
+    {
+        $req = $this->request();
+        // ZAS hatte die Buchung (Einbuchung von gestern), die 1 ist vor einer Stunde raus, ZAS hat sie aber noch nicht gelöscht.
+        $alt = $this->assignment(1, '2026-10-24', 5);
+        Capsule::table('rec_dispo_assignments')->where('id', $alt->id)->update(['created_at' => now()->subDay()]);
+        $weg = $this->offerShift($req, 1, '2026-10-24', 5, false);
+        $weg->update(['declined_at' => now()->subHours(2), 'declined_reason' => 'ausgetragen', 'zas_austragen_exported_at' => now()->subHour()]);
+
+        // a) eine neue Zusage für denselben Tag
+        $neu = $this->offerShift($this->request(), 1, '2026-10-24', 5, true); // andere Anfrage, gleiche Schicht
+        (new DispoJobZasAbgleich())->run();
+        $this->assertNull($neu->fresh()->zas_assignment_id, 'die alte Einbuchung ist die gelöschte');
+
+        // b) ZAS legt die Buchung neu an (neue Einbuchung): die wird verknüpft
+        $frisch = $this->assignment(1, '2026-10-24', 5);
+        Capsule::table('rec_dispo_assignments')->where('id', $frisch->id)->update(['created_at' => now()->addMinute()]);
+        (new DispoJobZasAbgleich())->run();
+        $this->assertSame((int) $frisch->id, $neu->fresh()->zas_assignment_id);
+    }
+
+    public function test_ruecknahme_nach_abgeholter_eins_verknuepft_die_alte_einbuchung_nicht(): void
+    {
+        $req = $this->request();
+        $alt = $this->assignment(1, '2026-10-24', 5);
+        Capsule::table('rec_dispo_assignments')->where('id', $alt->id)->update(['created_at' => now()->subDay()]);
+        $z = $this->offerShift($req, 1, '2026-10-24', 5, true);
+        $z->update(['zas_neu_ab' => now()->subMinute()]); // so hinterlässt es die Rücknahme
+
+        (new DispoJobZasAbgleich())->run();
+        $this->assertNull($z->fresh()->zas_assignment_id);
     }
 }

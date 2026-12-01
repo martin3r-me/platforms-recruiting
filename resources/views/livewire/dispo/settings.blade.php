@@ -256,6 +256,11 @@
         @else
             <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen.</p>
         @endif
+        @if ($austragenOffenBeimAus > 0)
+            <p class="rounded-lg border border-amber-300 bg-amber-50 px-3 py-2 text-sm text-amber-800">
+                {{ $austragenOffenBeimAus }} Austragungen hatte ZAS noch nicht abgeholt. Sie gehen jetzt nicht mehr automatisch raus — bitte in ZAS von Hand austragen.
+            </p>
+        @endif
     </div>
     @endif
 

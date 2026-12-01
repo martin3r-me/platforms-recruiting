@@ -51,6 +51,9 @@ class Settings extends Component
 
     /** Austragen an ZAS ('1' = an; gespeichert wird der Zeitpunkt des Einschaltens, Sebastian 01.12.2026). */
     public string $zasAustragenAktiv = '';
+
+    /** Beim Ausschalten noch nicht abgeholte Austragungen — die muss das Büro jetzt in ZAS von Hand austragen. */
+    public int $austragenOffenBeimAus = 0;
     public string $freigeberEmail = '';
     /** Alarm ans Diensthandy bei moeglicher Absage (Spec 2026-10-08). */
     public string $declineAlarmTemplateId = '';
@@ -322,6 +325,12 @@ class Settings extends Component
             if ($this->zasAustragenAktiv !== '' && !$warAn) {
                 $settings->setSetting(ZasAustragenSchalter::SETTING_AB, now()->toIso8601String());
             } elseif ($this->zasAustragenAktiv === '' && $warAn) {
+                try {
+                    $this->austragenOffenBeimAus = app(\Platform\Recruiting\Services\Zas\Dispo\ZasDispoBookingExport::class)
+                        ->offeneAustragungen(ZasAustragenSchalter::lesen($settings->getSetting(ZasAustragenSchalter::SETTING_AB)));
+                } catch (\Throwable) {
+                    $this->austragenOffenBeimAus = 0;
+                }
                 $settings->setSetting(ZasAustragenSchalter::SETTING_AB, null);
             }
         }

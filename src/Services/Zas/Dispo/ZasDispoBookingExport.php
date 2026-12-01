@@ -186,6 +186,65 @@ class ZasDispoBookingExport
     }
 
     /**
+     * Austragungen, deren 1 noch nicht abgeholt ist (fuer den Hinweis beim Ausschalten, Review 01.12.: ohne
+     * Schalter gehen sie nie raus, das Buero bekam aber „geht automatisch“ gesagt).
+     */
+    public function offeneAustragungen(CarbonInterface $ab): int
+    {
+        $teamId = (int) (config('recruiting.zas.inbound_team_id') ?: 0);
+
+        return count($this->austragenKandidaten('', $teamId, $ab));
+    }
+
+    /** Beziehungen, die austragenGehtRaus() braucht. */
+    public const AUSTRAGEN_WITH = [
+        'shift:id,request_id,rec_dispo_event_id,datum,dispoposten_id',
+        'shift.event:id,einsatz_ref',
+        'shift.request:id,team_id',
+        'offer:id,rec_employee_id',
+        'offer.employee:id,personnel_number,is_test',
+    ];
+
+    /**
+     * EINE Regel fuer „geht die 1 an ZAS?“ — fuer den Abruf UND fuer den Hinweis nach dem Austragen
+     * (Review 01.12.: sonst hiesse es „geht automatisch“, obwohl die Zeile nie rausgeht):
+     * Schalter an, ausgetragen nach dem Einschalten, NICHT ueber eine Absage auf der Veranstaltungsseite
+     * (deren Einbuchung behaelt ZAS mit seinem eigenen Status; ein Rueckgaengig dort holt die Zusage nicht
+     * zurueck), ZAS hat die Buchung, 1 noch nicht raus, Tag weder vor der Austragung noch vor heute
+     * (ein vergangener Tag kann in ZAS schon Zeiten und Lohn tragen), Posten, Einsatznummer,
+     * Personalnummer mit RG/MA, keine Testperson, richtiges Team.
+     */
+    public static function austragenGehtRaus(RecDispoJobOfferShift $z, ?CarbonInterface $ab, int $teamId = 0, string $einsatzRef = ''): bool
+    {
+        if ($ab === null || $z->declined_reason !== DispoJobZusageAustragen::GRUND || $z->accepted_at !== null
+            || $z->declined_at === null || $z->zas_austragen_exported_at !== null
+            || $z->declined_note === DispoJobZusageAustragen::NOTIZ_ABSAGE) {
+            return false;
+        }
+        if ($z->zas_exported_at === null && $z->zas_entered_at === null && $z->zas_assignment_id === null) {
+            return false; // ZAS kennt die Buchung nicht
+        }
+        $shift = $z->shift;
+        $employee = $z->offer?->employee;
+        if ($shift === null || $shift->event === null || $employee === null || (bool) $employee->is_test) {
+            return false;
+        }
+        if ($teamId > 0 && (int) ($shift->request?->team_id ?? 0) !== $teamId) {
+            return false;
+        }
+        $heute = now()->setTimezone('Europe/Berlin')->format('Y-m-d');
+        if ($shift->datum->format('Y-m-d') < $heute || !ZasAustragenSchalter::gehtAutomatisch($ab, true, $shift->datum, $z->declined_at)) {
+            return false;
+        }
+        $projekt = trim((string) $shift->event->einsatz_ref);
+        if ($projekt === '' || trim((string) $shift->dispoposten_id) === '' || ($einsatzRef !== '' && $projekt !== $einsatzRef)) {
+            return false;
+        }
+
+        return ZasPersonnelNumber::hasPrefix(trim((string) $employee->personnel_number));
+    }
+
+    /**
      * Ausgetragene Zusagen, deren 1 an ZAS gehen soll (noch ohne den Abgleich gegen wieder zugesagte
      * Buchungen). Je Zeile: id, schluessel, Spalten, _sort.
      *
@@ -194,43 +253,24 @@ class ZasDispoBookingExport
     private function austragenKandidaten(string $einsatzRef, int $teamId, CarbonInterface $ab): array
     {
         $zeilen = RecDispoJobOfferShift::query()
-            ->with([
-                'shift:id,request_id,rec_dispo_event_id,datum,dispoposten_id',
-                'shift.event:id,einsatz_ref',
-                'offer:id,rec_employee_id',
-                'offer.employee:id,personnel_number',
-            ])
+            ->with(self::AUSTRAGEN_WITH)
             ->where('declined_reason', DispoJobZusageAustragen::GRUND)
             ->whereNotNull('declined_at')->where('declined_at', '>=', $ab)
             ->whereNull('accepted_at')
             ->whereNull('zas_austragen_exported_at')
             ->where(fn ($q) => $q->whereNotNull('zas_exported_at')->orWhereNotNull('zas_entered_at')->orWhereNotNull('zas_assignment_id'))
-            ->whereHas('shift', fn ($q) => $q
-                ->whereNotNull('dispoposten_id')->where('dispoposten_id', '!=', '')
-                ->when($teamId > 0, fn ($q2) => $q2->whereHas('request', fn ($r) => $r->where('team_id', $teamId)))
-                ->whereHas('event', fn ($e) => $e
-                    ->whereNotNull('einsatz_ref')->where('einsatz_ref', '!=', '')
-                    ->when($einsatzRef !== '', fn ($e2) => $e2->where('einsatz_ref', $einsatzRef))))
-            ->whereHas('offer.employee', fn ($q) => $q
-                ->whereNotNull('personnel_number')->where('personnel_number', '!=', '')
-                ->where(fn ($t) => $t->whereNull('is_test')->orWhere('is_test', false)))
+            ->whereHas('shift', fn ($q) => $q->whereDate('datum', '>=', now()->setTimezone('Europe/Berlin')->toDateString()))
             ->orderBy('id')
             ->get();
 
         $aus = [];
         foreach ($zeilen as $z) {
-            if ($z->shift === null || $z->shift->event === null || $z->offer?->employee === null) {
+            if (!self::austragenGehtRaus($z, $ab, $teamId, $einsatzRef)) {
                 continue;
-            }
-            if (!ZasAustragenSchalter::gehtAutomatisch($ab, true, $z->shift->datum, $z->declined_at)) {
-                continue; // Tag lag schon vor der Austragung: Handarbeit in ZAS
             }
             $pnr = trim((string) $z->offer->employee->personnel_number);
             $projekt = trim((string) $z->shift->event->einsatz_ref);
             $posten = trim((string) $z->shift->dispoposten_id);
-            if ($pnr === '' || $projekt === '' || $posten === '' || !ZasPersonnelNumber::hasPrefix($pnr)) {
-                continue;
-            }
             $aus[] = [
                 'id'         => (int) $z->id,
                 'schluessel' => self::schluessel((int) $z->offer->rec_employee_id, $posten, $z->shift->datum->format('Y-m-d')),
@@ -335,22 +375,36 @@ class ZasDispoBookingExport
     }
 
     /**
-     * Austragung beanspruchen: bedingt auf die fuehrende Zeile (noch ausgetragen, 1 noch nicht raus) —
-     * eine gleichzeitige Ruecknahme (DispoJobZusageAustragen::zuruecknehmen) gewinnt oder verliert ganz.
+     * Austragung beanspruchen (Review 01.12.): in EINER Transaktion alle Zeilen der Buchung sperren (aufsteigende
+     * ID, wie DispoJobZusageAustragen), dann pruefen, dass fuer Person/Posten/Tag keine Zusage mehr steht, und
+     * alle Zeilen in einem UPDATE markieren. Eine gleichzeitige Ruecknahme wartet so entweder auf den Abruf
+     * (sieht dann den Marker und schickt die Buchung neu) oder gewinnt (dann geht keine 1 raus).
      *
      * @param array<string, mixed> $row
      */
     private function austragenBeanspruchen(array $row, CarbonInterface $jetzt): bool
     {
-        $offen = fn ($q) => $q->where('declined_reason', DispoJobZusageAustragen::GRUND)->whereNull('accepted_at')->whereNull('zas_austragen_exported_at');
-        $n = $offen(RecDispoJobOfferShift::query()->whereKey((int) $row['id']))->update(['zas_austragen_exported_at' => $jetzt]);
-        if ($n !== 1) {
-            return false;
-        }
         $ids = array_values(array_unique(array_map('intval', (array) ($row['ids'] ?? [$row['id']]))));
-        $offen(RecDispoJobOfferShift::query()->whereIn('id', $ids))->update(['zas_austragen_exported_at' => $jetzt]);
+        sort($ids);
 
-        return true;
+        return (bool) \Illuminate\Support\Facades\DB::connection((new RecDispoJobOfferShift())->getConnectionName())->transaction(function () use ($ids, $row, $jetzt) {
+            $zeilen = RecDispoJobOfferShift::query()->whereIn('id', $ids)->orderBy('id')->lockForUpdate()
+                ->with(['shift:id,datum,dispoposten_id', 'offer:id,rec_employee_id'])->get();
+            $fuehrend = $zeilen->firstWhere('id', (int) $row['id']);
+            $offen = fn ($z) => $z->declined_reason === DispoJobZusageAustragen::GRUND && $z->accepted_at === null && $z->zas_austragen_exported_at === null;
+            if ($fuehrend === null || !$offen($fuehrend) || $fuehrend->shift === null || $fuehrend->offer === null) {
+                return false;
+            }
+            $posten = trim((string) $fuehrend->shift->dispoposten_id);
+            $aktiv = $this->aktiveSchluessel([(int) $fuehrend->offer->rec_employee_id], [$posten]);
+            if (isset($aktiv[self::schluessel((int) $fuehrend->offer->rec_employee_id, $posten, $fuehrend->shift->datum->format('Y-m-d'))])) {
+                return false; // inzwischen wieder zugesagt: ZAS soll die Buchung behalten
+            }
+            $markieren = $zeilen->filter($offen)->pluck('id')->all();
+            RecDispoJobOfferShift::query()->whereIn('id', $markieren)->update(['zas_austragen_exported_at' => $jetzt]);
+
+            return true;
+        });
     }
 
     /**

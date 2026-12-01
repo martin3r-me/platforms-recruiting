@@ -268,7 +268,7 @@ final class DispoJobZusageAustragenTest extends TestCase
 
     // ---- Austragen an ZAS (Sebastian 01.12.2026) ----
 
-    public function test_hinweis_automatisch_nur_mit_schalter_und_in_zas(): void
+    public function test_hinweis_ohne_schalter_oder_ohne_zas_daten_heisst_von_hand(): void
     {
         [$r, $s] = $this->anfrage(RecDispoJobRequest::MODUS_ZUERST, 5);
         $inZas = $this->zusage($r, $s, null, ['zas_exported_at' => now()]);
@@ -278,14 +278,14 @@ final class DispoJobZusageAustragenTest extends TestCase
         $this->assertFalse($aus['automatisch'], 'Schalter aus');
         $this->assertSame(DispoJobZusageAustragen::IN_ZAS_TEXT, DispoJobZusageAustragen::zasHinweis($aus));
 
+        // Schalter an, aber die Schicht hat keinen Posten: die 1 ginge nie raus → weiter „von Hand“
         Container::getInstance()->instance(ZasAustragenSchalter::class, new AustragenSchalterAttrappe(now()->subDay()));
         $this->assertSame(DispoJobZusageAustragen::OK, DispoJobZusageAustragen::zuruecknehmen($r, (int) $inZas->id));
         $an = DispoJobZusageAustragen::ausfuehren($r, (int) $inZas->id, 1);
-        $this->assertTrue($an['automatisch']);
-        $this->assertSame(DispoJobZusageAustragen::AUTOMATISCH_TEXT, DispoJobZusageAustragen::zasHinweis($an));
+        $this->assertFalse($an['automatisch']);
+        $this->assertSame(DispoJobZusageAustragen::IN_ZAS_TEXT, DispoJobZusageAustragen::zasHinweis($an));
 
         $ohne = DispoJobZusageAustragen::ausfuehren($r, (int) $nichtInZas->id, 1);
-        $this->assertFalse($ohne['automatisch']);
         $this->assertSame('', DispoJobZusageAustragen::zasHinweis($ohne), 'nicht in ZAS: kein Hinweis');
     }
 
@@ -302,6 +302,7 @@ final class DispoJobZusageAustragenTest extends TestCase
         foreach (['zas_exported_at', 'zas_entered_at', 'zas_entered_by_user_id', 'zas_assignment_id', 'zas_austragen_exported_at'] as $feld) {
             $this->assertNull($z->{$feld}, $feld . ' geleert: der nächste Abruf liefert die Buchung neu');
         }
+        $this->assertNotNull($z->zas_neu_ab, 'ältere Einbuchungen aus ZAS sind die gelöschte');
     }
 
     public function test_ruecknahme_vor_dem_abholen_laesst_zas_in_ruhe(): void
