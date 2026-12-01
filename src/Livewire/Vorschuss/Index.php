@@ -16,7 +16,7 @@ use Platform\Recruiting\Services\Zeit\ZeitAnzeige;
 
 /**
  * Vorschüsse im HCM (Clara 20.11.2026): Anforderungen freigeben, kürzen oder ablehnen, selbst einen
- * Vorschuss anlegen, die gebündelten SEPA-Dateien herunterladen und als bezahlt abhaken (Markus).
+ * Vorschuss anlegen, die gebündelten SEPA-Dateien herunterladen — damit gelten sie als bezahlt (Markus 01.12.2026).
  * Nur mit eigener Anmeldung — Eventzugang und Schulungskonten nie (Routen-Sperre + Prüfung hier).
  */
 class Index extends Component
@@ -122,6 +122,8 @@ class Index extends Component
                 'summe'   => self::euro((int) $l->summe_cent),
                 'bezahlt' => $l->bezahlt_at === null ? null : (ZeitAnzeige::ortszeit($l->bezahlt_at)?->format('d.m.Y') . ' · ' . $l->bezahlt_von),
                 'verworfen' => $l->verworfen_at === null ? null : (ZeitAnzeige::ortszeit($l->verworfen_at)?->format('d.m.Y') . ' · ' . $l->verworfen_von),
+                // Hat ZAS schon etwas daraus abgeholt, geht Verwerfen nicht mehr (Korrektur dann in ZAS).
+                'bei_zas' => RecVorschuss::query()->where('rec_vorschuss_lauf_id', $l->id)->whereNotNull('zas_exported_at')->exists(),
             ])->all();
     }
 
@@ -205,23 +207,6 @@ class Index extends Component
         $this->ergebnis($status, 'Angelegt und freigegeben – kommt mit der nächsten SEPA-Datei.');
     }
 
-    public function bezahlt(int $laufId): void
-    {
-        $this->pruefeZugang();
-        $l = $this->imTeam(RecVorschussLauf::query())->find($laufId);
-        if ($l === null) {
-            return;
-        }
-        $status = app(VorschussLaeufe::class)->bezahlt($l, $this->wer());
-        $this->meldung = match ($status) {
-            'ok' => 'Als bezahlt abgehakt.',
-            'schon' => 'War schon als bezahlt abgehakt.',
-            'verworfen' => 'Die Datei ist verworfen und kann nicht mehr bezahlt werden.',
-            default => 'Das geht gerade nicht.',
-        };
-        unset($this->laeufe);
-    }
-
     /** Datei verwerfen (von der Bank abgelehnt o. ä.): die Vorschüsse darin kommen in den nächsten Lauf. */
     public function verwerfen(int $laufId): void
     {
@@ -233,7 +218,7 @@ class Index extends Component
         $status = app(VorschussLaeufe::class)->verwerfen($l, $this->wer());
         $this->meldung = match ($status) {
             'ok' => 'Datei verworfen – die Vorschüsse kommen in die nächste Datei.',
-            'bezahlt' => 'Die Datei ist schon als bezahlt abgehakt.',
+            'bei_zas' => 'ZAS hat Vorschüsse aus dieser Datei schon abgeholt – bitte in ZAS korrigieren.',
             'schon' => 'War schon verworfen.',
             default => 'Das geht gerade nicht.',
         };
@@ -258,6 +243,16 @@ class Index extends Component
         if ($l === null) {
             return null;
         }
+        // Markus 01.12.2026: „Status automatisch setzen, wenn ich die Daten hole“ — Herunterladen = bezahlt.
+        // Verworfene Dateien gibt es nicht mehr zum Herunterladen.
+        $status = app(VorschussLaeufe::class)->bezahlt($l, $this->wer());
+        if ($status === 'verworfen' || $status === 'weg') {
+            $this->meldung = 'Die Datei ist verworfen.';
+            unset($this->laeufe);
+
+            return null;
+        }
+        unset($this->laeufe);
         $datei = SepaUeberweisung::kennung('Vorschuss-' . $l->firma . '-' . (ZeitAnzeige::ortszeit($l->created_at)?->format('Y-m-d-Hi') ?? $l->id)) . '.xml';
         $inhalt = (string) $l->datei;
 

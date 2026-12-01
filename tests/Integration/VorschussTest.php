@@ -441,7 +441,71 @@ class VorschussTest extends ZeitTestCase
         $this->assertCount(1, $neu, 'kommt in den nächsten Lauf');
         $this->assertNotSame($lauf->nachricht_id, $neu[0]->nachricht_id);
         $this->assertSame('ok', $l->bezahlt($neu[0], 'Markus'));
-        $this->assertSame('bezahlt', $l->verwerfen($neu[0]->fresh(), 'Markus'));
+        $this->assertSame(RecVorschuss::BEZAHLT, $v->fresh()->status);
+
+        // Seit 01.12.2026 heißt Herunterladen „bezahlt“. Lehnt die Bank ab, darf noch verworfen werden,
+        // solange ZAS nichts abgeholt hat: zurück auf freigegeben, in den nächsten Lauf.
+        $this->assertSame('ok', $l->verwerfen($neu[0]->fresh(), 'Markus'));
+        $this->assertSame([RecVorschuss::FREIGEGEBEN, null], [$v->fresh()->status, $v->fresh()->rec_vorschuss_lauf_id]);
+        $this->assertSame([], (new \Platform\Recruiting\Services\Zas\ZasVorschussExport())->ermitteln(), 'nichts mehr für ZAS');
+
+        $dritter = $l->erzeugen(now()->addMinutes(2))['laeufe'];
+        $this->assertCount(1, $dritter);
+        $this->assertSame('ok', $l->bezahlt($dritter[0], 'Markus'));
+        Capsule::table('rec_vorschuesse')->where('id', $v->id)->update(['zas_exported_at' => now()]);
+        $this->assertSame('bei_zas', $l->verwerfen($dritter[0]->fresh(), 'Markus'), 'ZAS hat schon abgezogen → Korrektur in ZAS');
+        $this->assertSame(RecVorschuss::BEZAHLT, $v->fresh()->status);
+        $this->assertNull($dritter[0]->fresh()->verworfen_at);
+    }
+
+    /** Markus 01.12.2026: „Status automatisch setzen, wenn ich die Daten hole“ — der Knopf Herunterladen setzt bezahlt. */
+    public function test_herunterladen_setzt_bezahlt(): void
+    {
+        $this->ma(901, 'RG901');
+        Capsule::table('rec_employees')->where('id', 901)->update(['iban' => 'DE89370400440532013000']);
+        $v = $this->freigegeben(901, 'RG', 6000);
+        $lauf = $this->laeufe()->erzeugen(now())['laeufe'][0];
+
+        $c = \Illuminate\Container\Container::getInstance();
+        $auth = new class implements \Illuminate\Contracts\Auth\Factory {
+            public function guard($name = null) { return $this; }
+            public function shouldUse($name) {}
+            public function user(): object { return (object) ['id' => 7, 'name' => 'Markus Test', 'email' => 'markus@test.de']; }
+            public function id(): int { return 7; }
+        };
+        $c->instance('auth', $auth);
+        $c->instance(\Illuminate\Contracts\Auth\Factory::class, $auth);
+        $memo = new \ReflectionProperty(\Platform\Recruiting\Services\Zas\Dispo\DispoAccess::class, 'memo');
+        $memo->setValue(null, [\Platform\Recruiting\Services\Zas\Dispo\DispoAccess::SETTING_EVENT_ONLY => [], \Platform\Recruiting\Services\Zas\Dispo\DispoAccess::SETTING_TRAINING_LEADER => []]);
+        $antworten = $this->createMock(\Illuminate\Contracts\Routing\ResponseFactory::class);
+        $antworten->method('streamDownload')->willReturnCallback(fn ($cb, $name) => new \Symfony\Component\HttpFoundation\StreamedResponse($cb));
+        $c->instance(\Illuminate\Contracts\Routing\ResponseFactory::class, $antworten);
+        $c->instance(VorschussEinstellungen::class, $this->einst);
+        try {
+            $antwort = (new \Platform\Recruiting\Livewire\Vorschuss\Index())->herunterladen((int) $lauf->id);
+            $this->assertInstanceOf(\Symfony\Component\HttpFoundation\StreamedResponse::class, $antwort, 'Datei wird ausgeliefert');
+            $this->assertNotNull($lauf->fresh()->bezahlt_at);
+            $this->assertSame('Markus Test', $lauf->fresh()->bezahlt_von);
+            $this->assertSame(RecVorschuss::BEZAHLT, $v->fresh()->status);
+
+            // Zweites Herunterladen: bleibt bezahlt, nichts doppelt
+            (new \Platform\Recruiting\Livewire\Vorschuss\Index())->herunterladen((int) $lauf->id);
+            $this->assertSame(RecVorschuss::BEZAHLT, $v->fresh()->status);
+
+            // Verworfene Datei gibt es nicht mehr
+            $l2 = $this->laeufe();
+            $v2 = $this->freigegeben(901, 'RG', 1000);
+            $lauf2 = $l2->erzeugen(now()->addMinute())['laeufe'][0];
+            $this->assertSame('ok', $l2->verwerfen($lauf2, 'Markus'));
+            $this->assertNull((new \Platform\Recruiting\Livewire\Vorschuss\Index())->herunterladen((int) $lauf2->id));
+            $this->assertNull($lauf2->fresh()->bezahlt_at);
+            $this->assertSame(RecVorschuss::FREIGEGEBEN, $v2->fresh()->status);
+        } finally {
+            $memo->setValue(null, []);
+            foreach (['auth', \Illuminate\Contracts\Auth\Factory::class, \Illuminate\Contracts\Routing\ResponseFactory::class, VorschussEinstellungen::class] as $k) {
+                $c->forgetInstance($k);
+            }
+        }
     }
 
     public function test_zurueckziehen_nur_freigegeben_und_nicht_im_lauf(): void

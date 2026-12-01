@@ -1,6 +1,6 @@
 {{--
     Vorschüsse (Clara/Markus 20.11.2026): Anforderungen aus dem Portal freigeben, kürzen oder ablehnen,
-    selbst einen Vorschuss anlegen, SEPA-Dateien herunterladen und als bezahlt abhaken.
+    selbst einen Vorschuss anlegen, SEPA-Dateien herunterladen (damit gelten sie als bezahlt, Markus 01.12.2026).
 --}}
 @php
     $zeilen = in_array($tab, ['offen', 'freigegeben', 'verlauf'], true) ? $this->zeilen : [];
@@ -52,10 +52,8 @@
                                     @if ($l['verworfen'] === null)
                                         <button type="button" wire:click="herunterladen({{ $l['id'] }})" class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50">Herunterladen</button>
                                     @endif
-                                    @if ($l['bezahlt'] === null && $l['verworfen'] === null)
-                                        <button type="button" wire:click="bezahlt({{ $l['id'] }})" wire:confirm="Datei bei der Bank hochgeladen? Alle Vorschüsse darin gelten dann als bezahlt."
-                                                class="rounded border border-gray-300 px-2 py-1 text-xs hover:bg-gray-50">Als bezahlt abhaken</button>
-                                        <button type="button" wire:click="verwerfen({{ $l['id'] }})" wire:confirm="Datei verwerfen? Die Vorschüsse darin kommen in die nächste Datei. Nur, wenn diese Datei NICHT bei der Bank hochgeladen wurde."
+                                    @if ($l['verworfen'] === null && !$l['bei_zas'])
+                                        <button type="button" wire:click="verwerfen({{ $l['id'] }})" wire:confirm="Datei verwerfen? Nur, wenn sie NICHT bei der Bank hochgeladen oder von der Bank abgelehnt wurde. Die Vorschüsse darin kommen in die nächste Datei."
                                                 class="rounded border border-gray-300 px-2 py-1 text-xs text-red-700 hover:bg-gray-50">Verwerfen</button>
                                     @endif
                                 </td>

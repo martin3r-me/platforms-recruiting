@@ -11,7 +11,7 @@ use Platform\Recruiting\Services\Zeit\ZeitAnzeige;
 /**
  * Bündelt die freigegebenen Vorschüsse je Firma zu einer SEPA-Datei (Markus 11.11.2026: „hier immer eine
  * gebündelte Datei final an mich senden um Uhrzeit 17 Uhr täglich“). Die Datei wird beim Erzeugen
- * festgehalten; Markus lädt sie im HCM herunter, bei der Bank hoch und hakt den Lauf als bezahlt ab.
+ * festgehalten; Markus lädt sie im HCM herunter — damit gilt der Lauf als bezahlt (Markus 01.12.2026) — und bei der Bank hoch.
  *
  * Ein Vorschuss steckt in höchstens einem Lauf. Ohne gültige IBAN des Mitarbeiters bleibt er
  * freigegeben liegen und steht als Problem in der Hinweis-Mail.
@@ -158,7 +158,8 @@ class VorschussLaeufe
     }
 
     /**
-     * Datei verwerfen (z. B. von der Bank abgelehnt oder fehlerhaft): nur solange sie nicht bezahlt ist. Die Vorschüsse
+     * Datei verwerfen (z. B. von der Bank abgelehnt oder fehlerhaft): solange ZAS noch keinen Vorschuss daraus abgeholt hat
+     * (`bei_zas`), auch wenn sie durch das Herunterladen schon als bezahlt gilt. Die Vorschüsse
      * darin sind wieder freigegeben und kommen in den nächsten Lauf; der Lauf bleibt als verworfen sichtbar.
      */
     public function verwerfen(RecVorschussLauf $lauf, string $wer): string
@@ -168,11 +169,19 @@ class VorschussLaeufe
             if ($frisch === null) {
                 return 'weg';
             }
-            if ($frisch->bezahlt_at !== null) {
-                return 'bezahlt';
-            }
             if ($frisch->verworfen_at !== null) {
                 return 'schon';
+            }
+            if ($frisch->bezahlt_at !== null) {
+                // Seit 01.12.2026 gilt die Datei mit dem Herunterladen als bezahlt (Markus). Lehnt die Bank sie danach ab,
+                // darf sie noch verworfen werden — aber nur, solange ZAS keinen Vorschuss daraus abgeholt hat.
+                // Zeilen sperren: ein gleichzeitiger ZAS-Abruf (bedingter UPDATE) wartet, bis hier entschieden ist.
+                $zeilen = RecVorschuss::query()->where('rec_vorschuss_lauf_id', $frisch->id)->orderBy('id')->lockForUpdate()->get(['id', 'zas_exported_at']);
+                if ($zeilen->contains(fn ($v) => $v->zas_exported_at !== null)) {
+                    return 'bei_zas';
+                }
+                RecVorschuss::query()->where('rec_vorschuss_lauf_id', $frisch->id)->where('status', RecVorschuss::BEZAHLT)
+                    ->update(['status' => RecVorschuss::FREIGEGEBEN]);
             }
             $frisch->update(['verworfen_at' => now(), 'verworfen_von' => mb_substr($wer, 0, 120)]);
             RecVorschuss::query()->where('rec_vorschuss_lauf_id', $frisch->id)->where('status', RecVorschuss::FREIGEGEBEN)
@@ -182,7 +191,7 @@ class VorschussLaeufe
         });
     }
 
-    /** Markus hat die Datei bei der Bank hochgeladen: Lauf und alle Vorschüsse darin sind bezahlt. */
+    /** Markus hat die Datei heruntergeladen (Index::herunterladen): Lauf und alle Vorschüsse darin gelten als bezahlt. */
     public function bezahlt(RecVorschussLauf $lauf, string $wer): string
     {
         return DB::connection($lauf->getConnectionName())->transaction(function () use ($lauf, $wer) {
