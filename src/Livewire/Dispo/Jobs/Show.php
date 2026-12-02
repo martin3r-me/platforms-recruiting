@@ -724,6 +724,14 @@ class Show extends Component
         return view('recruiting::livewire.dispo.jobs.show', [
             'offen' => self::istOffen($this->vorgang),
             'toepfeLabels' => DispoJobRecipientPlanner::TOEPFE,
+            // Bestätigungsfrage vor dem Austragen (02.12.2026): bei eingeschaltetem Schalter nicht mehr „bitte in ZAS austragen“.
+            'austragenAutomatisch' => (function (): bool {
+                try {
+                    return app(\Platform\Recruiting\Services\Zas\Dispo\Jobs\ZasAustragenSchalter::class)->aktiv();
+                } catch (\Throwable) {
+                    return false;
+                }
+            })(),
         ])->layout('platform::layouts.app');
     }
 }

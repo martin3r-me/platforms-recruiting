@@ -680,9 +680,15 @@
                                             @php
                                                 // Spec 2026-11-20 Punkt 2: Platz wird frei, die Person bekommt die Schicht nicht noch einmal.
                                                 $zInZas = $z->zas_assignment_id !== null || $z->zas_exported_at !== null || $z->zas_entered_at !== null;
+                                                // Schalter an und Tag nicht vorbei: geht in aller Regel automatisch (die genaue Regel prüft
+                                                // ZasDispoBookingExport::austragenGehtRaus; die Meldung nach dem Klick sagt es genau).
+                                                $zasAuto = ($austragenAutomatisch ?? false) && $s->datum !== null
+                                                    && $s->datum->format('Y-m-d') >= now('Europe/Berlin')->toDateString();
                                                 $austragenText = $maName . ' austragen? Der Platz ist dann wieder frei und die nächste Welle bietet ihn wieder an. '
                                                     . $maName . ' bekommt diese Schicht nicht noch einmal angeboten.'
-                                                    . ($zInZas ? ' Die Zusage steht schon in ZAS — bitte dort auch austragen.' : '');
+                                                    . ($zInZas ? ($zasAuto
+                                                        ? ' Die Zusage steht schon in ZAS — die Austragung geht mit dem nächsten Abruf automatisch an ZAS, bitte dort nicht von Hand austragen.'
+                                                        : ' Die Zusage steht schon in ZAS — bitte dort auch austragen.') : '');
                                             @endphp
                                             <button type="button" wire:click="austragen({{ $z->id }})" wire:confirm="{{ $austragenText }}" wire:loading.attr="disabled"
                                                     class="rounded border border-red-200 px-1.5 py-0.5 text-xs text-red-700 hover:bg-red-50">Zusage austragen</button>

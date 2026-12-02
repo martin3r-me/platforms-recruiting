@@ -15,6 +15,20 @@ final class DispoJobsRunde2WiringTest extends TestCase
         return (string) file_get_contents(dirname(__DIR__, 2) . '/' . $rel);
     }
 
+    /** 02.12.2026: Die Frage VOR dem Austragen sagt bei eingeschaltetem Schalter nicht mehr „bitte in ZAS austragen“. */
+    public function test_austragen_frage_kennt_den_zas_schalter(): void
+    {
+        $src = self::datei('src/Livewire/Dispo/Jobs/Show.php');
+        $this->assertStringContainsString("'austragenAutomatisch' =>", $src);
+        $this->assertStringContainsString('ZasAustragenSchalter::class)->aktiv()', $src);
+
+        $view = self::datei('resources/views/livewire/dispo/jobs/show.blade.php');
+        $this->assertStringContainsString('$zasAuto = ($austragenAutomatisch ?? false)', $view);
+        $this->assertStringContainsString('geht mit dem nächsten Abruf automatisch an ZAS, bitte dort nicht von Hand austragen.', $view);
+        // Handarbeit nur noch im Zweig ohne Automatik
+        $this->assertMatchesRegularExpression('/\$zasAuto\s*\?\s*\'[^\']*automatisch[^\']*\'\s*:\s*\'[^\']*bitte dort auch austragen/', $view);
+    }
+
     public function test_rueckmeldungen_laden_die_entscheidungshilfe_einmal_fuer_alle(): void
     {
         $src = self::datei('src/Livewire/Dispo/Jobs/Show.php');

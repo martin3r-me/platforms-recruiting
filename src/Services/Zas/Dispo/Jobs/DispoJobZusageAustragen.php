@@ -53,7 +53,7 @@ final class DispoJobZusageAustragen
     ];
 
     public const IN_ZAS_TEXT = 'Die Zusage steht schon in ZAS (übergeben oder eingetragen) — bitte dort auch austragen.';
-    public const AUTOMATISCH_TEXT = 'Die Zusage steht schon in ZAS — die Austragung geht automatisch an ZAS, bitte dort nicht von Hand austragen.';
+    public const AUTOMATISCH_TEXT = 'Die Zusage steht schon in ZAS — die Austragung geht mit dem nächsten Abruf automatisch an ZAS, bitte dort nicht von Hand austragen.';
 
     /** Hinweis nach dem Austragen: von Hand in ZAS austragen oder geht automatisch. */
     public static function zasHinweis(array $ergebnis): string
