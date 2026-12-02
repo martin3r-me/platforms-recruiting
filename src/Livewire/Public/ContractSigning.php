@@ -467,7 +467,7 @@ class ContractSigning extends Component
                 return;
             }
 
-            $employee->update($attributes);
+            \Platform\Recruiting\Services\AktenVerlauf::als(\Platform\Recruiting\Services\AktenVerlauf::PORTAL, fn () => $employee->update($attributes), 'Erklärung beim Vertrag');
         } catch (\Throwable $e) {
             Log::warning('[ContractSigning] Arbeitgeber-Erklaerung nicht uebernommen', [
                 'contract_id' => $contract->id,

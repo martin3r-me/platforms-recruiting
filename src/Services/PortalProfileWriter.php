@@ -251,7 +251,8 @@ final class PortalProfileWriter
         }
 
         $employee->anstellungsFolgen = [];
-        $employee->update($updates);
+        // Verlauf der Akte: diese Aenderung kommt vom Mitarbeiter selbst.
+        AktenVerlauf::als(AktenVerlauf::PORTAL, fn () => $employee->update($updates));
 
         // Eloquent schreibt gar nicht erst, wenn nichts dirty ist — dann gibt
         // es auch keine Aenderung zu melden (und updated_at bleibt stehen).

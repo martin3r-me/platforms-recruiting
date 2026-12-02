@@ -148,7 +148,9 @@ class ZasEmployeeFileIntake
         // gesetzt und wir schickten ZAS eine signierte URL auf das Bild
         // zurueck, das ZAS uns gerade gegeben hat. Ein bereits gesetzter Marker
         // bleibt unangetastet — er stammt aus einer echten HR-Aenderung.
+        $alteDatei = DB::table('rec_employees')->where('id', $employee->id)->value($column);
         DB::table('rec_employees')->where('id', $employee->id)->update([$column => $fileId]);
+        \Platform\Recruiting\Services\AktenVerlauf::schreibe((int) $employee->id, [$column => ['old' => $alteDatei, 'new' => $fileId]], \Platform\Recruiting\Services\AktenVerlauf::ZAS);
 
         // Nachweis nachziehen (30.10.2026) — sonst bliebe ein Vermerk aus der
         // alten Akte bzw. "fehlt" im Portal stehen. Fehler kippen den Eingang nicht.

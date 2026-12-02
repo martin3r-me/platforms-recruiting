@@ -1717,9 +1717,12 @@ class Show extends Component
             // Anstellungen (Markus 12.10.2026, E7/E8) laeuft im Beobachter;
             // er legt das echte Ergebnis an der Instanz ab.
             $employee->anstellungsFolgen = [];
+            $nachweisVorher = array_intersect_key($employee->getRawOriginal(), array_flip(\Platform\Recruiting\Services\NachweisSpaltenSpiegel::spalten()));
             $employee->update($updates);
             $folgen = $employee->anstellungsFolgen;
             $changesCount++;
+            // Gueltig-bis in die andere Akte der Person (Fall Konde, 02.12.2026).
+            $spiegelHinweis = $this->nachweisSpiegeln($employee, $nachweisVorher);
             // Geaendertes "gueltig bis" gilt auch fuer den Nachweis (30.10.2026).
             $geaendert = array_values(array_filter(\Platform\Recruiting\Support\ProofTypes::legacyExpiryColumnsAll(), fn ($c) => $employee->wasChanged($c)));
             foreach (\Platform\Recruiting\Services\NachweisAusAltspalten::codesFuerAblaufSpalten($geaendert) as $code) {
@@ -1740,6 +1743,7 @@ class Show extends Component
         // Folge der Kundenentscheidung, nicht still (Markus 12.10.2026).
         $hinweis = \Platform\Recruiting\Services\AnstellungsRegeln::hinweisHr($folgen);
         $this->flash = 'Aenderungen gespeichert.' . ($hinweis !== '' ? ' ' . $hinweis : '')
+            . (($spiegelHinweis ?? '') !== '' ? ' ' . $spiegelHinweis : '')
             . (($nachweisOk ?? true) ? '' : ' Das Gültig-bis-Datum wurde aber nicht in den Nachweis im Portal übernommen. Bitte an den Support melden.');
         $this->loadFieldValues($employee->fresh());
         unset($this->employee);
@@ -1784,16 +1788,41 @@ class Show extends Component
                     'user_id' => auth()->id(),
                 ]
             );
+            $nachweisVorher = [$employeeField => $employee->getRawOriginal($employeeField)];
             $employee->update([$employeeField => (int) $result['id']]);
             // Nachweis nachziehen (30.10.2026): sonst wusste das Portal nichts
             // vom HR-Upload ("fehlt" bzw. altes Datum aus der alten Akte).
             $ok = $this->nachweisNachziehen(fn ($n) => $n->nachDatei($employee->fresh(), $employeeField, (int) $result['id'], 'hr', auth()->id()));
-            $this->flash = $ok ? "Datei hochgeladen." : "Datei hochgeladen — der Nachweis im Portal wurde aber nicht aktualisiert. Bitte an den Support melden.";
+            // Datei in die andere Akte der Person (Fall Konde, 02.12.2026).
+            $spiegelHinweis = $this->nachweisSpiegeln($employee, $nachweisVorher);
+            $this->flash = ($ok ? "Datei hochgeladen." : "Datei hochgeladen — der Nachweis im Portal wurde aber nicht aktualisiert. Bitte an den Support melden.")
+                . ($spiegelHinweis !== '' ? ' ' . $spiegelHinweis : '');
         } catch (\Throwable $e) {
             $this->flash = 'Upload-Fehler: ' . $e->getMessage();
         }
         $this->{$propertyName} = null;
         unset($this->employee);
+    }
+
+    /**
+     * Datum/Datei eines Nachweises in die andere Akte der Person uebernehmen
+     * (NachweisSpaltenSpiegel). Ein Fehler kippt das Speichern nicht.
+     *
+     * @param array<string,mixed> $vorher Spalte => Wert vor dem Speichern
+     */
+    private function nachweisSpiegeln(\Platform\Recruiting\Models\RecEmployee $employee, array $vorher): string
+    {
+        try {
+            return \Platform\Recruiting\Services\NachweisSpaltenSpiegel::hinweis(
+                app(\Platform\Recruiting\Services\NachweisSpaltenSpiegel::class)->nachAenderung($employee, $vorher)
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[Recruiting] Nachweis nicht in die andere Akte uebernommen', [
+                'employee_id' => $employee->id, 'error' => $e->getMessage(),
+            ]);
+
+            return 'Der Wert wurde aber nicht in die andere Akte der Person übernommen. Bitte an den Support melden.';
+        }
     }
 
     /**

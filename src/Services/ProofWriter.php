@@ -137,6 +137,21 @@ final class ProofWriter
             $update[$ablaufSpalte] = $proof->valid_until?->toDateString();
         }
 
+        // Verlauf der Akte (02.12.2026): der Spiegel laeuft am Beobachter vorbei.
+        $vorher = DB::table('rec_employees')->whereIn('id', $employeeIds)->get(array_merge(['id'], array_keys($update)));
         DB::table('rec_employees')->whereIn('id', $employeeIds)->update($update);
+        $quelle = match ((string) $proof->uploaded_via) {
+            'employee' => AktenVerlauf::PORTAL,
+            'hr'       => AktenVerlauf::HR,
+            'zas'      => AktenVerlauf::ZAS,
+            default    => AktenVerlauf::SYSTEM,
+        };
+        foreach ($vorher as $zeile) {
+            $aenderungen = [];
+            foreach ($update as $spalte => $neu) {
+                $aenderungen[$spalte] = ['old' => $zeile->{$spalte}, 'new' => $neu];
+            }
+            AktenVerlauf::schreibe((int) $zeile->id, $aenderungen, $quelle, 'Nachweis ' . $code . ' Fassung ' . $proof->version);
+        }
     }
 }

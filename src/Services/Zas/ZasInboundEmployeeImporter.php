@@ -477,7 +477,10 @@ class ZasInboundEmployeeImporter
             $marker = DB::table('rec_employees')->where('id', $existing->id)->value('zas_changed_at');
 
             if ($changes !== []) {
-                $existing->ensureHrData()->fill($changes)->save();
+                \Platform\Recruiting\Services\AktenVerlauf::als(
+                    \Platform\Recruiting\Services\AktenVerlauf::ZAS,
+                    fn () => $existing->ensureHrData()->fill($changes)->save(),
+                );
             }
 
             // Ueberschriebene Stammdaten (ZAS-Bestand) in DERSELBEN direkten
@@ -507,9 +510,17 @@ class ZasInboundEmployeeImporter
                 $employeeUpdate['updated_at'] = now();
             }
 
+            // Verlauf (02.12.2026): der Direkt-Update laeuft am Beobachter
+            // vorbei — was ZAS an dieser Akte ueberschreibt, bleibt nachlesbar.
+            $vorher = (array) DB::table('rec_employees')->where('id', $existing->id)->first(array_keys($employeeUpdate));
             DB::table('rec_employees')
                 ->where('id', $existing->id)
                 ->update($employeeUpdate);
+            $verlauf = [];
+            foreach ($employeeUpdate as $feld => $neu) {
+                $verlauf[$feld] = ['old' => $vorher[$feld] ?? null, 'new' => $neu];
+            }
+            \Platform\Recruiting\Services\AktenVerlauf::schreibe((int) $existing->id, $verlauf, \Platform\Recruiting\Services\AktenVerlauf::ZAS);
 
             // RG-Anstellung von ZAS (de)aktiviert oder Firma nachgetragen
             // (Final-Review F3): Der Direkt-Update oben umgeht den Observer,

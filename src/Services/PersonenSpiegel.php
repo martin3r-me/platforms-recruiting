@@ -67,7 +67,7 @@ class PersonenSpiegel
 
         self::$laeuft = true;
         try {
-            return DB::transaction(fn () => $this->schreibe($geschwister, $werte, $markerSetzen, $lohnVerfolgen, $nurInLeere, $offeneMarkerAuslassen));
+            return DB::transaction(fn () => $this->schreibe($geschwister, $werte, $markerSetzen, $lohnVerfolgen, $nurInLeere, $offeneMarkerAuslassen, (int) $quelle->id));
         } finally {
             self::$laeuft = false;
         }
@@ -117,10 +117,16 @@ class PersonenSpiegel
                 // Test-MA nie markieren: Marker nur ueber die is_test-Bedingung setzen.
                 $marker = $update['zas_changed_at'] ?? null;
                 unset($update['zas_changed_at']);
+                $vorher = (array) DB::table('rec_employees')->where('id', $id)->first(array_keys($update));
                 DB::table('rec_employees')->where('id', $id)->update($update);
                 if ($marker !== null) {
                     DB::table('rec_employees')->where('id', $id)->where('is_test', false)->update(['zas_changed_at' => $marker]);
                 }
+                $aenderungen = [];
+                foreach ($update as $feld => $neu) {
+                    $aenderungen[$feld] = ['old' => $vorher[$feld] ?? null, 'new' => $neu];
+                }
+                AktenVerlauf::schreibe((int) $id, $aenderungen, AktenVerlauf::SPIEGEL, 'Paarung mit Akte #' . ($id === $neueId ? $bestehendeId : $neueId));
             }
         });
     }
@@ -131,7 +137,7 @@ class PersonenSpiegel
      * @param list<string> $nurInLeere
      * @return list<int>
      */
-    private function schreibe(array $ids, array $werte, bool $markerSetzen, bool $lohnVerfolgen, array $nurInLeere, bool $offeneMarkerAuslassen): array
+    private function schreibe(array $ids, array $werte, bool $markerSetzen, bool $lohnVerfolgen, array $nurInLeere, bool $offeneMarkerAuslassen, int $quelleId = 0): array
     {
         $beschrieben = [];
         $zeilen = DB::table('rec_employees')->whereIn('id', $ids)->orderBy('id')
@@ -174,6 +180,8 @@ class PersonenSpiegel
             if ($lohnVerfolgen) {
                 RecEmployeeExportObserver::verfolgeLohn((int) $zeile->id, $zeile->team_id !== null ? (int) $zeile->team_id : null, $aenderungen);
             }
+            // Verlauf: der Spiegel schreibt am Beobachter vorbei, also hier ausdruecklich.
+            AktenVerlauf::schreibe((int) $zeile->id, $aenderungen, AktenVerlauf::SPIEGEL, 'aus Akte #' . $quelleId);
             $beschrieben[] = (int) $zeile->id;
         }
 

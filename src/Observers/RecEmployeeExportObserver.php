@@ -141,6 +141,17 @@ class RecEmployeeExportObserver
     public static function register(): void
     {
         RecEmployee::updated(static function (RecEmployee $employee): void {
+            // Verlauf der Akte (Sebastian 02.12.2026): jede Aenderung an einem
+            // gefuehrten Feld bleibt nachlesbar. Steht VOR allen anderen
+            // Bloecken, damit ein Fehler dort den Verlauf nicht verhindert.
+            self::safelyRun(function () use ($employee): void {
+                $aenderungen = [];
+                foreach (array_keys($employee->getChanges()) as $feld) {
+                    $aenderungen[$feld] = ['old' => $employee->getRawOriginal($feld), 'new' => $employee->getAttributes()[$feld] ?? null];
+                }
+                \Platform\Recruiting\Services\AktenVerlauf::schreibe((int) $employee->id, $aenderungen);
+            }, 'rec_employee.updated.verlauf', $employee->id);
+
             self::safelyRun(function () use ($employee): void {
                 $changes = array_keys($employee->getChanges());
                 $relevant = array_intersect($changes, self::RELEVANT_EMPLOYEE_FIELDS);
@@ -229,6 +240,17 @@ class RecEmployeeExportObserver
         });
 
         RecEmployeeHrData::saved(static function (RecEmployeeHrData $hr): void {
+            self::safelyRun(function () use ($hr): void {
+                if (!$hr->rec_employee_id || $hr->wasRecentlyCreated) {
+                    return;
+                }
+                $aenderungen = [];
+                foreach (array_keys($hr->getChanges()) as $feld) {
+                    $aenderungen['hr.' . $feld] = ['old' => $hr->getRawOriginal($feld), 'new' => $hr->getAttributes()[$feld] ?? null];
+                }
+                \Platform\Recruiting\Services\AktenVerlauf::schreibe((int) $hr->rec_employee_id, $aenderungen);
+            }, 'rec_employee_hr_data.saved.verlauf', $hr->rec_employee_id);
+
             self::safelyRun(function () use ($hr): void {
                 $changes = array_keys($hr->getChanges());
                 $relevant = array_intersect($changes, self::RELEVANT_HR_FIELDS);

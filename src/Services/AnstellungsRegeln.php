@@ -179,7 +179,7 @@ class AnstellungsRegeln
             return [];
         }
 
-        DB::transaction(function () use ($folgen, $markerSetzen, $lohnVerfolgen) {
+        DB::transaction(function () use ($folgen, $markerSetzen, $lohnVerfolgen, $quelle) {
             foreach ($folgen as $folge) {
                 $update = [];
                 foreach ($folge['aenderungen'] as $feld => $w) {
@@ -200,6 +200,8 @@ class AnstellungsRegeln
                 if ($lohnVerfolgen) {
                     RecEmployeeExportObserver::verfolgeLohn($folge['id'], $folge['team_id'], $folge['aenderungen']);
                 }
+                // Verlauf: geschrieben wird am Beobachter vorbei, also hier ausdruecklich.
+                AktenVerlauf::schreibe((int) $folge['id'], $folge['aenderungen'], AktenVerlauf::REGEL, 'Folge aus Akte #' . $quelle->id);
             }
         });
 
@@ -277,6 +279,7 @@ class AnstellungsRegeln
         if ($marker !== null) {
             DB::table('rec_employees')->where('id', $neueId)->where('is_test', false)->update(['zas_changed_at' => $marker]);
         }
+        AktenVerlauf::schreibe($neueId, $aenderungen, AktenVerlauf::REGEL, 'neue Anstellung');
 
         return [[
             'id'          => $neueId,

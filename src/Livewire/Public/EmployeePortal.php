@@ -411,7 +411,7 @@ class EmployeePortal extends Component
             return;
         }
 
-        $employee->update($updates);
+        \Platform\Recruiting\Services\AktenVerlauf::als(\Platform\Recruiting\Services\AktenVerlauf::PORTAL, fn () => $employee->update($updates));
         $this->editFlash = 'Aenderungen gespeichert.';
 
         // State refreshen damit die Anzeige der gespeicherten Werte
@@ -503,7 +503,7 @@ class EmployeePortal extends Component
                     'user_id' => null,
                 ]
             );
-            $employee->update([$employeeField => (int) $result['id']]);
+            \Platform\Recruiting\Services\AktenVerlauf::als(\Platform\Recruiting\Services\AktenVerlauf::PORTAL, fn () => $employee->update([$employeeField => (int) $result['id']]));
             $this->editFlash = "{$allowed[$employeeField]['label']} hochgeladen.";
         } catch (\Throwable $e) {
             $this->editFlash = 'Upload-Fehler: ' . $e->getMessage();
