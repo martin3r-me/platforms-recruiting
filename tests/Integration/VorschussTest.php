@@ -112,6 +112,48 @@ class VorschussTest extends ZeitTestCase
         return (int) $a->id;
     }
 
+    private function lohnAmEinsatz(int $assignmentId, ?float $lohn): void
+    {
+        Capsule::table('rec_dispo_assignments')->where('id', $assignmentId)
+            ->update(['source_meta' => json_encode($lohn === null ? ['verrechnungssatz' => 27.49] : ['verrechnungssatz' => 27.49, 'lohn' => $lohn])]);
+    }
+
+    /** Lohn je Einsatz (Olaf 02.12.2026): jede Stunde mit dem Lohn ihres Einsatzes, nie der Verrechnungssatz. */
+    public function test_lohn_je_einsatz(): void
+    {
+        $e = $this->ma(); // Grundlohn 13,90 + 1,10 = 15 €
+        $this->lohnAmEinsatz($this->schicht(901, '2026-11-05', 300), 17.0);   // Runner
+        $this->lohnAmEinsatz($this->schicht(901, '2026-11-06', 300), 18.0);   // Supervisor
+
+        $r = $this->rechner()->rechne($e, now());
+        $this->assertSame(14000, $r['grenzeCent'], '(5 h × 17 € + 5 h × 18 €) × 80 % = 140 € (mit Grundlohn wären es 120 €)');
+        $this->assertSame([1750, 1500], [$r['stundenlohnCent'], $r['grundlohnCent']], 'Anzeige: Ø 17,50 €');
+    }
+
+    public function test_lohn_je_einsatz_fehlt_dann_grundlohn(): void
+    {
+        $e = $this->ma();
+        $this->lohnAmEinsatz($this->schicht(901, '2026-11-05', 300), null);   // ohne Lohn → 15 €
+        $this->lohnAmEinsatz($this->schicht(901, '2026-11-06', 300), 18.0);
+        $this->lohnAmEinsatz($this->schicht(901, '2026-11-07', 60), 0.0);     // 0 zählt als fehlend → 15 €
+
+        $r = $this->rechner()->rechne($e, now());
+        $this->assertSame(14400, $r['grenzeCent'], '(5 × 15 + 5 × 18 + 1 × 15) × 80 % = 144 €');
+    }
+
+    /** Über der Stundengrenze zählen die günstigsten Stunden (Sebastian 02.12.2026). */
+    public function test_stundengrenze_nimmt_die_guenstigsten_stunden(): void
+    {
+        $e = $this->ma();
+        $this->lohnAmEinsatz($this->schicht(901, '2026-11-05', 300), 18.0);
+        $this->lohnAmEinsatz($this->schicht(901, '2026-11-06', 300), 16.0);
+        Capsule::table('rec_employee_hr_data')->where('rec_employee_id', 901)->update(['zas_max_stunden_monat' => 7]);
+
+        $r = $this->rechner()->rechne($e->fresh(), now());
+        $this->assertSame([600, 420], [$r['minuten'], $r['gezaehltMinuten']]);
+        $this->assertSame(9200, $r['grenzeCent'], '(5 h × 16 € + 2 h × 18 €) × 80 % = 92,80 € → volle Euro 92 € (die teuren zuerst wären 99 €)');
+    }
+
     public function test_regelpause_zaehlt_nicht_mit(): void
     {
         $e = $this->ma();

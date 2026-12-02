@@ -3,6 +3,7 @@
 namespace Platform\Recruiting\Services\Vorschuss;
 
 use Carbon\CarbonImmutable;
+use Platform\Recruiting\Models\RecDispoAssignment;
 use Platform\Recruiting\Models\RecEmployee;
 use Platform\Recruiting\Models\RecEmployeeHrData;
 use Platform\Recruiting\Models\RecVorschuss;
@@ -23,8 +24,8 @@ use Platform\Recruiting\Zeit\ZeitRechner;
  *
  *   Basis     = erledigte Stunden des Monats (Ortszeit, Tag des Einsatzes), höchstens die maximale
  *               Stundenzahl laut ZAS, × Stundenlohn
- *   Stundenlohn = Grundlohn + Zuschlag laut ZAS (EINE Stelle — kommt der Lohn je Einsatz von Olaf,
- *                 wird nur stundenlohnCent() geändert)
+ *   Stundenlohn = je Einsatz der Lohn laut ZAS-Dispo-Lieferung (seit 02.12.2026); fehlt er, Grundlohn + Zuschlag.
+ *                 Über der Stundengrenze zählen die günstigsten Stunden.
  *   Grenze    = Basis × 80 % (Steuerklasse 6: 70 %), abgerundet auf volle Euro
  *   verfügbar = Grenze − Vorschüsse des Monats (nicht abgelehnt) − Wäsche-Abzüge des Monats
  *               − offene Überzahlung aus Vormonaten (von Clara in der Akte gepflegt)
@@ -124,20 +125,43 @@ class VorschussRechner
             ->whereDate('tag', '>=', $start)->whereDate('tag', '<=', $ende)
             ->get();
 
+        // Lohn je Einsatz (Olaf 02.12.2026, 15. Spalte im {Dispo}-Block → source_meta.lohn): jede Stunde zählt mit dem
+        // Lohn IHRES Einsatzes, wie ZAS es rechnet (Clara 20.11.: „ZAS berücksichtigt … den Lohn pro Einsatz, z. B. als
+        // TL 30 €/h“). Fehlt er am Einsatz, gilt Grundlohn + Zuschlag.
+        $einsatzLohn = $this->einsatzLohnCent($eintraege->pluck('bezug_id')->map(fn ($id) => (int) $id)->unique()->values()->all());
+
         $minuten = 0;
+        $stunden = []; // je Eintrag: [Minuten, Cent je Stunde]
         foreach ($eintraege as $z) {
             $anwesend = ZeitRechner::anwesendMinuten($z->kommen_at, $z->gehen_at);
             $pause = ZeitRechner::pauseMinuten($z->pause_minuten === null ? null : (int) $z->pause_minuten, $anwesend, $this->regeln);
-            $minuten += (int) ZeitRechner::arbeitsMinuten($anwesend, $pause);
+            $m = (int) ZeitRechner::arbeitsMinuten($anwesend, $pause);
+            $minuten += $m;
+            $stunden[] = [$m, $einsatzLohn[(int) $z->bezug_id] ?? $lohn];
         }
 
         // Stundengrenze je Monat laut ZAS (Werkstudent 80 h …): mehr Stunden werden im Lohnlauf geschoben,
         // dürfen also keinen Vorschuss tragen (Clara 20./30.11.2026). 0/leer = keine Grenze.
+        // Über der Grenze zählen die GÜNSTIGSTEN Stunden (Sebastian 02.12.2026): welche Stunden ZAS schiebt, wissen
+        // wir nicht — so ist der Vorschuss in keinem Fall zu hoch.
         $max = (int) ($hr?->zas_max_stunden_monat ?? 0);
         $gezaehlt = $max > 0 ? min($minuten, $max * 60) : $minuten;
+        usort($stunden, fn ($a, $b) => $a[1] <=> $b[1]);
+        $rest = $gezaehlt;
+        $basis = 0; // Cent × Minuten
+        foreach ($stunden as [$m, $cent]) {
+            $nimm = min($m, $rest);
+            $basis += $nimm * $cent;
+            $rest -= $nimm;
+            if ($rest <= 0) {
+                break;
+            }
+        }
+        // Anzeige: mittlerer Stundenlohn der gezählten Stunden (bei einheitlichem Lohn genau dieser).
+        $mittel = $gezaehlt > 0 ? intdiv($basis, $gezaehlt) : $lohn;
 
         // Volle Euro: kein Cent-Gefummel bei Teilbeträgen, immer zugunsten der Firma abgerundet.
-        $grenze = intdiv(intdiv($gezaehlt * $lohn * $prozent, 60 * 100), 100) * 100;
+        $grenze = intdiv(intdiv($basis * $prozent, 60 * 100), 100) * 100;
 
         $vorschuesse = 0;
         foreach (RecVorschuss::query()->where('rec_employee_id', $e->id)->where('monat', $monat)->whereIn('status', RecVorschuss::ZAEHLT)->get() as $v) {
@@ -157,7 +181,8 @@ class VorschussRechner
             'minuten'         => $minuten,
             'gezaehltMinuten' => $gezaehlt,
             'maxStunden'      => $max > 0 ? $max : null,
-            'stundenlohnCent' => $lohn,
+            'stundenlohnCent' => $mittel,
+            'grundlohnCent'   => $lohn,
             'prozent'         => $prozent,
             'grenzeCent'      => $grenze,
             'vorschuesseCent' => $vorschuesse,
@@ -167,6 +192,28 @@ class VorschussRechner
             // Mehr ausgezahlt als die Grenze erlaubt (z. B. erledigte Stunden später wieder geöffnet und gekürzt).
             'ueberzogenCent'  => max(0, $vorschuesse + $waesche - $grenze),
         ];
+    }
+
+    /**
+     * Lohn je Einsatz in Cent (rec_dispo_assignments.source_meta.lohn), nur Werte > 0.
+     *
+     * @param list<int> $ids
+     * @return array<int, int> Einbuchung → Cent je Stunde
+     */
+    private function einsatzLohnCent(array $ids): array
+    {
+        if ($ids === []) {
+            return [];
+        }
+        $out = [];
+        foreach (RecDispoAssignment::query()->whereIn('id', $ids)->get(['id', 'source_meta']) as $a) {
+            $wert = ((array) ($a->source_meta ?? []))['lohn'] ?? null;
+            if (is_numeric($wert) && (float) $wert > 0) {
+                $out[(int) $a->id] = (int) round((float) $wert * 100);
+            }
+        }
+
+        return $out;
     }
 
     /** Grundlohn + Zuschlag laut ZAS in Cent; 0 = nicht gepflegt (ZAS liefert bei frischen MA oft 0/0). */
