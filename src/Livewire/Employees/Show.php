@@ -625,6 +625,30 @@ class Show extends Component
     }
 
     /**
+     * Verlauf der Akte (02.12.2026): letzte Aenderungen an gefuehrten Feldern
+     * dieser Anstellung, fuer die Leiste „Aktivitaeten“.
+     */
+    #[Computed]
+    public function aktenVerlauf(): array
+    {
+        $emp = $this->employee();
+        if (!$emp) {
+            return [];
+        }
+        $namen = [];
+        foreach ($emp->editableFieldsFlat() as $feld => $meta) {
+            $namen[$feld] = (string) ($meta['label'] ?? $feld);
+        }
+        foreach ($this->hrFieldGroups() as $felder) {
+            foreach ($felder as $feld => $meta) {
+                $namen['hr.' . $feld] = (string) ($meta['label'] ?? $feld);
+            }
+        }
+
+        return \Platform\Recruiting\Support\AktenVerlaufAnzeige::zeilen((int) $emp->id, $namen);
+    }
+
+    /**
      * Unterschriebene Vertraege DIESER Anstellung (Spec Vertrag an der
      * Anstellung §3.4) — der Token gehoert dem Menschen, die Menge der
      * Anstellung. Kein Rueckfall auf den Bewerber: der zeigte bei zwei

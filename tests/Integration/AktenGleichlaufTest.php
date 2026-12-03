@@ -119,6 +119,23 @@ class AktenGleichlaufTest extends TestCase
         $this->assertSame(0, AktenVerlauf::schreibe($this->akte(), ['birth_date' => ['old' => '1990-01-01 00:00:00', 'new' => '1990-01-01'], 'city' => ['old' => '', 'new' => null]]));
     }
 
+    public function test_anzeige_zeigt_lesbare_namen_datum_weg_und_neueste_zuerst(): void
+    {
+        $rg = $this->akte(['work_permit_valid_until' => '2026-11-21', 'city' => 'Alt', 'fiktionsbescheinigung_back_file_id' => null]);
+        RecEmployee::find($rg)->update(['work_permit_valid_until' => '2026-12-21']);
+        AktenVerlauf::als(AktenVerlauf::PORTAL, fn () => RecEmployee::find($rg)->update(['city' => 'Neu', 'fiktionsbescheinigung_back_file_id' => 9759]));
+
+        $z = \Platform\Recruiting\Support\AktenVerlaufAnzeige::zeilen($rg, ['city' => 'Ort']);
+
+        $nachFeld = array_column($z, null, 'feld');
+        $this->assertSame(['21.11.2026', '21.12.2026', 'System'], [$nachFeld['Arbeitsgenehmigung bis']['alt'], $nachFeld['Arbeitsgenehmigung bis']['neu'], $nachFeld['Arbeitsgenehmigung bis']['weg']]);
+        $this->assertSame(['Alt', 'Neu', 'Mitarbeiter (Portal)'], [$nachFeld['Ort']['alt'], $nachFeld['Ort']['neu'], $nachFeld['Ort']['weg']]);
+        $datei = array_values(array_filter($z, fn ($e) => str_contains($e['feld'], '(Datei)')))[0];
+        $this->assertSame(['leer', 'Datei #9759'], [$datei['alt'], $datei['neu']]);
+        $this->assertSame('Arbeitsgenehmigung bis', $z[count($z) - 1]['feld'], 'aelteste Aenderung steht zuletzt');
+        $this->assertSame([], \Platform\Recruiting\Support\AktenVerlaufAnzeige::zeilen($this->akte()));
+    }
+
     // ---- Spiegel der Nachweis-Spalten -------------------------------------
 
     public function test_fall_konde_verlaengerung_landet_in_der_anderen_akte_ohne_marker(): void

@@ -960,6 +960,7 @@
                     ? 'Keine Aktivitäten verfügbar'
                     : 'Zu diesem Mitarbeiter ist keine Bewerbung verknüpft — es gibt hier keine Vorgeschichte.',
             ])
+            @include('recruiting::livewire.employees._verlauf', ['verlauf' => $this->aktenVerlauf])
         </x-ui-page-sidebar>
     </x-slot>
 </x-ui-page>
