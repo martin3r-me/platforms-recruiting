@@ -92,18 +92,10 @@ final class IfsgBelehrungsStand
      */
     public function geschwister(RecEmployee $employee): array
     {
-        if (!$employee->exists) {
+        $zeilen = $this->geschwisterZeilen($employee);
+        if ($zeilen->isEmpty()) {
             return [];
         }
-        $ids = array_values(array_filter($this->akten($employee), fn (int $id) => $id !== (int) $employee->id));
-        if ($ids === []) {
-            return [];
-        }
-
-        // Eine Test-Akte liefert nie den Stand eines echten Menschen (und umgekehrt).
-        $zeilen = DB::table('rec_employees')->whereIn('id', $ids)
-            ->where('is_test', (bool) $employee->getAttribute('is_test'))->orderBy('id')
-            ->get(['id', 'rec_applicant_id', 'infection_protection_instructed_at', 'infection_protection_valid_until']);
         $vertraege = self::vertraegeAm($zeilen->pluck('rec_applicant_id')->filter()->map(fn ($id) => (int) $id)->all());
 
         $aus = [];
@@ -117,6 +109,36 @@ final class IfsgBelehrungsStand
         }
 
         return $aus;
+    }
+
+    /**
+     * Die anderen Akten des Menschen mit ihren Belehrungs-Feldern. Eine
+     * Test-Akte liefert nie den Stand eines echten Menschen (und umgekehrt).
+     *
+     * @return \Illuminate\Support\Collection<int, object>
+     */
+    public function geschwisterZeilen(RecEmployee $employee): \Illuminate\Support\Collection
+    {
+        if (!$employee->exists) {
+            return collect();
+        }
+        $ids = array_values(array_filter($this->akten($employee), fn (int $id) => $id !== (int) $employee->id));
+        if ($ids === []) {
+            return collect();
+        }
+
+        return DB::table('rec_employees')->whereIn('id', $ids)
+            ->where('is_test', (bool) $employee->getAttribute('is_test'))->orderBy('id')
+            ->get(['id', 'personnel_number', 'is_active', 'rec_applicant_id', 'infection_protection_instructed_at', 'infection_protection_valid_until']);
+    }
+
+    /** Ende einer Belehrung fuer den VERGLEICH: "gueltig bis", sonst "belehrt am" + 2 Jahre. */
+    public static function ende(mixed $am, mixed $bis): ?string
+    {
+        $bis = self::tag($bis);
+        $am = self::tag($am);
+
+        return $bis ?? ($am !== null ? self::plusJahre($am) : null);
     }
 
     /**

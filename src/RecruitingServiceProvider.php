@@ -39,6 +39,7 @@ class RecruitingServiceProvider extends ServiceProvider
                 \Platform\Recruiting\Console\Commands\SwitchPortalVersion::class,
                 \Platform\Recruiting\Console\Commands\PersonendatenAbgleich::class,
                 \Platform\Recruiting\Console\Commands\NachweisdatenAbgleich::class,
+                \Platform\Recruiting\Console\Commands\IfsgBelehrungAbgleich::class,
                 \Platform\Recruiting\Console\Commands\SeedDemoEmployees::class,
                 \Platform\Recruiting\Console\Commands\KontoZuruecksetzen::class,
                 \Platform\Recruiting\Console\Commands\SitzungenAufraeumen::class,

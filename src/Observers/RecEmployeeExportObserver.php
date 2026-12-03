@@ -227,6 +227,23 @@ class RecEmployeeExportObserver
                     ->spiegele($employee, $geaendert, markerSetzen: true, lohnVerfolgen: true, nurInLeere: $erstbefuellung);
             }, 'rec_employee.updated.spiegel', $employee->id);
 
+            // IfSG-Belehrung (03.12.2026): die beiden Felder sollen in allen
+            // Akten des Menschen gleich stehen — eigene Regel (spaeteres
+            // gewinnt, Vertrag zaehlt mit), deshalb nicht im PersonenSpiegel.
+            // Kein Marker an der anderen Akte: diese hier ist markiert und
+            // schickt den Stand der Person.
+            self::safelyRun(function () use ($employee): void {
+                $felder = \Platform\Recruiting\Services\IfsgBelehrungsSpiegel::FELDER;
+                if (array_intersect(array_keys($employee->getChanges()), $felder) === []) {
+                    return;
+                }
+                $vorher = [];
+                foreach ($felder as $feld) {
+                    $vorher[$feld] = $employee->getRawOriginal($feld);
+                }
+                app(\Platform\Recruiting\Services\IfsgBelehrungsSpiegel::class)->nachAenderung($employee, $vorher);
+            }, 'rec_employee.updated.ifsg_spiegel', $employee->id);
+
             // Regeln zwischen den Anstellungen (Kundenentscheidung Markus
             // 12.10.2026, E7/E8): Steuerklasse 1-5 hier -> Schwester 6,
             // Hauptarbeitgeber hier -> Schwester Nebenarbeitgeber. EINE
