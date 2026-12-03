@@ -176,41 +176,76 @@ public function test_krankenkasse_wird_nie_gespiegelt(): void
         $this->assertSame('2027-05-01', \Platform\Recruiting\Support\PersonenFelder::normalisiere('first_aider_valid_until', '2027-05-01 00:00:00'));
     }
 
-    /** Clara 03.12.2026: Infektionsschutz ist in ZAS zwischen den Akten verknuepft. */
-    public function test_infektionsschutz_wird_gespiegelt_mit_marker(): void
+    /** Clara 03.12.2026: die Erstbescheinigung gehoert dem Menschen. */
+    public function test_erstbescheinigung_wird_gespiegelt_mit_marker(): void
     {
         $p = $this->person();
         $rg = $this->akte(['rec_person_id' => $p]);
-        $ma = $this->akte(['rec_person_id' => $p, 'infection_protection_valid_until' => '2026-11-30']);
+        $ma = $this->akte(['rec_person_id' => $p]);
 
         $ids = (new PersonenSpiegel())->spiegele(RecEmployee::find($rg), [
             'has_infection_protection_certificate' => true,
             'infection_protection_first_issued_at' => '2025-03-01',
-            'infection_protection_instructed_at'   => '2026-12-01',
-            'infection_protection_valid_until'     => '2028-12-01',
         ], true, true);
 
         $this->assertSame([$ma], $ids);
         $z = $this->zeile($ma);
         $this->assertSame(1, (int) $z->has_infection_protection_certificate);
         $this->assertSame('2025-03-01', substr((string) $z->infection_protection_first_issued_at, 0, 10));
-        $this->assertSame('2026-12-01', substr((string) $z->infection_protection_instructed_at, 0, 10));
-        $this->assertSame('2028-12-01', substr((string) $z->infection_protection_valid_until, 0, 10));
-        $this->assertNotNull($z->zas_changed_at, 'echte Aenderung: Schwester geht an ZAS');
+        $this->assertNotNull($z->zas_changed_at, 'neues Datum: Schwester geht an ZAS');
     }
 
-    public function test_infektionsschutz_gleiches_datum_mit_uhrzeit_ist_keine_aenderung(): void
+    public function test_erstbescheinigung_gleiches_datum_mit_uhrzeit_ist_keine_aenderung(): void
     {
         $p = $this->person();
         $rg = $this->akte(['rec_person_id' => $p]);
-        $ma = $this->akte(['rec_person_id' => $p, 'infection_protection_valid_until' => '2028-12-01 00:00:00', 'has_infection_protection_certificate' => 1]);
+        $ma = $this->akte(['rec_person_id' => $p, 'infection_protection_first_issued_at' => '2025-03-01 00:00:00', 'has_infection_protection_certificate' => 0]);
 
         $ids = (new PersonenSpiegel())->spiegele(RecEmployee::find($rg), [
-            'infection_protection_valid_until' => '2028-12-01', 'has_infection_protection_certificate' => true,
+            'infection_protection_first_issued_at' => '2025-03-01', 'has_infection_protection_certificate' => false,
+        ], true, true);
+
+        $this->assertSame([], $ids, 'Datum mit Uhrzeit und Nein gegen 0 sind gleich');
+        $this->assertNull($this->zeile($ma)->zas_changed_at);
+    }
+
+    /**
+     * Der Haken steht in keiner Export-Spalte (ZAS bekommt "vorhanden" aus
+     * dem Datum abgeleitet). Allein gespiegelt darf er die Schwester nicht
+     * an ZAS schicken — sonst ginge ein geliefertes "Ja" ohne Datum als
+     * "Nein" zurueck.
+     */
+    public function test_haken_allein_setzt_an_der_schwester_keinen_marker(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p]);
+        $ma = $this->akte(['rec_person_id' => $p]);
+
+        $ids = (new PersonenSpiegel())->spiegele(RecEmployee::find($rg), ['has_infection_protection_certificate' => true], true, true);
+
+        $this->assertSame([$ma], $ids);
+        $this->assertSame(1, (int) $this->zeile($ma)->has_infection_protection_certificate);
+        $this->assertNull($this->zeile($ma)->zas_changed_at);
+    }
+
+    /**
+     * IfSG-Belehrung bleibt je Akte: eine leere Spalte heisst dort "rechne
+     * aus dem IfSG-Vertrag dieser Akte", ein gespiegeltes Datum wuerde das
+     * verdecken.
+     */
+    public function test_ifsg_belehrung_bleibt_je_akte(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p]);
+        $ma = $this->akte(['rec_person_id' => $p]);
+
+        $ids = (new PersonenSpiegel())->spiegele(RecEmployee::find($rg), [
+            'infection_protection_instructed_at' => '2026-05-01', 'infection_protection_valid_until' => '2028-05-01',
         ], true, true);
 
         $this->assertSame([], $ids);
-        $this->assertNull($this->zeile($ma)->zas_changed_at);
+        $this->assertNull($this->zeile($ma)->infection_protection_valid_until);
+        $this->assertNull($this->zeile($ma)->infection_protection_instructed_at);
     }
 
     /**
@@ -222,7 +257,9 @@ public function test_krankenkasse_wird_nie_gespiegelt(): void
         $jeAkte = [
             'company', 'cost_center', 'personnel_number', 'tax_class', 'is_main_employer', 'other_employer',
             'health_insurance', 'zuschlag_manuell', 'is_active',
+            'employed_since', 'employment_ended_at', 'kurzfristig', 'rec_position_id',
             'beschaftigungsort', 'art_der_tatigkeit', 'umfang_der_tatigkeit',
+            'infection_protection_instructed_at', 'infection_protection_valid_until',
         ];
         $this->assertSame([], array_values(array_intersect(\Platform\Recruiting\Support\PersonenFelder::SPIEGELN, $jeAkte)));
     }

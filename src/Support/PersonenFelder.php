@@ -36,19 +36,34 @@ final class PersonenFelder
         // (ProofWriter spiegelt die Altspalte schon selbst).
         'is_first_aider', 'first_aider_valid_until',
         // Clara 03.12.2026 (Fall Konde): in ZAS ist zwischen den Akten alles
-        // verknuepft, was nicht ausdruecklich je Gesellschaft gilt. Der
-        // Infektionsschutz stand nicht auf ihrer Ausnahmeliste, lief bei uns
-        // aber noch je Akte. (Die Datei der Erstbescheinigung spiegelt der
-        // Nachweis-Weg, nicht diese Liste.)
+        // verknuepft, was nicht ausdruecklich je Gesellschaft gilt. Die
+        // Erstbescheinigung nach Infektionsschutzgesetz gehoert dem Menschen.
+        // (Die Datei dazu spiegelt der Nachweis-Weg, nicht diese Liste.)
+        //
+        // BEWUSST NICHT hier: infection_protection_instructed_at und
+        // infection_protection_valid_until (IfSG-Belehrung). Eine leere
+        // Spalte heisst dort nicht "kein Wert": der ZAS-Export rechnet dann
+        // aus dem unterschriebenen IfSG-Vertrag DIESER Akte
+        // (ZasEmployeeFieldResolver). Ein gespiegeltes aelteres Datum wuerde
+        // diesen Rueckfall dauerhaft verdecken (Review 03.12.2026).
         'has_infection_protection_certificate', 'infection_protection_first_issued_at',
-        'infection_protection_instructed_at', 'infection_protection_valid_until',
     ];
 
     public const DATUM = [
         'birth_date', 'identity_card_valid_until', 'first_aider_valid_until',
-        'infection_protection_first_issued_at', 'infection_protection_instructed_at', 'infection_protection_valid_until',
+        'infection_protection_first_issued_at',
     ];
     public const BOOL  = ['is_main_employer', 'is_eu_citizen', 'is_first_aider', 'has_infection_protection_certificate'];
+
+    /**
+     * Gespiegelte Felder, die selbst in keiner Export-Spalte stehen: ZAS
+     * bekommt "InfekBeschVorhanden" aus dem Datum der Erstbescheinigung
+     * abgeleitet, nicht aus dem Haken. Aendert sich an der Schwester NUR so
+     * ein Feld, bekommt sie keinen Export-Marker — die Zeile truege nichts
+     * Neues, koennte aber ein von ZAS geliefertes "Ja" ohne Datum als "Nein"
+     * zurueckschicken (Review 03.12.2026).
+     */
+    public const OHNE_EIGENE_EXPORTSPALTE = ['has_infection_protection_certificate'];
 
     /**
      * Felder, die an der ANSTELLUNG haengen, nicht am Menschen: sie werden
