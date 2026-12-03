@@ -278,10 +278,13 @@ class ZasEmployeeFieldResolver
                 || SchoolCertificateFields::requiresCertificate($employee->employment_type)
             ),
             'AufenthaltGenehmigungErforderlich' => $this->boolLabel($this->hasAufenthaltOrGenehmigung($employee)),
-            // Gepflegtes Feld zuerst (ZAS-Bestand / HR), sonst wie bisher aus
-            // dem IfSG-Vertrag der Bewerbung (23.09.2026).
-            'FolgeBescheinigungAm'              => $this->formatDate($employee->infection_protection_instructed_at ?? $this->ifsgSignedAt($employee)),
-            'InfekGueltigBis'                   => $this->formatDate($employee->infection_protection_valid_until ?? $this->ifsgValidUntil($employee)),
+            // Stand des MENSCHEN, nicht dieser Akte: aus den Feldern und
+            // IfSG-Vertraegen aller seiner Akten gewinnt der spaeteste
+            // (IfsgBelehrungsStand, 03.12.2026). Vorher "Feld, sonst Vertrag
+            // dieser Akte" — die Schwester-Akte schickte dann einen aelteren
+            // Stand, und ZAS ueberschrieb damit beide.
+            'FolgeBescheinigungAm'              => $this->formatDate($this->ifsgStand($employee)['am']),
+            'InfekGueltigBis'                   => $this->formatDate($this->ifsgStand($employee)['bis']),
             'InfekBeschErforderlich'            => 'Ja',
             'InfekBeschVorhanden'               => $this->boolLabel($employee->infection_protection_first_issued_at !== null),
 
@@ -471,13 +474,52 @@ class ZasEmployeeFieldResolver
         }
     }
 
-    protected function ifsgValidUntil(RecEmployee $employee): ?Carbon
+    /** @var array<int, array{am:?string, bis:?string, quelle:?string, akte:?int}> */
+    private array $ifsgStandJeAkte = [];
+
+    /**
+     * IfSG-Belehrung, wie sie fuer den Menschen gilt (spaetester Stand aus
+     * allen Akten und Vertraegen). Je Akte einmal gerechnet — zwei Spalten
+     * lesen denselben Stand.
+     *
+     * @return array{am:?string, bis:?string, quelle:?string, akte:?int}
+     */
+    protected function ifsgStand(RecEmployee $employee): array
     {
-        $signed = $this->ifsgSignedAt($employee);
-        if (!$signed) {
-            return null;
+        $id = $employee->exists ? (int) $employee->id : null;
+        if ($id !== null && isset($this->ifsgStandJeAkte[$id])) {
+            return $this->ifsgStandJeAkte[$id];
         }
-        return $signed->copy()->addYears(2);
+
+        $kandidaten = [[
+            'am'     => $employee->infection_protection_instructed_at,
+            'bis'    => $employee->infection_protection_valid_until,
+            'quelle' => \Platform\Recruiting\Services\IfsgBelehrungsStand::FELD,
+            'akte'   => $id,
+        ]];
+        $unterschrieben = $this->ifsgSignedAt($employee);
+        if ($unterschrieben !== null) {
+            $kandidaten[] = \Platform\Recruiting\Services\IfsgBelehrungsStand::ausVertrag($unterschrieben, $id);
+        }
+        $stand = \Platform\Recruiting\Services\IfsgBelehrungsStand::waehle(
+            array_merge($kandidaten, $this->ifsgGeschwister($employee))
+        );
+
+        if ($id !== null) {
+            $this->ifsgStandJeAkte[$id] = $stand;
+        }
+
+        return $stand;
+    }
+
+    /**
+     * Felder und Vertraege der anderen Akten desselben Menschen.
+     *
+     * @return list<array{am:?string, bis:?string, quelle:string, akte:?int}>
+     */
+    protected function ifsgGeschwister(RecEmployee $employee): array
+    {
+        return (new \Platform\Recruiting\Services\IfsgBelehrungsStand())->geschwister($employee);
     }
 
     /**

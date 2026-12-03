@@ -350,6 +350,12 @@
                                 </div>
                             @endforeach
                         </div>
+                        @php
+                            $ifsgHinweisText = $section === 'Gesundheit' ? $this->ifsgHinweis : null;
+                        @endphp
+                        @if ($ifsgHinweisText !== null)
+                            <p class="mt-2 text-xs text-[var(--ui-muted)]">{{ $ifsgHinweisText }}</p>
+                        @endif
                     </div>
                 @endforeach
             </div>

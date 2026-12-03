@@ -625,6 +625,30 @@ class Show extends Component
     }
 
     /**
+     * IfSG-Belehrung, wie sie fuer den Menschen gilt (03.12.2026) — nur wenn
+     * sie von den beiden Feldern dieser Akte abweicht. Der Export schickt den
+     * Stand der Person, nicht den der Akte.
+     */
+    #[Computed]
+    public function ifsgHinweis(): ?string
+    {
+        $emp = $this->employee();
+        if (!$emp) {
+            return null;
+        }
+        try {
+            $stand = (new \Platform\Recruiting\Services\IfsgBelehrungsStand())->fuer($emp);
+
+            return \Platform\Recruiting\Services\IfsgBelehrungsStand::hinweis($stand, $emp);
+        } catch (\Throwable $e) {
+            // Ein Hinweis darf die Akte nie unbenutzbar machen.
+            \Illuminate\Support\Facades\Log::warning('[employee-show] IfSG-Hinweis fehlgeschlagen', ['employee_id' => (int) $emp->id, 'error' => $e->getMessage()]);
+
+            return null;
+        }
+    }
+
+    /**
      * Verlauf der Akte (02.12.2026): letzte Aenderungen an gefuehrten Feldern
      * dieser Anstellung, fuer die Leiste „Aktivitaeten“.
      */
