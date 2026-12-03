@@ -9,6 +9,17 @@ namespace Platform\Recruiting\Support;
  *
  * Kundenentscheidung Markus 12.10.2026: Steuerklasse, Haupt-/Nebenarbeitgeber
  * und Krankenkasse sind keine Personenfelder mehr (siehe JE_GESELLSCHAFT).
+ *
+ * Abgleich mit ZAS (Clara 03.12.2026): dort NICHT zwischen den Akten
+ * verknuepft sind Gesellschaft/Filiale/Kostenstelle, Personalnummer,
+ * Eintritt/Austritt/Befristet bis, Vertragsdatum/Vertrag zurueck, Auswahl
+ * Zeit (Anstellungsart), Status, Haupt-/Nebenarbeitgeber, Steuerklasse,
+ * Personengruppe/Vertrag/ANUe/Beitragsgruppenschluessel, Krankenkasse,
+ * Soll-/Maximalstunden, Tage erlaubt, Lohn/Lohnzuschlag/Faktor
+ * Urlaubsabgeltung. Keines davon darf in SPIEGELN stehen. "Krankenkasse"
+ * ist in ZAS die Meldestelle der Anstellung (Minijob = Knappschaft), die
+ * persoenliche Kasse heisst dort "Krankenkasse real" — dafuer haben wir
+ * noch kein eigenes Feld.
  */
 final class PersonenFelder
 {
@@ -24,10 +35,20 @@ final class PersonenFelder
         // Menschen, nicht der Gesellschaft. Der Schein laeuft als Nachweis
         // (ProofWriter spiegelt die Altspalte schon selbst).
         'is_first_aider', 'first_aider_valid_until',
+        // Clara 03.12.2026 (Fall Konde): in ZAS ist zwischen den Akten alles
+        // verknuepft, was nicht ausdruecklich je Gesellschaft gilt. Der
+        // Infektionsschutz stand nicht auf ihrer Ausnahmeliste, lief bei uns
+        // aber noch je Akte. (Die Datei der Erstbescheinigung spiegelt der
+        // Nachweis-Weg, nicht diese Liste.)
+        'has_infection_protection_certificate', 'infection_protection_first_issued_at',
+        'infection_protection_instructed_at', 'infection_protection_valid_until',
     ];
 
-    public const DATUM = ['birth_date', 'identity_card_valid_until', 'first_aider_valid_until'];
-    public const BOOL  = ['is_main_employer', 'is_eu_citizen', 'is_first_aider'];
+    public const DATUM = [
+        'birth_date', 'identity_card_valid_until', 'first_aider_valid_until',
+        'infection_protection_first_issued_at', 'infection_protection_instructed_at', 'infection_protection_valid_until',
+    ];
+    public const BOOL  = ['is_main_employer', 'is_eu_citizen', 'is_first_aider', 'has_infection_protection_certificate'];
 
     /**
      * Felder, die an der ANSTELLUNG haengen, nicht am Menschen: sie werden

@@ -62,6 +62,7 @@ trait SpiegelHarness
             '2026_06_05_000001_add_payroll_tracking_to_rec_employees',
             '2026_09_10_000001_add_person_key_to_rec_employees',
             '2026_09_23_000002_add_employer_fields_to_rec_employees',
+            '2026_09_23_000003_add_ifsg_instruction_to_rec_employees',
             '2026_09_28_000001_create_rec_persons_table',
             '2026_09_28_000002_add_rec_person_id_to_rec_employees',
             '2026_10_19_000002_add_zuschlag_manuell_to_rec_employees',
