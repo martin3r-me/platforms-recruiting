@@ -18,16 +18,28 @@ use Platform\Recruiting\Models\RecEmployee;
  * Regel, je Zielakte (die beiden Felder immer als EIN Paar):
  *  - gleich                              -> nichts
  *  - Ziel traegt noch den Stand, den die Quelle VOR der Aenderung hatte
- *    (beide liefen gleich)               -> uebernehmen, auch eine Korrektur
- *                                           nach unten
- *  - Ziel leer oder endet frueher        -> uebernehmen (spaeteres gewinnt)
- *    … ausser der eigene IfSG-Vertrag der Zielakte endet spaeter: dann
- *    bleibt das Feld, wie es ist (es gilt ohnehin der Vertrag)
+ *    (beide liefen gleich)               -> uebernehmen: auch eine Korrektur
+ *                                           nach unten und auch das Leeren
+ *                                           (sonst bliebe ein Tippfehler in
+ *                                           der anderen Akte stehen und ginge
+ *                                           weiter an ZAS)
+ *  - Ziel leer oder endet frueher        -> uebernehmen (spaeteres gewinnt),
+ *    aber nur ein VOLLSTAENDIGES Paar (am + gueltig bis): ein halbes wuerde
+ *    in der Zielakte aus deren altem Vertrag ergaenzt, und die Akten
+ *    schickten wieder Verschiedenes (Review 03.12.). Und nicht, wenn der
+ *    eigene IfSG-Vertrag der Zielakte spaeter endet — dann gilt der ohnehin.
+ *  - Ziel endet gleich, ist aber halb    -> mit dem vollstaendigen Paar ersetzen
  *  - Ziel endet spaeter                  -> bleibt stehen
  *
  * Kein Export-Marker an der Zielakte: die geaenderte Akte geht ueber den
  * Beobachter zu ZAS und schickt den Stand der Person, ZAS verknuepft selbst.
- * Leeren wird nicht uebernommen (keine Aussage).
+ * Geschrieben wird in alle Akten des Menschen, auch ausgeschiedene (wie
+ * PersonenSpiegel); der Bestands-Befehl nimmt als Ziel nur aktive.
+ *
+ * ZAS-Lieferungen schreiben am Beobachter vorbei (Query-Builder) und loesen
+ * hier nichts aus. Die Felder koennen danach kurz wieder abweichen; was an
+ * ZAS geht, bleibt richtig (IfsgBelehrungsStand), der Hinweis in der Akte
+ * zeigt es, der Bestands-Befehl gleicht es wieder an.
  */
 final class IfsgBelehrungsSpiegel
 {
@@ -58,8 +70,8 @@ final class IfsgBelehrungsSpiegel
         }
         $neu = self::paar($zeile->{self::AM}, $zeile->{self::BIS});
         $alt = self::paar($vorher[self::AM] ?? null, $vorher[self::BIS] ?? null);
-        if ($neu === [null, null] || $neu === $alt) {
-            return $ergebnis;   // geleert oder unveraendert
+        if ($neu === $alt) {
+            return $ergebnis;
         }
 
         $ziele = $this->stand->geschwisterZeilen($quelle);
@@ -90,8 +102,10 @@ final class IfsgBelehrungsSpiegel
      * @param  array{0:?string, 1:?string}|null $alt  Paar der Quelle vor der Aenderung (null = kein Vorher bekannt)
      * @param  object $ziel Zeile mit id und den beiden Feldern
      * @param  mixed  $zielVertragAm juengste Unterschrift des IfSG-Vertrags der Zielakte
+     * @param  bool   $mitZeitstempel updated_at mitschreiben; der Bestands-Befehl laesst es aus, weil
+     *         PersonGroupPlanner bei uneinigen Telefonnummern die zuletzt geaenderte Akte nimmt
      */
-    public function uebernehme(array $neu, ?array $alt, object $ziel, mixed $zielVertragAm, bool $schreiben, string $verlaufQuelle, string $verlaufHinweis): string
+    public function uebernehme(array $neu, ?array $alt, object $ziel, mixed $zielVertragAm, bool $schreiben, string $verlaufQuelle, string $verlaufHinweis, bool $mitZeitstempel = true): string
     {
         $dort = self::paar($ziel->{self::AM}, $ziel->{self::BIS});
         if ($dort === $neu) {
@@ -100,20 +114,27 @@ final class IfsgBelehrungsSpiegel
 
         $liefGleich = $alt !== null && $alt !== [null, null] && $dort === $alt;
         if (!$liefGleich) {
-            $endeNeu = IfsgBelehrungsStand::ende($neu[0], $neu[1]);
+            if ($neu[0] === null || $neu[1] === null) {
+                return self::BELASSEN;   // halbes oder leeres Paar wandert nur, wenn beide gleich liefen
+            }
+            $endeNeu = $neu[1];
             $endeDort = IfsgBelehrungsStand::ende($dort[0], $dort[1]);
-            if ($endeDort !== null && ($endeNeu === null || $endeDort >= $endeNeu)) {
-                return self::BELASSEN;   // dort steht schon gleich Spaetes oder Spaeteres
+            $dortVollstaendig = $dort[0] !== null && $dort[1] !== null;
+            if ($endeDort !== null && ($endeDort > $endeNeu || ($endeDort === $endeNeu && $dortVollstaendig))) {
+                return self::BELASSEN;   // dort steht Spaeteres, oder gleich Spaetes und vollstaendig
             }
             $vertrag = IfsgBelehrungsStand::ausVertrag($zielVertragAm, (int) $ziel->id);
-            if ($vertrag['bis'] !== null && ($endeNeu === null || $vertrag['bis'] > $endeNeu)) {
+            if ($vertrag['bis'] !== null && $vertrag['bis'] > $endeNeu) {
                 return self::BELASSEN;   // der eigene Vertrag der Zielakte gilt laenger
             }
         }
 
         if ($schreiben) {
-            DB::table('rec_employees')->where('id', $ziel->id)
-                ->update([self::AM => $neu[0], self::BIS => $neu[1], 'updated_at' => now()]);
+            $update = [self::AM => $neu[0], self::BIS => $neu[1]];
+            if ($mitZeitstempel) {
+                $update['updated_at'] = now();
+            }
+            DB::table('rec_employees')->where('id', $ziel->id)->update($update);
             $verlauf = [];
             foreach ([self::AM => 0, self::BIS => 1] as $feld => $i) {
                 if ($dort[$i] !== $neu[$i]) {

@@ -20,7 +20,10 @@ use Platform\Recruiting\Services\IfsgBelehrungsStand;
  *    Vertrag wird nie in ein Feld geschrieben — er gilt ohnehin (Export und
  *    Hinweis in der Akte rechnen ihn mit).
  *  - Uebernommen wird in Akten, deren Felder leer sind oder frueher enden;
- *    nie, wenn der eigene IfSG-Vertrag der Zielakte laenger gilt.
+ *    nie, wenn der eigene IfSG-Vertrag der Zielakte laenger gilt. Nur ein
+ *    vollstaendiges Paar (am + gueltig bis) wird uebernommen.
+ *  - Kein updated_at an der Zielakte (wie --auffuellen im
+ *    Personendaten-Abgleich): ein Massenlauf soll keine Reihenfolgen kippen.
  *  - Nur Nicht-Test-Akten; Ziel sind nur AKTIVE Akten (Quelle darf
  *    ausgeschieden sein — die Belehrung gehoert dem Menschen).
  *  - Kein Export-Marker: was an ZAS geht, aendert sich dadurch nicht (der
@@ -76,7 +79,10 @@ final class IfsgBelehrungAbgleich extends Command
             $quelle = null;
             $quelleEnde = null;
             foreach ($alle as $z) {
-                $ende = IfsgBelehrungsStand::ende($z->{IfsgBelehrungsSpiegel::AM}, $z->{IfsgBelehrungsSpiegel::BIS});
+                // Nur ein vollstaendiges Paar kann Quelle sein (siehe IfsgBelehrungsSpiegel).
+                $ende = IfsgBelehrungsStand::tag($z->{IfsgBelehrungsSpiegel::AM}) !== null
+                    ? IfsgBelehrungsStand::tag($z->{IfsgBelehrungsSpiegel::BIS})
+                    : null;
                 if ($ende !== null && ($quelleEnde === null || $ende > $quelleEnde)) {
                     $quelle = $z;
                     $quelleEnde = $ende;
@@ -91,13 +97,14 @@ final class IfsgBelehrungAbgleich extends Command
             );
 
             $zeilen = [];
+            $mitSchreiben = false;
             foreach ($alle as $ziel) {
                 if ((int) $ziel->id === (int) $quelle->id || !$ziel->is_active) {
                     continue;
                 }
                 $vertragAm = $ziel->rec_applicant_id !== null ? ($vertraege[(int) $ziel->rec_applicant_id] ?? null) : null;
                 $was = $schreiben
-                    ? DB::transaction(fn () => $spiegel->uebernehme($paar, null, $ziel, $vertragAm, true, AktenVerlauf::ABGLEICH, 'IfSG-Belehrung aus Akte #' . $quelle->id))
+                    ? DB::transaction(fn () => $spiegel->uebernehme($paar, null, $ziel, $vertragAm, true, AktenVerlauf::ABGLEICH, 'IfSG-Belehrung aus Akte #' . $quelle->id, false))
                     : $spiegel->uebernehme($paar, null, $ziel, $vertragAm, false, AktenVerlauf::ABGLEICH, '');
                 if ($was === IfsgBelehrungsSpiegel::GLEICH) {
                     continue;
@@ -107,12 +114,17 @@ final class IfsgBelehrungAbgleich extends Command
                     '  %s  #%d (%s): %s / %s  ->  %s',
                     $was === IfsgBelehrungsSpiegel::GESCHRIEBEN ? ($schreiben ? 'geschrieben' : 'wuerde    ') : 'bleibt     ',
                     $ziel->id, $ziel->personnel_number ?? '-', $dort[0] ?? 'leer', $dort[1] ?? 'leer',
-                    $was === IfsgBelehrungsSpiegel::GESCHRIEBEN ? ($paar[0] ?? 'leer') . ' / ' . ($paar[1] ?? 'leer') : 'unveraendert (eigener Vertrag gilt laenger oder Ende gleich)',
+                    $was === IfsgBelehrungsSpiegel::GESCHRIEBEN ? ($paar[0] ?? 'leer') . ' / ' . ($paar[1] ?? 'leer') : 'unveraendert (dort gilt Spaeteres oder der eigene Vertrag laenger)',
                 );
-                $was === IfsgBelehrungsSpiegel::GESCHRIEBEN ? $akten++ : $belassen++;
+                if ($was === IfsgBelehrungsSpiegel::GESCHRIEBEN) {
+                    $akten++;
+                    $mitSchreiben = true;
+                } else {
+                    $belassen++;
+                }
             }
             if ($zeilen !== []) {
-                $menschen++;
+                $menschen += $mitSchreiben ? 1 : 0;
                 $this->line(sprintf('Quelle #%d (%s): %s / %s', $quelle->id, $quelle->personnel_number ?? '-', $paar[0] ?? 'leer', $paar[1] ?? 'leer'));
                 foreach ($zeilen as $z) {
                     $this->line($z);
@@ -121,7 +133,7 @@ final class IfsgBelehrungAbgleich extends Command
         }
 
         $this->line('');
-        $this->line("Personen: {$menschen}");
+        $this->line(($schreiben ? 'Personen angeglichen: ' : 'Personen, bei denen geschrieben wuerde: ') . $menschen);
         $this->line(($schreiben ? 'Akten geschrieben: ' : 'Akten, die geschrieben wuerden: ') . $akten);
         $this->line("Akten unveraendert gelassen: {$belassen}");
         $this->line($schreiben ? 'Geschrieben. Kein Export-Marker gesetzt.' : 'Nur Liste — nichts geschrieben. Mit --schreiben ausfuehren.');

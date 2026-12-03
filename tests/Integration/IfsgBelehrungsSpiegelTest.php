@@ -131,15 +131,110 @@ class IfsgBelehrungsSpiegelTest extends TestCase
         $this->assertSame(['2026-11-20', '2028-11-20'], $this->felder($ma));
     }
 
-    public function test_leeren_wird_nicht_uebernommen(): void
+    /** Tippfehler eingetragen (wandert mit), dann geleert: ohne Mitleeren ginge der Fehler weiter an ZAS. */
+    public function test_leeren_wandert_mit_wenn_beide_gleich_liefen(): void
     {
         $p = $this->person();
-        $rg = $this->akte(['rec_person_id' => $p, self::AM => '2026-11-20', self::BIS => '2028-11-20']);
+        $rg = $this->akte(['rec_person_id' => $p]);
+        $ma = $this->akte(['rec_person_id' => $p]);
+        RecEmployee::find($rg)->update([self::AM => '2026-11-20', self::BIS => '2030-11-20']);
+        $this->assertSame(['2026-11-20', '2030-11-20'], $this->felder($ma));
+
+        RecEmployee::find($rg)->update([self::AM => null, self::BIS => null]);
+
+        $this->assertSame([null, null], $this->felder($ma));
+    }
+
+    public function test_leeren_laesst_einen_anderen_stand_der_anderen_akte_stehen(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p, self::AM => '2024-01-01', self::BIS => '2026-01-01']);
         $ma = $this->akte(['rec_person_id' => $p, self::AM => '2026-11-20', self::BIS => '2028-11-20']);
 
         RecEmployee::find($rg)->update([self::AM => null, self::BIS => null]);
 
         $this->assertSame(['2026-11-20', '2028-11-20'], $this->felder($ma));
+    }
+
+    /** Quelle war vorher gefuellt, Ziel weicht ab und endet spaeter: bleibt (kein stilles Ueberschreiben). */
+    public function test_abweichender_spaeterer_stand_bleibt_auch_bei_korrektur_der_quelle(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p, self::AM => '2026-11-20', self::BIS => '2029-11-20']);
+        $ma = $this->akte(['rec_person_id' => $p, self::AM => '2027-01-10', self::BIS => '2029-01-10']);
+
+        RecEmployee::find($rg)->update([self::BIS => '2028-11-20']);
+
+        $this->assertSame(['2027-01-10', '2029-01-10'], $this->felder($ma));
+    }
+
+    /** Ein halbes Paar wuerde in der anderen Akte aus deren altem Vertrag ergaenzt — es wandert nicht. */
+    public function test_halbes_paar_wandert_nicht_in_eine_leere_akte(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p]);
+        $ma = $this->akte(['rec_person_id' => $p, 'rec_applicant_id' => 72]);
+        $this->vertrag(72, '2025-06-01 09:00:00');
+
+        RecEmployee::find($rg)->update([self::AM => '2026-11-20']);
+
+        $this->assertSame([null, null], $this->felder($ma));
+        // Beide Akten schicken weiter dasselbe an ZAS.
+        $stand = new \Platform\Recruiting\Services\IfsgBelehrungsStand();
+        $a = $stand->fuer(RecEmployee::find($rg));
+        $b = $stand->fuer(RecEmployee::find($ma));
+        $this->assertSame([$a['am'], $a['bis']], [$b['am'], $b['bis']]);
+        $this->assertSame('2026-11-20', $a['am']);
+    }
+
+    public function test_gleiches_ende_vollstaendig_bleibt_halb_wird_ergaenzt(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p]);
+        $voll = $this->akte(['rec_person_id' => $p, self::AM => '2026-10-01', self::BIS => '2028-11-20']);
+        $halb = $this->akte(['rec_person_id' => $p, self::BIS => '2028-11-20']);
+
+        RecEmployee::find($rg)->update([self::AM => '2026-11-20', self::BIS => '2028-11-20']);
+
+        $this->assertSame(['2026-10-01', '2028-11-20'], $this->felder($voll), 'gleich spaet und vollstaendig: bleibt');
+        $this->assertSame(['2026-11-20', '2028-11-20'], $this->felder($halb), 'gleich spaet, aber halb: wird ergaenzt');
+    }
+
+    public function test_vertrag_mit_gleichem_ende_haelt_nicht_auf(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p]);
+        $ma = $this->akte(['rec_person_id' => $p, 'rec_applicant_id' => 73]);
+        $this->vertrag(73, '2026-11-20 09:00:00');           // endet 20.11.2028
+
+        RecEmployee::find($rg)->update([self::AM => '2026-11-20', self::BIS => '2028-11-20']);
+
+        $this->assertSame(['2026-11-20', '2028-11-20'], $this->felder($ma));
+    }
+
+    public function test_verlauf_nennt_alten_und_neuen_wert_richtig_herum(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p]);
+        $ma = $this->akte(['rec_person_id' => $p, self::AM => '2024-05-01', self::BIS => '2026-05-01']);
+
+        RecEmployee::find($rg)->update([self::AM => '2026-11-20', self::BIS => '2028-11-20']);
+
+        $v = Capsule::table('rec_employee_field_changes')->where('rec_employee_id', $ma)->get()->keyBy('field');
+        $this->assertStringStartsWith('2026-05-01', (string) $v[self::BIS]->old_value);
+        $this->assertStringStartsWith('2028-11-20', (string) $v[self::BIS]->new_value);
+        $this->assertStringStartsWith('2024-05-01', (string) $v[self::AM]->old_value);
+    }
+
+    public function test_akte_ohne_person_zeile_bekommt_den_eintrag_auch(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p, 'person_key' => 'k-sp-1', 'phone' => '+4917012345678']);
+        $ohne = $this->akte(['person_key' => 'k-sp-1', 'phone' => '+4917012345678']);
+
+        RecEmployee::find($rg)->update([self::AM => '2026-11-20', self::BIS => '2028-11-20']);
+
+        $this->assertSame(['2026-11-20', '2028-11-20'], $this->felder($ohne));
     }
 
     /** Gilt der eigene IfSG-Vertrag der Zielakte laenger, bleibt ihr Feld leer — es gilt ohnehin der Vertrag. */
@@ -206,7 +301,7 @@ class IfsgBelehrungsSpiegelTest extends TestCase
         $this->assertSame(0, $code);
         $this->assertStringContainsString("Quelle #{$rg} (RG1)", $aus);
         $this->assertStringContainsString("#{$ma} (MA1)", $aus);
-        $this->assertStringContainsString('Personen: 1', $aus);
+        $this->assertStringContainsString('Personen, bei denen geschrieben wuerde: 1', $aus);
         $this->assertStringContainsString('nichts geschrieben', $aus);
         $this->assertSame([null, null], $this->felder($ma));
     }
@@ -231,7 +326,8 @@ class IfsgBelehrungsSpiegelTest extends TestCase
 
         // Zweiter Lauf: nichts mehr zu tun.
         [, $nochmal] = $this->abgleich(['--schreiben' => true]);
-        $this->assertStringContainsString('Personen: 0', $nochmal);
+        $this->assertStringContainsString('Personen angeglichen: 0', $nochmal);
+        $this->assertStringContainsString('Akten geschrieben: 0', $nochmal);
     }
 
     public function test_abgleich_laesst_inaktive_test_und_vertragsakten(): void
@@ -250,6 +346,20 @@ class IfsgBelehrungsSpiegelTest extends TestCase
         $this->assertSame([null, null], $this->felder($vertrag));
         $this->assertStringContainsString('Akten geschrieben: 0', $aus);
         $this->assertStringContainsString('Akten unveraendert gelassen: 1', $aus);
+    }
+
+    public function test_abgleich_nimmt_kein_halbes_paar_als_quelle_und_setzt_kein_updated_at(): void
+    {
+        $p = $this->person();
+        $this->akte(['rec_person_id' => $p, self::AM => '2027-06-01']);                                  // halb, endet rechnerisch am spaetesten
+        $voll = $this->akte(['rec_person_id' => $p, self::AM => '2026-11-20', self::BIS => '2028-11-20']);
+        $leer = $this->akte(['rec_person_id' => $p, 'updated_at' => '2026-01-01 00:00:00']);
+
+        $this->abgleich(['--schreiben' => true]);
+
+        $this->assertSame(['2026-11-20', '2028-11-20'], $this->felder($leer));
+        $this->assertSame(['2026-11-20', '2028-11-20'], $this->felder($voll));
+        $this->assertSame('2026-01-01 00:00:00', (string) $this->zeile($leer)->updated_at);
     }
 
     public function test_abgleich_nimmt_eine_ausgeschiedene_akte_als_quelle(): void
