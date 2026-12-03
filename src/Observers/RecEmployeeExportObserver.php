@@ -241,7 +241,9 @@ class RecEmployeeExportObserver
 
         RecEmployeeHrData::saved(static function (RecEmployeeHrData $hr): void {
             self::safelyRun(function () use ($hr): void {
-                if (!$hr->rec_employee_id || $hr->wasRecentlyCreated) {
+                // Kein Sonderfall fuer frisch angelegte Zeilen noetig: beim
+                // Einfuegen ist getChanges() leer (Review 03.12.).
+                if (!$hr->rec_employee_id) {
                     return;
                 }
                 $aenderungen = [];

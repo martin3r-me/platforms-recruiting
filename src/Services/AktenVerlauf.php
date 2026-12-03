@@ -32,9 +32,9 @@ final class AktenVerlauf
     public const AUSGENOMMEN = [
         'id', 'uuid', 'team_id', 'created_at', 'updated_at', 'deleted_at',
         'shirt_size', 'pants_size', 'shoe_size', 'has_car',
-        'is_test', 'agenda_zugang', 'rec_zas_inbound_file_id', 'person_key',
+        'is_test', 'agenda_zugang', 'rec_zas_inbound_file_id', 'person_key', 'created_by_user_id',
         'hr.id', 'hr.uuid', 'hr.rec_employee_id', 'hr.team_id', 'hr.created_at', 'hr.updated_at',
-        'hr.linen_package_items', 'hr.dispo_taetigkeiten',
+        'hr.linen_package_items', 'hr.dispo_taetigkeiten', 'hr.dispo_taetigkeiten_synced_at',
     ];
 
     /** Felder ohne Verlauf (Anfang des Namens): Marker, Portal-Zustand, ZAS-Lesewerte, Zaehler. */
@@ -165,7 +165,13 @@ final class AktenVerlauf
     private static function tabelleDa(): bool
     {
         // Zwischen Code-Deploy und migrate darf das Speichern nicht scheitern.
-        return self::$tabelleDa ??= Schema::hasTable('rec_employee_field_changes');
+        // Nur das JA wird gemerkt (Review 03.12.): ein Dauerprozess, der vor
+        // migrate startet, bliebe sonst bis zum Neustart stumm.
+        if (self::$tabelleDa === true) {
+            return true;
+        }
+
+        return self::$tabelleDa = Schema::hasTable('rec_employee_field_changes');
     }
 
     /** Nur fuer Tests: Zwischenspeicher leeren. */

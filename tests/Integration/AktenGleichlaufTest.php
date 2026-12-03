@@ -310,6 +310,92 @@ class AktenGleichlaufTest extends TestCase
         }
     }
 
+    public function test_abgleich_datei_auffuellen_markiert_und_zaehlt_die_quelle_nicht(): void
+    {
+        // Review 03.12.: Ziffern-Schluessel wurden zu Zahlen, die Quelle galt als abweichend.
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p, 'selfie_file_id' => 9759]);
+        $ma = $this->akte(['rec_person_id' => $p]);
+
+        [, $aus] = $this->abgleich(['--schreiben' => true, '--mit-marker' => true]);
+
+        $this->assertSame(9759, (int) $this->zeile($ma)->selfie_file_id);
+        $this->assertNull($this->zeile($rg)->zas_changed_at, 'die Quelle wurde nicht geaendert');
+        $this->assertNull($this->zeile($ma)->zas_changed_at, 'nur aufgefuellt: kein Marker');
+        $this->assertSame([], $this->verlauf($rg));
+        $this->assertStringContainsString('Personen: 1 · Akten: 1 ·', $aus);
+        $this->assertStringContainsString('Akten mit ersetztem Datum (für --mit-marker): 0', $aus);
+    }
+
+    public function test_abgleich_mischt_keine_seiten_verschiedener_dokumente(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p, 'aufenthaltstitel_front_file_id' => 11, 'aufenthaltstitel_back_file_id' => 12]);
+        $ma = $this->akte(['rec_person_id' => $p, 'aufenthaltstitel_front_file_id' => 22]);
+
+        [, $aus] = $this->abgleich(['--schreiben' => true]);
+
+        $this->assertNull($this->zeile($ma)->aufenthaltstitel_back_file_id, 'Rueckseite des anderen Dokuments bleibt draussen');
+        $this->assertStringContainsString('andere Seite des Dokuments ist verschieden', $aus);
+    }
+
+    public function test_abgleich_fuellt_keine_datei_auf_wenn_das_gueltig_bis_verschieden_ist(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p, 'residence_permit_valid_until' => '2026-11-21', 'aufenthaltstitel_front_file_id' => 11]);
+        $ma = $this->akte(['rec_person_id' => $p, 'residence_permit_valid_until' => '2026-12-21']);
+
+        [, $aus] = $this->abgleich(['--schreiben' => true]);
+
+        $this->assertNull($this->zeile($ma)->aufenthaltstitel_front_file_id, 'die alte Datei haengt nicht am neuen Datum');
+        $this->assertStringStartsWith('2026-12-21', (string) $this->zeile($rg)->residence_permit_valid_until);
+        $this->assertStringContainsString('Gültig-bis ist verschieden', $aus);
+    }
+
+    public function test_abgleich_ausschluss_greift_auch_wenn_die_gruppe_ueber_eine_akte_ohne_person_entsteht(): void
+    {
+        // Review 03.12.: Akte mit Person + Akte ohne (gleicher person_key, gleiche Nummer).
+        $p = $this->person();
+        $a = $this->akte(['rec_person_id' => $p, 'person_key' => 'k-1', 'phone' => '+4917012345678', 'work_permit_valid_until' => '2026-11-21']);
+        $b = $this->akte(['person_key' => 'k-1', 'phone' => '+4917012345678', 'work_permit_valid_until' => '2026-12-21']);
+
+        [, $liste] = $this->abgleich([]);
+        $this->assertStringContainsString('späteres Datum gewinnt', $liste, 'die Gruppe entsteht ueber person_key + Nummer');
+
+        $this->abgleich(['--schreiben' => true, '--ohne' => (string) $p]);
+        $this->assertStringStartsWith('2026-11-21', (string) $this->zeile($a)->work_permit_valid_until);
+
+        $this->abgleich(['--schreiben' => true, '--ohne-akten' => (string) $b]);
+        $this->assertStringStartsWith('2026-11-21', (string) $this->zeile($a)->work_permit_valid_until);
+
+        $this->abgleich(['--schreiben' => true, '--person' => (string) $p]);
+        $this->assertStringStartsWith('2026-12-21', (string) $this->zeile($a)->work_permit_valid_until, '--person findet die Gruppe ueber die Mitgliedschaft');
+    }
+
+    public function test_gueltig_bis_der_nachweise_ist_bei_offenem_marker_vor_zas_geschuetzt(): void
+    {
+        foreach (\Platform\Recruiting\Support\ProofTypes::legacyExpiryColumnsAll() as $spalte) {
+            $this->assertContains($spalte, \Platform\Recruiting\Support\PersonenFelder::MARKER_GESCHUETZT, $spalte);
+        }
+    }
+
+    public function test_verlauf_schreibt_wieder_sobald_die_tabelle_da_ist(): void
+    {
+        // Review 03.12.: ein vor migrate gestarteter Dauerprozess blieb stumm.
+        $rg = $this->akte(['city' => 'A']);
+        Capsule::schema()->rename('rec_employee_field_changes', 'rec_employee_field_changes_weg');
+        try {
+            RecEmployee::find($rg)->update(['city' => 'B']);
+        } finally {
+            Capsule::schema()->rename('rec_employee_field_changes_weg', 'rec_employee_field_changes');
+        }
+        $this->assertSame('B', $this->zeile($rg)->city, 'ohne Tabelle scheitert das Speichern nicht');
+
+        RecEmployee::find($rg)->update(['city' => 'C']);
+
+        $this->assertSame(['C'], array_column($this->verlauf($rg), 'new_value'));
+    }
+
     public function test_abgleich_marker_ohne_schreiben_und_unsinnige_ids_brechen_ab(): void
     {
         [$code] = $this->abgleich(['--mit-marker' => true]);

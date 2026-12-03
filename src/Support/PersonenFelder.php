@@ -59,6 +59,11 @@ final class PersonenFelder
     public const MARKER_GESCHUETZT = [
         ...self::SPIEGELN,
         ...self::JE_GESELLSCHAFT,
+        // Gueltig-bis der Nachweise (Fall Konde, 02.12.2026): HR traegt die
+        // Verlaengerung ein, der Marker steht — kommt vor dem Abruf noch eine
+        // ZAS-Lieferung mit dem alten Datum, darf sie die Verlaengerung nicht
+        // zuruecksetzen. (Ausweis und Ersthelfer stehen schon in SPIEGELN.)
+        'residence_permit_valid_until', 'work_permit_valid_until', 'school_certificate_valid_until',
     ];
 
     /**

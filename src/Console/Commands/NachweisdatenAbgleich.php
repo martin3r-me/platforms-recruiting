@@ -24,7 +24,10 @@ use Platform\Recruiting\Support\ProofTypes;
  *    Markus: „neusten Eintrag uebernehmen“).
  *  - Dateien: eine Akte leer -> auffuellen; zwei verschiedene Dateien ->
  *    nur melden, nie ueberschreiben.
- *  - Personen aus --ohne bleiben unberuehrt (Verdacht auf falsche Verknuepfung).
+ *  - Dateien gelten je Nachweisart als EIN Dokument: ist eine Seite oder das
+ *    Gueltig-bis verschieden, wird fuer diese Art keine Datei aufgefuellt.
+ *  - Personen aus --ohne / Gruppen mit einer Akte aus --ohne-akten bleiben
+ *    unberuehrt (Verdacht auf falsche Verknuepfung).
  *  - Jede geschriebene Aenderung steht im Verlauf der Akte (Quelle „abgleich“).
  *  - Export-Marker NUR mit --mit-marker, und nur an Akten, deren Datum durch
  *    ein spaeteres ersetzt wurde (ZAS kann dort den alten Stand haben). Der
@@ -36,6 +39,7 @@ final class NachweisdatenAbgleich extends Command
     protected $signature = 'recruiting:nachweisdaten-abgleich
         {--person= : rec_person_id — nur diese Person}
         {--ohne= : rec_person_id, komma-getrennt — diese Personen auslassen}
+        {--ohne-akten= : rec_employee_id, komma-getrennt — Gruppen mit einer dieser Akten auslassen (fuer Gruppen ohne Personen-Kennung)}
         {--nur-daten : nur gueltig-bis-Spalten, keine Dateien}
         {--schreiben : wirklich schreiben (ohne diese Option nur Liste)}
         {--mit-marker : Akten mit ersetztem Datum fuer den ZAS-Export markieren (nur mit --schreiben)}';
@@ -44,7 +48,7 @@ final class NachweisdatenAbgleich extends Command
 
     public function handle(): int
     {
-        foreach (['person', 'ohne'] as $name) {
+        foreach (['person', 'ohne', 'ohne-akten'] as $name) {
             $wert = trim((string) $this->option($name));
             if ($wert !== '' && !preg_match('/^\d+(\s*,\s*\d+)*$/', $wert)) {
                 $this->error("--{$name} erwartet Zahlen (IDs), bekam '{$wert}'. Es wird nichts geschrieben.");
@@ -61,6 +65,7 @@ final class NachweisdatenAbgleich extends Command
         }
         $person = trim((string) $this->option('person')) !== '' ? (int) $this->option('person') : null;
         $ohne = array_map('intval', preg_split('/\s*,\s*/', trim((string) $this->option('ohne')), -1, PREG_SPLIT_NO_EMPTY) ?: []);
+        $ohneAkten = array_map('intval', preg_split('/\s*,\s*/', trim((string) $this->option('ohne-akten')), -1, PREG_SPLIT_NO_EMPTY) ?: []);
 
         $daten = ProofTypes::legacyExpiryColumnsAll();
         $dateien = $this->option('nur-daten') ? [] : ProofTypes::legacyFileColumnsAll();
@@ -70,7 +75,10 @@ final class NachweisdatenAbgleich extends Command
         $markerVorher = DB::table('rec_employees')->whereNotNull('zas_changed_at')->count();
 
         foreach ($this->gruppen($person) as $g) {
-            if ($g['person_id'] !== null && in_array($g['person_id'], $ohne, true)) {
+            // Ausschluss ueber ALLE Mitglieder (Review 03.12.): eine Gruppe kann
+            // ueber eine Akte ohne Personen-Kennung entstehen (person_key +
+            // Telefon) und trotzdem eine ausgenommene Person enthalten.
+            if (array_intersect($g['person_ids'], $ohne) !== [] || array_intersect($g['ids'], $ohneAkten) !== []) {
                 continue;
             }
             $akten = DB::table('rec_employees')->whereIn('id', $g['ids'])->where('is_active', 1)->where('is_test', false)
@@ -79,7 +87,8 @@ final class NachweisdatenAbgleich extends Command
                 continue;
             }
 
-            $plan = [];          // akteId => [spalte => ['old'=>, 'new'=>, 'art'=>, 'von'=>]]
+            $plan = [];          // akteId => [spalte => ['old'=>, 'new'=>, 'ersetzt'=>, 'von'=>]]
+            $gesperrt = $this->gesperrteDateiSpalten($akten, $dateien);
             foreach (array_merge($daten, $dateien) as $spalte) {
                 $istDatum = in_array($spalte, $daten, true);
                 $werte = [];     // norm => [roh, akteId]
@@ -99,13 +108,16 @@ final class NachweisdatenAbgleich extends Command
                 $name = trim(($akten[0]->first_name ?? '') . ' ' . ($akten[0]->last_name ?? ''));
                 $zellen = implode(' | ', array_map(fn ($a) => sprintf('#%d (%s): %s', $a->id, $a->personnel_number ?? '-', self::norm($a->{$spalte} ?? null) ?? 'leer'), $akten));
 
-                if (count($werte) > 1 && !$istDatum) {
+                if (!$istDatum && (count($werte) > 1 || isset($gesperrt[$spalte]))) {
                     $zaehler['datei_konflikt']++;
-                    $zeilen[] = [$g['label'], $name, $spalte, 'verschiedene Dateien — bleibt', $zellen];
+                    $zeilen[] = [$g['label'], $name, $spalte, count($werte) > 1 ? 'verschiedene Dateien — bleibt' : 'bleibt — ' . $gesperrt[$spalte], $zellen];
                     continue;
                 }
                 // Datum: das spaeteste; sonst der einzige Wert.
-                $schluessel = array_keys($werte);
+                // (string): PHP macht aus Ziffern-Schluesseln (Datei-Kennungen) Zahlen —
+                // der strenge Vergleich unten hielte sonst JEDE Akte fuer abweichend
+                // und markierte auch die Quelle (Review 03.12.).
+                $schluessel = array_map('strval', array_keys($werte));
                 rsort($schluessel, SORT_STRING);
                 $sieger = $schluessel[0];
                 [$roh, $vonAkte] = $werte[$sieger];
@@ -191,16 +203,15 @@ final class NachweisdatenAbgleich extends Command
         }
     }
 
-    /** @return list<array{ids: list<int>, label: string, person_id: ?int}> */
+    /** @return list<array{ids: list<int>, label: string, person_ids: list<int>}> */
     private function gruppen(?int $person): array
     {
-        $q = RecEmployee::query()->orderBy('id');
-        if ($person !== null) {
-            $q->where('rec_person_id', $person);
-        }
+        // Ohne Vorfilter: dieselbe Akte kann je nach Ausgangspunkt in
+        // verschiedenen Gruppen stehen (rec_person_id sticht person_key).
+        // --person waehlt danach ueber die Mitgliedschaft (Review 03.12.).
         $resolver = new PersonScopeResolver();
         $gruppen = [];
-        foreach ($q->get() as $akte) {
+        foreach (RecEmployee::query()->orderBy('id')->get() as $akte) {
             $ids = $resolver->forEmployee($akte)['ids'];
             sort($ids);
             if (count($ids) < 2) {
@@ -210,14 +221,70 @@ final class NachweisdatenAbgleich extends Command
             if (isset($gruppen[$schluessel])) {
                 continue;
             }
+            $personIds = DB::table('rec_employees')->whereIn('id', $ids)->whereNotNull('rec_person_id')
+                ->pluck('rec_person_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+            if ($person !== null && !in_array($person, $personIds, true)) {
+                continue;
+            }
             $gruppen[$schluessel] = [
-                'ids'       => $ids,
-                'label'     => $akte->rec_person_id !== null ? 'person:' . $akte->rec_person_id : 'key:' . substr((string) $akte->person_key, 0, 8),
-                'person_id' => $akte->rec_person_id !== null ? (int) $akte->rec_person_id : null,
+                'ids'        => $ids,
+                'label'      => $akte->rec_person_id !== null ? 'person:' . $akte->rec_person_id : 'key:' . substr((string) $akte->person_key, 0, 8),
+                'person_ids' => $personIds,
             ];
         }
 
         return array_values($gruppen);
+    }
+
+    /**
+     * Dateien gehoeren als DOKUMENT zusammen (Vorder-/Rueckseite) und zu ihrem
+     * Gueltig-bis (Review 03.12.): tragen zwei Akten verschiedene Dateien in
+     * IRGENDEINER Spalte der Nachweisart, oder verschiedene Daten, wird fuer
+     * diese Art keine Datei aufgefuellt — sonst haengt die Rueckseite des alten
+     * Dokuments an der Vorderseite des neuen bzw. die alte Datei am neuen Datum.
+     *
+     * @param  list<object> $akten
+     * @param  list<string> $dateien
+     * @return array<string,string> Spalte => Grund
+     */
+    private function gesperrteDateiSpalten(array $akten, array $dateien): array
+    {
+        $verschieden = function (string $spalte) use ($akten): bool {
+            $werte = [];
+            foreach ($akten as $a) {
+                $n = self::norm($a->{$spalte} ?? null);
+                if ($n !== null) {
+                    $werte[$n] = true;
+                }
+            }
+
+            return count($werte) > 1;
+        };
+
+        $gesperrt = [];
+        foreach (ProofTypes::all() as $code) {
+            $spalten = array_values(array_intersect(ProofTypes::legacyFileColumns($code), $dateien));
+            if ($spalten === []) {
+                continue;
+            }
+            $grund = null;
+            foreach ($spalten as $spalte) {
+                if ($verschieden($spalte)) {
+                    $grund = 'andere Seite des Dokuments ist verschieden';
+                }
+            }
+            $ablauf = ProofTypes::legacyExpiryColumn($code);
+            if ($grund === null && $ablauf !== null && $verschieden($ablauf)) {
+                $grund = 'Gültig-bis ist verschieden';
+            }
+            if ($grund !== null) {
+                foreach ($spalten as $spalte) {
+                    $gesperrt[$spalte] = $grund;
+                }
+            }
+        }
+
+        return $gesperrt;
     }
 
     private static function norm(mixed $wert): ?string
