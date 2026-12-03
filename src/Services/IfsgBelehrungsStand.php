@@ -37,9 +37,9 @@ final class IfsgBelehrungsStand
      * spaetesten Ende; fehlt "gueltig bis", zaehlt "belehrt am" + 2 Jahre nur
      * fuer den VERGLEICH (ausgegeben wird nichts Erfundenes). Bei Gleichstand
      * bleibt die Reihenfolge der Eingabe (eigene Akte zuerst, Feld vor
-     * Vertrag). Fehlt dem Sieger eine der beiden Angaben, kommt sie vom
-     * naechstbesten Kandidaten — so war es je Akte schon immer ("Feld, sonst
-     * Vertrag", je Spalte einzeln).
+     * Vertrag). Fehlt dem Sieger eine der beiden Angaben, kommt sie nur aus
+     * derselben Akte ("Feld, sonst Vertrag", je Spalte einzeln — wie bisher),
+     * nie aus einer anderen.
      *
      * @param  list<array{am:?string, bis:?string, quelle:string, akte:?int}> $kandidaten
      * @return array{am:?string, bis:?string, quelle:?string, akte:?int}
@@ -64,9 +64,20 @@ final class IfsgBelehrungsStand
         $sieger = $mit[0];
         $am = $sieger['am'];
         $bis = $sieger['bis'];
+        // Fehlende Angabe nur aus DERSELBEN Akte und nur, wenn es zusammen
+        // stimmig bleibt (Ende nicht vor der Belehrung). Sonst bleibt sie
+        // leer: ein "gueltig bis" aus der anderen Akte gehoert zu einer
+        // anderen Belehrung (Review 03.12.: 01.11.2026 / 01.03.2022).
         foreach (array_slice($mit, 1) as $k) {
-            $am ??= $k['am'];
-            $bis ??= $k['bis'];
+            if ($k['akte'] !== $sieger['akte']) {
+                continue;
+            }
+            if ($am === null && $k['am'] !== null && ($bis === null || $k['am'] <= $bis)) {
+                $am = $k['am'];
+            }
+            if ($bis === null && $k['bis'] !== null && ($am === null || $k['bis'] >= $am)) {
+                $bis = $k['bis'];
+            }
         }
 
         return ['am' => $am, 'bis' => $bis, 'quelle' => $sieger['quelle'], 'akte' => $sieger['akte']];
@@ -84,13 +95,14 @@ final class IfsgBelehrungsStand
         if (!$employee->exists) {
             return [];
         }
-        $ids = (new PersonScopeResolver())->forEmployee($employee)['ids'];
-        $ids = array_values(array_filter($ids, fn (int $id) => $id !== (int) $employee->id));
+        $ids = array_values(array_filter($this->akten($employee), fn (int $id) => $id !== (int) $employee->id));
         if ($ids === []) {
             return [];
         }
 
-        $zeilen = DB::table('rec_employees')->whereIn('id', $ids)->orderBy('id')
+        // Eine Test-Akte liefert nie den Stand eines echten Menschen (und umgekehrt).
+        $zeilen = DB::table('rec_employees')->whereIn('id', $ids)
+            ->where('is_test', (bool) $employee->getAttribute('is_test'))->orderBy('id')
             ->get(['id', 'rec_applicant_id', 'infection_protection_instructed_at', 'infection_protection_valid_until']);
         $vertraege = self::vertraegeAm($zeilen->pluck('rec_applicant_id')->filter()->map(fn ($id) => (int) $id)->all());
 
@@ -105,6 +117,58 @@ final class IfsgBelehrungsStand
         }
 
         return $aus;
+    }
+
+    /**
+     * Alle Akten des Menschen — von JEDER seiner Akten aus dieselbe Menge.
+     *
+     * PersonScopeResolver allein reicht dafuer nicht: von einer Akte MIT
+     * rec_person_id sieht er nur Akten derselben Person-Zeile, von einer
+     * Akte OHNE (ZAS-Neuanlage vor der Paarung) findet er die andere ueber
+     * person_key + Telefon. Die eine Akte schickte dann den gemeinsamen
+     * Stand, die andere ihren eigenen (Review 03.12.). Hier wird deshalb in
+     * beide Richtungen ergaenzt; die Trefferregel (gleicher Schluessel UND
+     * gleiche Nummer) bleibt die von PersonProofScope.
+     *
+     * @return list<int>
+     */
+    private function akten(RecEmployee $employee): array
+    {
+        $ids = (new PersonScopeResolver())->forEmployee($employee)['ids'];
+
+        if ($employee->rec_person_id === null) {
+            // Ueber den Schluessel gefunden: deren Person-Zeilen ganz dazunehmen.
+            $personen = DB::table('rec_employees')->whereIn('id', $ids)->whereNotNull('rec_person_id')
+                ->distinct()->pluck('rec_person_id')->all();
+            if ($personen !== []) {
+                $ids = array_merge($ids, DB::table('rec_employees')->whereIn('rec_person_id', $personen)->pluck('id')->all());
+            }
+        } else {
+            // Akten ohne Person-Zeile, die ueber Schluessel + Nummer zu einer
+            // Akte dieser Person gehoeren.
+            $mitglieder = DB::table('rec_employees')->whereIn('id', $ids)->get(['id', 'person_key', 'phone']);
+            foreach ($mitglieder as $m) {
+                $key = trim((string) $m->person_key);
+                if ($key === '') {
+                    continue;
+                }
+                $ohne = DB::table('rec_employees')->where('person_key', $key)->whereNull('rec_person_id')
+                    ->where('id', '!=', $m->id)->get(['id', 'person_key', 'phone'])
+                    ->map(fn ($r) => ['id' => (int) $r->id, 'person_key' => $r->person_key, 'phone' => $r->phone])->all();
+                if ($ohne === []) {
+                    continue;
+                }
+                $treffer = \Platform\Recruiting\Support\PersonProofScope::resolve(
+                    ['id' => (int) $m->id, 'person_key' => $m->person_key, 'phone' => $m->phone], $ohne,
+                )['ids'];
+                $ids = array_merge($ids, $treffer);
+            }
+        }
+
+        $ids = array_values(array_unique(array_map('intval', $ids)));
+        sort($ids);
+
+        return $ids;
     }
 
     /**
@@ -149,7 +213,9 @@ final class IfsgBelehrungsStand
 
         $eigene = $stand['akte'] !== null && $employee->id !== null && (int) $stand['akte'] === (int) $employee->id;
         if ($eigene) {
-            $woher = 'aus dem unterschriebenen IfSG-Vertrag';
+            $woher = $stand['quelle'] === self::VERTRAG
+                ? 'aus dem unterschriebenen IfSG-Vertrag'
+                : 'aus dieser Akte, ergänzt aus dem unterschriebenen IfSG-Vertrag';
         } else {
             $name = $stand['akte'] !== null
                 ? (string) (DB::table('rec_employees')->where('id', $stand['akte'])->value('personnel_number') ?: '#' . $stand['akte'])

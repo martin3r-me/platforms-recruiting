@@ -72,7 +72,8 @@ class ZasIfsgBelehrungTest extends TestCase
         $this->assertContains('InfekGueltigBis', ZasInboundRowMapper::knownColumns());
     }
 
-    public function test_export_prefers_the_stored_dates(): void
+    /** Seit 03.12.2026 gewinnt der spaetere Stand; hier ist das Feld spaeter als der Vertrag (2020). */
+    public function test_export_keeps_the_stored_dates_when_they_are_later_than_the_contract(): void
     {
         // Rohwerte statt fill(): der Datums-Cast braucht beim Setzen eine DB-Verbindung.
         $e = new RecEmployee();
