@@ -411,7 +411,9 @@ class EmployeePortal extends Component
             return;
         }
 
+        $nachweisVorher = array_intersect_key($employee->getRawOriginal(), array_flip(\Platform\Recruiting\Services\NachweisSpaltenSpiegel::spalten()));
         \Platform\Recruiting\Services\AktenVerlauf::als(\Platform\Recruiting\Services\AktenVerlauf::PORTAL, fn () => $employee->update($updates));
+        $this->nachweisSpiegeln($employee, $nachweisVorher);
         $this->editFlash = 'Aenderungen gespeichert.';
 
         // State refreshen damit die Anzeige der gespeicherten Werte
@@ -503,7 +505,9 @@ class EmployeePortal extends Component
                     'user_id' => null,
                 ]
             );
+            $nachweisVorher = [$employeeField => $employee->getRawOriginal($employeeField)];
             \Platform\Recruiting\Services\AktenVerlauf::als(\Platform\Recruiting\Services\AktenVerlauf::PORTAL, fn () => $employee->update([$employeeField => (int) $result['id']]));
+            $this->nachweisSpiegeln($employee, $nachweisVorher);
             $this->editFlash = "{$allowed[$employeeField]['label']} hochgeladen.";
         } catch (\Throwable $e) {
             $this->editFlash = 'Upload-Fehler: ' . $e->getMessage();
@@ -873,5 +877,25 @@ class EmployeePortal extends Component
     {
         Cache::forget($this->attemptCacheKey());
         Cache::forget($this->lockoutCacheKey());
+    }
+
+    /**
+     * Datum/Datei eines Nachweises auch in die andere Akte der Person
+     * (Fall Konde, 02.12.2026) — das alte Portal schrieb wie die HR-Akte nur
+     * in EINE Akte. Still: der Mitarbeiter sieht davon nichts, ein Fehler
+     * kippt sein Speichern nicht.
+     */
+    private function nachweisSpiegeln(\Platform\Recruiting\Models\RecEmployee $employee, array $vorher): void
+    {
+        try {
+            \Platform\Recruiting\Services\AktenVerlauf::als(
+                \Platform\Recruiting\Services\AktenVerlauf::PORTAL,
+                fn () => app(\Platform\Recruiting\Services\NachweisSpaltenSpiegel::class)->nachAenderung($employee, $vorher),
+            );
+        } catch (\Throwable $e) {
+            \Illuminate\Support\Facades\Log::warning('[Recruiting] Altes Portal: Nachweis nicht in die andere Akte uebernommen', [
+                'employee_id' => $employee->id, 'error' => $e->getMessage(),
+            ]);
+        }
     }
 }
