@@ -216,9 +216,12 @@ class ZasInboundSpiegelTest extends TestCase
         $rg = $this->akte(['rec_person_id' => $p, 'rec_zas_inbound_file_id' => 5, 'personnel_number' => 'RG1', 'company' => 'RG', 'gender' => 'weiblich']);
         $ma = $this->akte(['rec_person_id' => $p, 'rec_zas_inbound_file_id' => 5, 'personnel_number' => 'MA1', 'company' => 'MA', 'gender' => 'weiblich']);
 
-        $report = $this->importer()->import([
-            $this->row(['ZasPersonalNr' => 'RG1', 'Geschlecht' => 'maennlich']),
-            $this->row(['ZasPersonalNr' => 'MA1', 'Geschlecht' => 'weiblich']),
+        // Mit Lookup-Treffer wie im Betrieb: ohne ihn waere "Maennlich" ein
+        // Rohwert, den schon die Rohwert-Regel nur in leere Felder laesst —
+        // der Test bliebe dann auch ohne den Schutz gruen.
+        $report = $this->importerMitGeschlecht()->import([
+            $this->row(['ZasPersonalNr' => 'RG1', 'Geschlecht' => 'Männlich']),
+            $this->row(['ZasPersonalNr' => 'MA1', 'Geschlecht' => 'Weiblich']),
         ], (object) ['id' => 99], false);
 
         $this->assertSame([], $report['failed']);
@@ -232,9 +235,36 @@ class ZasInboundSpiegelTest extends TestCase
     {
         $ma = $this->akte(['rec_zas_inbound_file_id' => 5, 'personnel_number' => 'MA1', 'company' => 'MA', 'gender' => null]);
 
-        $this->run_($this->row(['Geschlecht' => 'weiblich']));
+        $this->importerMitGeschlecht()->import([$this->row(['Geschlecht' => 'Weiblich'])], (object) ['id' => 99], false);
 
         $this->assertSame('weiblich', $this->zeile($ma)->gender);
+    }
+
+    /** Vorbedingung der beiden Tests oben: ohne NUR_NACHTRAG wuerde ZAS ein anderes Feld sehr wohl ueberschreiben. */
+    public function test_vergleichsfall_familienstand_wird_weiter_ueberschrieben(): void
+    {
+        $ma = $this->akte(['rec_zas_inbound_file_id' => 5, 'personnel_number' => 'MA1', 'company' => 'MA', 'marital_status' => 'ledig', 'gender' => 'weiblich']);
+
+        $this->importerMitGeschlecht()->import([$this->row(['Familienstand' => 'Verheiratet', 'Geschlecht' => 'Männlich'])], (object) ['id' => 99], false);
+
+        $this->assertSame('verheiratet', $this->zeile($ma)->marital_status, 'Lookup-Treffer wird uebernommen');
+        $this->assertSame('weiblich', $this->zeile($ma)->gender, 'nur das Geschlecht ist ausgenommen');
+    }
+
+    private function importerMitGeschlecht(): ZasInboundEmployeeImporter
+    {
+        $lookups = new class extends ZasLookupReverseResolver {
+            protected function loadPairs(string $lookupName): array
+            {
+                return match ($lookupName) {
+                    'geschlecht'    => [['value' => 'maennlich', 'label' => 'Männlich'], ['value' => 'weiblich', 'label' => 'Weiblich'], ['value' => 'divers', 'label' => 'Divers']],
+                    'familienstand' => [['value' => 'ledig', 'label' => 'Ledig'], ['value' => 'verheiratet', 'label' => 'Verheiratet']],
+                    default         => [],
+                };
+            }
+        };
+
+        return new ZasInboundEmployeeImporter(new ZasInboundRowMapper($lookups), new ZasInboundDuplicateFinder());
     }
 
     // ---- "Krankenkasse real" (Spalte KKreal, Olaf 04.12.2026) ---------------------

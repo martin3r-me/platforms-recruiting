@@ -403,6 +403,73 @@ class AktenGleichlaufTest extends TestCase
         [$code] = $this->abgleich(['--ohne' => 'abc', '--schreiben' => true]);
         $this->assertSame(1, $code);
     }
+
+    // ---- Geschlecht zuruecksetzen (Vorfall 04.12.2026) -------------------------
+
+    /** @return array{0: int, 1: string} */
+    private function geschlecht(array $options): array
+    {
+        $command = new \Platform\Recruiting\Console\Commands\GeschlechtZuruecksetzen();
+        $command->setLaravel(new AktenGleichlaufFakeLaravel());
+        $output = new BufferedOutput();
+        $code = $command->run(new ArrayInput($options, $command->getDefinition()), $output);
+
+        return [$code, $output->fetch()];
+    }
+
+    private function kippe(int $akte, string $alt, string $neu, string $quelle, string $wann): void
+    {
+        Capsule::table('rec_employee_field_changes')->insert([
+            'rec_employee_id' => $akte, 'field' => 'gender', 'old_value' => $alt, 'new_value' => $neu,
+            'source' => $quelle, 'created_at' => $wann,
+        ]);
+        Capsule::table('rec_employees')->where('id', $akte)->update(['gender' => $neu]);
+    }
+
+    public function test_geschlecht_geht_auf_den_stand_vor_dem_ersten_kippen_zurueck(): void
+    {
+        $einmal = $this->akte(['gender' => 'weiblich']);       // einmal gekippt: steht jetzt falsch
+        $this->kippe($einmal, 'weiblich', 'maennlich', 'zas', '2026-12-04 10:08:25');
+        $zweimal = $this->akte(['gender' => 'weiblich']);      // hin und zurueck: steht schon richtig
+        $this->kippe($zweimal, 'weiblich', 'maennlich', 'spiegel', '2026-12-04 10:08:25');
+        $this->kippe($zweimal, 'maennlich', 'weiblich', 'zas', '2026-12-04 13:31:40');
+        $vonHand = $this->akte(['gender' => 'weiblich']);      // danach hat HR korrigiert: bleibt
+        $this->kippe($vonHand, 'weiblich', 'maennlich', 'zas', '2026-12-04 10:08:25');
+        $this->kippe($vonHand, 'maennlich', 'divers', 'hr', '2026-12-04 11:00:00');
+        $nachtrag = $this->akte(['gender' => null]);           // ZAS hat nur ein leeres Feld gefuellt: bleibt
+        $this->kippe($nachtrag, '', 'weiblich', 'zas', '2026-12-04 10:08:25');
+        $frueher = $this->akte(['gender' => 'weiblich']);      // vor --seit: nicht betroffen
+        $this->kippe($frueher, 'weiblich', 'maennlich', 'zas', '2026-12-01 10:00:00');
+
+        [$code, $liste] = $this->geschlecht(['--seit' => '2026-12-04']);
+        $this->assertSame(0, $code);
+        $this->assertStringContainsString('Akten, die zurueckgesetzt wuerden: 1', $liste);
+        $this->assertSame('maennlich', $this->zeile($einmal)->gender, 'ohne --schreiben nichts');
+
+        [, $aus] = $this->geschlecht(['--seit' => '2026-12-04', '--schreiben' => true]);
+
+        $this->assertSame('weiblich', $this->zeile($einmal)->gender);
+        $this->assertSame('weiblich', $this->zeile($zweimal)->gender);
+        $this->assertSame('divers', $this->zeile($vonHand)->gender);
+        $this->assertSame('weiblich', $this->zeile($nachtrag)->gender);
+        $this->assertSame('maennlich', $this->zeile($frueher)->gender);
+        $this->assertNull($this->zeile($einmal)->zas_changed_at, 'kein Export-Marker');
+        $this->assertStringContainsString('Akten zurueckgesetzt: 1', $aus);
+        $this->assertStringContainsString('Stehen schon auf dem alten Wert: 1', $aus);
+        $this->assertStringContainsString('Von Hand geaendert, nicht angefasst: 1', $aus);
+        $this->assertStringContainsString('Nur Nachtrag in ein leeres Feld, bleibt: 1', $aus);
+        $letzter = Capsule::table('rec_employee_field_changes')->where('rec_employee_id', $einmal)->orderByDesc('id')->first();
+        $this->assertSame('abgleich', $letzter->source);
+        $this->assertSame('weiblich', $letzter->new_value);
+    }
+
+    public function test_geschlecht_zuruecksetzen_verlangt_seit(): void
+    {
+        [$code, $aus] = $this->geschlecht(['--schreiben' => true]);
+
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('nichts geschrieben', $aus);
+    }
 }
 
 final class AktenGleichlaufFakeLaravel extends Container
