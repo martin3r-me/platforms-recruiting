@@ -108,7 +108,7 @@ class KrankenkasseRealTest extends TestCase
     public function test_kkreal_ist_die_letzte_spalte_und_krankenkasse_bleibt_wo_sie_war(): void
     {
         $spalten = ZasEmployeeFieldResolver::COLUMNS;
-        $this->assertSame('KKreal', $spalten[array_key_last($spalten)]);
+        $this->assertSame('KrankenkasseReal', $spalten[array_key_last($spalten)]);
         $this->assertSame(1, count(array_keys($spalten, 'Krankenkasse', true)));
         $this->assertLessThan(array_search('UplAuweis', $spalten, true), array_search('Krankenkasse', $spalten, true));
     }
@@ -121,9 +121,9 @@ class KrankenkasseRealTest extends TestCase
         $ma = $this->akte(['rec_person_id' => $p, self::KK => 'knappschaft', self::REAL => 'aok']);
 
         $this->assertSame('AOK NordWest', $this->spalte($rg, 'Krankenkasse'));
-        $this->assertSame('AOK NordWest', $this->spalte($rg, 'KKreal'));
+        $this->assertSame('AOK NordWest', $this->spalte($rg, 'KrankenkasseReal'));
         $this->assertSame('Bundesknappschaft', $this->spalte($ma, 'Krankenkasse'));
-        $this->assertSame('AOK NordWest', $this->spalte($ma, 'KKreal'));
+        $this->assertSame('AOK NordWest', $this->spalte($ma, 'KrankenkasseReal'));
     }
 
     /** Bestand vor dem Auffuellen: lieber eindeutig ableiten als leer schicken, nie die Knappschaft. */
@@ -137,10 +137,10 @@ class KrankenkasseRealTest extends TestCase
         $zweiA = $this->akte(['rec_person_id' => $q, self::KK => 'aok']);
         $this->akte(['rec_person_id' => $q, self::KK => 'tk']);
 
-        $this->assertSame('AOK NordWest', $this->spalte($rg, 'KKreal'));
-        $this->assertSame('AOK NordWest', $this->spalte($ma, 'KKreal'), 'aus der anderen Akte, nicht die Knappschaft');
-        $this->assertNull($this->spalte($nurKnappschaft, 'KKreal'));
-        $this->assertNull($this->spalte($zweiA, 'KKreal'), 'zwei verschiedene Kassen: nichts schicken');
+        $this->assertSame('AOK NordWest', $this->spalte($rg, 'KrankenkasseReal'));
+        $this->assertSame('AOK NordWest', $this->spalte($ma, 'KrankenkasseReal'), 'aus der anderen Akte, nicht die Knappschaft');
+        $this->assertNull($this->spalte($nurKnappschaft, 'KrankenkasseReal'));
+        $this->assertNull($this->spalte($zweiA, 'KrankenkasseReal'), 'zwei verschiedene Kassen: nichts schicken');
     }
 
     public function test_eingang_liest_kkreal_in_das_neue_feld(): void
@@ -151,13 +151,18 @@ class KrankenkasseRealTest extends TestCase
                 return [];
             }
         };
-        $res = (new ZasInboundRowMapper($lookups))->map(['Krankenkasse' => 'Bundesknappschaft', 'KKreal' => 'DAK']);
+        $res = (new ZasInboundRowMapper($lookups))->map(['Krankenkasse' => 'Bundesknappschaft', 'KrankenkasseReal' => 'DAK']);
 
         $this->assertSame('DAK', $res['employee'][self::REAL]);
         $this->assertSame('Bundesknappschaft', $res['employee'][self::KK]);
+        $this->assertContains('KrankenkasseReal', ZasInboundRowMapper::knownColumns());
+
+        // Der Name aus Olafs Mail wird ebenfalls gelesen.
+        $kurz = (new ZasInboundRowMapper($lookups))->map(['KKreal' => 'DAK']);
+        $this->assertSame('DAK', $kurz['employee'][self::REAL]);
         $this->assertContains('KKreal', ZasInboundRowMapper::knownColumns());
 
-        $leer = (new ZasInboundRowMapper($lookups))->map(['Krankenkasse' => 'DAK', 'KKreal' => '']);
+        $leer = (new ZasInboundRowMapper($lookups))->map(['Krankenkasse' => 'DAK', 'KrankenkasseReal' => '']);
         $this->assertArrayNotHasKey(self::REAL, $leer['employee'], 'leere Zelle ueberschreibt nichts');
     }
 
@@ -295,12 +300,12 @@ class KrankenkasseRealTest extends TestCase
         $p = $this->person();
         $rg = $this->akte(['rec_person_id' => $p, self::KK => 'aok', self::REAL => 'tk']);
         $this->akte(['rec_person_id' => $p, self::KK => 'knappschaft', self::REAL => 'tk']);
-        $this->assertSame('Techniker Krankenkasse', $this->spalte($rg, 'KKreal'), 'Feld vor Ableitung (die ergaebe AOK)');
+        $this->assertSame('Techniker Krankenkasse', $this->spalte($rg, 'KrankenkasseReal'), 'Feld vor Ableitung (die ergaebe AOK)');
 
         // Altbestand per Direkt-Update: Knappschaft im Feld wird nicht geschickt, sondern abgeleitet.
         $alt = $this->akte([self::KK => 'aok']);
         Capsule::table('rec_employees')->where('id', $alt)->update([self::REAL => 'knappschaft']);
-        $this->assertSame('AOK NordWest', $this->spalte($alt, 'KKreal'));
+        $this->assertSame('AOK NordWest', $this->spalte($alt, 'KrankenkasseReal'));
     }
 
     // ---------------------------------------------------------------- Bestand

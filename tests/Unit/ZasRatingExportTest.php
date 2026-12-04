@@ -67,7 +67,7 @@ class ZasRatingExportTest extends TestCase
         // Spalten ans Zeilenende, der Zeilenende-Marker rueckt mit. Dahinter
         // seit 04.12.2026 KKreal (Olaf: "erwarte ich zusaetzlich am Ende").
         $this->assertSame(
-            ['Hauptarbeitgeber', 'AndererArbeitgeber', 'TageErlaubt', 'KKreal'],
+            ['Hauptarbeitgeber', 'AndererArbeitgeber', 'TageErlaubt', 'KrankenkasseReal'],
             array_slice(ZasEmployeeFieldResolver::COLUMNS, -4)
         );
     }

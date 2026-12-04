@@ -60,7 +60,10 @@ class ZasInboundRowMapper
         'Religion'      => ['religion', 'religion', false],
         'Krankenkasse'  => ['health_insurance', 'krankenkasse', false],
         // ZAS-Feld "Krankenkasse real" (Olaf 04.12.2026, letzte Spalte seiner Datei).
-        'KKreal'        => ['health_insurance_real', 'krankenkasse', false],
+        // In seiner Mail hiess sie "KKreal", in den Dateien ab 04.12. 09:33
+        // steht "KrankenkasseReal" — beide Namen werden gelesen.
+        'KrankenkasseReal' => ['health_insurance_real', 'krankenkasse', false],
+        'KKreal'           => ['health_insurance_real', 'krankenkasse', false],
         'Ichbin'        => ['employment_type', 'beschaeftigung_art', false],
         // ZAS fuehrt Geburtsort + Nation, KEIN Geburtsland (Spaltenbericht 579,
         // 23.09.2026). `Nation` ist die Staatsangehoerigkeit — bis dahin lief sie
@@ -270,7 +273,7 @@ class ZasInboundRowMapper
         // Minijobs) — so ein Wert wird nicht uebernommen, nur gemeldet.
         if (isset($employee['health_insurance_real'])
             && \Platform\Recruiting\Support\KrankenkasseReal::istKnappschaft($employee['health_insurance_real'])) {
-            $warnings[] = "health_insurance_real: '" . $get('KKreal') . "' ist die Knappschaft, nicht uebernommen";
+            $warnings[] = "health_insurance_real: '" . ($get('KrankenkasseReal') ?: $get('KKreal')) . "' ist die Knappschaft, nicht uebernommen";
             unset($employee['health_insurance_real']);
             $unmatched = array_values(array_diff($unmatched, ['health_insurance_real']));
         }

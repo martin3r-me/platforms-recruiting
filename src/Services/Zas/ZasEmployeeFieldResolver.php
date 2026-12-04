@@ -137,9 +137,9 @@ class ZasEmployeeFieldResolver
 
         // "Krankenkasse real" (ans Ende, nie dazwischen; von Olaf am 04.12.2026
         // so erwartet: "Genauso erwarte ich das Feld von Dir zusaetzlich am
-        // Ende"). Die Spalte Krankenkasse weiter oben bleibt die Meldestelle
-        // der Anstellung.
-        'KKreal',
+        // Ende"). Name wie in seiner Lieferdatei ("KrankenkasseReal"). Die
+        // Spalte Krankenkasse weiter oben bleibt die Meldestelle der Anstellung.
+        'KrankenkasseReal',
     ];
 
     /**
@@ -316,7 +316,7 @@ class ZasEmployeeFieldResolver
                 ? null
                 : $this->boolLabel($employee->is_main_employer),
             'AndererArbeitgeber'      => $employee->other_employer,
-            'KKreal'                  => $this->lookupLabel('krankenkasse', $this->krankenkasseReal($employee)),
+            'KrankenkasseReal'        => $this->lookupLabel('krankenkasse', $this->krankenkasseReal($employee)),
             // NUR wenn der Startwert fuer das LAUFENDE Kalenderjahr gilt: das
             // Kontingent ist jahresgebunden, eine 50 aus 2026 waere 2027 falsch.
             // Leer heisst "keine Grundlage" — ZAS wendet dann nichts an.

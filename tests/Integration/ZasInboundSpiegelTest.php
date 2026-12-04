@@ -217,8 +217,8 @@ class ZasInboundSpiegelTest extends TestCase
         $ma = $this->akte(['rec_person_id' => $p, 'rec_zas_inbound_file_id' => 5, 'street' => 'Alt', 'personnel_number' => 'MA1', 'company' => 'MA', 'health_insurance' => 'Bundesknappschaft']);
 
         $report = $this->importer()->import([
-            $this->row(['ZasPersonalNr' => 'MA1', 'Krankenkasse' => 'Bundesknappschaft', 'KKreal' => 'DAK']),
-            $this->row(['ZasPersonalNr' => 'RG1', 'Krankenkasse' => 'DAK', 'KKreal' => 'DAK', 'Strasse' => 'Neu 3']),
+            $this->row(['ZasPersonalNr' => 'MA1', 'Krankenkasse' => 'Bundesknappschaft', 'KrankenkasseReal' => 'DAK']),
+            $this->row(['ZasPersonalNr' => 'RG1', 'Krankenkasse' => 'DAK', 'KrankenkasseReal' => 'DAK', 'Strasse' => 'Neu 3']),
         ], (object) ['id' => 99], false);
 
         $this->assertSame([], $report['failed']);
@@ -237,8 +237,8 @@ class ZasInboundSpiegelTest extends TestCase
         $voll = $this->akte(['rec_applicant_id' => 8, 'personnel_number' => 'RG2', 'company' => 'RG', 'health_insurance_real' => 'TK']);
 
         $report = $this->importer()->import([
-            $this->row(['ZasPersonalNr' => 'RG1', 'KKreal' => 'DAK']),
-            $this->row(['ZasPersonalNr' => 'RG2', 'KKreal' => 'DAK']),
+            $this->row(['ZasPersonalNr' => 'RG1', 'KrankenkasseReal' => 'DAK']),
+            $this->row(['ZasPersonalNr' => 'RG2', 'KrankenkasseReal' => 'DAK']),
         ], (object) ['id' => 99], false);
 
         $this->assertSame([], $report['failed']);
@@ -251,7 +251,7 @@ class ZasInboundSpiegelTest extends TestCase
     {
         $ma = $this->akte(['rec_zas_inbound_file_id' => 5, 'personnel_number' => 'MA1', 'company' => 'MA']);
 
-        $report = $this->run_($this->row(['KKreal' => 'Bundesknappschaft']));
+        $report = $this->run_($this->row(['KrankenkasseReal' => 'Bundesknappschaft']));
 
         $this->assertSame([], $report['failed']);
         $this->assertNull($this->zeile($ma)->health_insurance_real);
