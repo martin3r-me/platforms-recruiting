@@ -203,6 +203,60 @@ class ZasInboundSpiegelTest extends TestCase
         $this->assertSame('1', (string) $this->zeile($rg)->tax_class);
     }
 
+    // ---- "Krankenkasse real" (Spalte KKreal, Olaf 04.12.2026) ---------------------
+
+    /**
+     * Erste Lieferung mit KKreal: der Wert geht in beide Akten, aber die
+     * Schwester bekommt KEINEN Marker — sonst gingen rund 350 Zeilen zurueck
+     * an ZAS, und die folgende Zeile der Schwester waere gesperrt.
+     */
+    public function test_kkreal_geht_in_beide_akten_ohne_marker_an_der_schwester(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p, 'rec_zas_inbound_file_id' => 5, 'street' => 'Alt', 'personnel_number' => 'RG1', 'company' => 'RG', 'health_insurance' => 'DAK']);
+        $ma = $this->akte(['rec_person_id' => $p, 'rec_zas_inbound_file_id' => 5, 'street' => 'Alt', 'personnel_number' => 'MA1', 'company' => 'MA', 'health_insurance' => 'Bundesknappschaft']);
+
+        $report = $this->importer()->import([
+            $this->row(['ZasPersonalNr' => 'MA1', 'Krankenkasse' => 'Bundesknappschaft', 'KKreal' => 'DAK']),
+            $this->row(['ZasPersonalNr' => 'RG1', 'Krankenkasse' => 'DAK', 'KKreal' => 'DAK', 'Strasse' => 'Neu 3']),
+        ], (object) ['id' => 99], false);
+
+        $this->assertSame([], $report['failed']);
+        $this->assertSame('DAK', $this->zeile($ma)->health_insurance_real);
+        $this->assertSame('DAK', $this->zeile($rg)->health_insurance_real);
+        $this->assertSame('Bundesknappschaft', $this->zeile($ma)->health_insurance, 'Meldestelle bleibt je Akte');
+        $this->assertNull($this->zeile($rg)->zas_changed_at, 'kein Rueck-Export der Schwester wegen KKreal');
+        // Die Zeile der Schwester war nicht gesperrt: ein geschuetztes Feld (Strasse) kam an.
+        $this->assertSame('Neu 3', $this->zeile($rg)->street);
+    }
+
+    /** Akte aus der Bewerbung: ZAS ueberschreibt sie nicht, traegt KKreal aber in ein LEERES Feld nach. */
+    public function test_kkreal_wird_bei_bewerbungs_akte_nur_in_das_leere_feld_nachgetragen(): void
+    {
+        $leer = $this->akte(['rec_applicant_id' => 7, 'personnel_number' => 'RG1', 'company' => 'RG']);
+        $voll = $this->akte(['rec_applicant_id' => 8, 'personnel_number' => 'RG2', 'company' => 'RG', 'health_insurance_real' => 'TK']);
+
+        $report = $this->importer()->import([
+            $this->row(['ZasPersonalNr' => 'RG1', 'KKreal' => 'DAK']),
+            $this->row(['ZasPersonalNr' => 'RG2', 'KKreal' => 'DAK']),
+        ], (object) ['id' => 99], false);
+
+        $this->assertSame([], $report['failed']);
+        $this->assertSame('DAK', $this->zeile($leer)->health_insurance_real);
+        $this->assertNull($this->zeile($leer)->zas_changed_at, 'kein Echo');
+        $this->assertSame('TK', $this->zeile($voll)->health_insurance_real, 'eigener Wert wird nie ueberschrieben');
+    }
+
+    public function test_knappschaft_in_kkreal_wird_nicht_uebernommen(): void
+    {
+        $ma = $this->akte(['rec_zas_inbound_file_id' => 5, 'personnel_number' => 'MA1', 'company' => 'MA']);
+
+        $report = $this->run_($this->row(['KKreal' => 'Bundesknappschaft']));
+
+        $this->assertSame([], $report['failed']);
+        $this->assertNull($this->zeile($ma)->health_insurance_real);
+    }
+
     /**
      * Steuerklasse nur in leere Felder (Sebastian 20.10.2026), Export-Marker HART:
      * der Nachtrag (b) setzt keinen Marker an der Zeile, (c) keinen an der

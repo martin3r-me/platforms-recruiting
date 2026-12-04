@@ -111,7 +111,7 @@ class PersonenSpiegel
                     continue;
                 }
                 $update['updated_at'] = now();
-                if (array_intersect(array_diff(array_keys($update), PersonenFelder::OHNE_EIGENE_EXPORTSPALTE), RecEmployeeExportObserver::RELEVANT_EMPLOYEE_FIELDS) !== []) {
+                if (array_intersect(array_diff(array_keys($update), PersonenFelder::SPIEGEL_OHNE_MARKER), RecEmployeeExportObserver::RELEVANT_EMPLOYEE_FIELDS) !== []) {
                     $update['zas_changed_at'] = now();
                 }
                 // Test-MA nie markieren: Marker nur ueber die is_test-Bedingung setzen.
@@ -166,7 +166,7 @@ class PersonenSpiegel
             }
 
             $update['updated_at'] = now();
-            if ($markerSetzen && array_intersect(array_diff(array_keys($aenderungen), PersonenFelder::OHNE_EIGENE_EXPORTSPALTE), RecEmployeeExportObserver::RELEVANT_EMPLOYEE_FIELDS) !== []) {
+            if ($markerSetzen && array_intersect(array_diff(array_keys($aenderungen), PersonenFelder::SPIEGEL_OHNE_MARKER), RecEmployeeExportObserver::RELEVANT_EMPLOYEE_FIELDS) !== []) {
                 $update['zas_changed_at'] = now();
             }
             // Test-MA nie markieren: Marker nur ueber die is_test-Bedingung setzen.

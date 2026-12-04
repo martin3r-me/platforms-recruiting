@@ -70,6 +70,17 @@ final class PersonenFelder
     public const OHNE_EIGENE_EXPORTSPALTE = ['has_infection_protection_certificate'];
 
     /**
+     * Gespiegelte Felder, deren Aenderung der Schwester-Akte KEINEN
+     * Export-Marker gibt. Neben OHNE_EIGENE_EXPORTSPALTE auch "Krankenkasse
+     * real": ZAS verknuepft das Feld selbst, die geaenderte bzw. gelieferte
+     * Akte reicht. Ein Marker schickte die ganze Schwester-Zeile zurueck —
+     * bei der ersten Lieferung mit KKreal waeren das rund 350 Zeilen gewesen,
+     * und die noch folgende Zeile der Schwester in derselben Datei waere
+     * durch den offenen Marker gesperrt worden (Review 04.12.2026).
+     */
+    public const SPIEGEL_OHNE_MARKER = [...self::OHNE_EIGENE_EXPORTSPALTE, 'health_insurance_real'];
+
+    /**
      * Felder, die an der ANSTELLUNG haengen, nicht am Menschen: sie werden
      * nie gespiegelt und im Personendaten-Abgleich nie als Abweichung
      * gemeldet.

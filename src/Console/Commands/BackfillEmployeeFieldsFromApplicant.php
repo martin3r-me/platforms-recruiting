@@ -122,6 +122,11 @@ class BackfillEmployeeFieldsFromApplicant extends Command
                 }
             }
 
+            // "Krankenkasse real" fuellt recruiting:krankenkasse-real-auffuellen
+            // (ohne Marker). Hier wuerde ein Wiederholungslauf sonst jede Akte
+            // mit Kassenangabe neu an ZAS schicken (Review 04.12.2026).
+            unset($candidates['health_insurance_real']);
+
             $current = [];
             foreach (array_keys($candidates) as $column) {
                 $current[$column] = $employee->getAttribute($column);

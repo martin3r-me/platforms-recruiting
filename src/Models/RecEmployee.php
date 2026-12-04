@@ -213,6 +213,16 @@ class RecEmployee extends Model
 
     protected static function booted(): void
     {
+        // "Krankenkasse real" ist die Kasse des Menschen — die Knappschaft
+        // (Meldestelle eines Minijobs) gehoert dort nie hin, egal ueber
+        // welchen Weg sie kommt (Bewerbung, HR-Auswahl, Nachtrag). Leer ist
+        // richtig: dann leitet der Export ab oder schickt nichts.
+        static::saving(function (self $model) {
+            if (\Platform\Recruiting\Support\KrankenkasseReal::istKnappschaft($model->getAttribute('health_insurance_real'))) {
+                $model->setAttribute('health_insurance_real', $model->exists ? $model->getRawOriginal('health_insurance_real') : null);
+            }
+        });
+
         static::creating(function (self $model) {
             if (empty($model->uuid)) {
                 $model->uuid = UuidV7::generate();

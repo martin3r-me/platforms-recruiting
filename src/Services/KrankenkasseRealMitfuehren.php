@@ -20,6 +20,9 @@ use Platform\Recruiting\Support\KrankenkasseReal;
  *  - "Krankenkasse real" traegt etwas anderes         -> bleibt (HR hat es
  *                                                        bewusst gesetzt)
  *
+ * Wechselt "Krankenkasse" AUF die Knappschaft (die Akte wird zum Minijob) und
+ * "real" ist noch leer, wird die bisherige Kasse dorthin gerettet.
+ *
  * Wird im selben Speichern auch "Krankenkasse real" geaendert, gilt das.
  * In die anderen Akten des Menschen geht der Wert ueber den PersonenSpiegel
  * (Erstbefuellung nur in leere Felder, wie ueberall), ohne Export-Marker dort.
@@ -34,12 +37,21 @@ final class KrankenkasseRealMitfuehren
             return false;
         }
         $neu = trim((string) $employee->getAttribute(KrankenkasseReal::MELDESTELLE));
-        if ($neu === '' || KrankenkasseReal::istKnappschaft($neu)) {
-            return false;
-        }
-
         $realAlt = $employee->getRawOriginal(KrankenkasseReal::FELD);
         $meldestelleAlt = $employee->getRawOriginal(KrankenkasseReal::MELDESTELLE);
+        if (KrankenkasseReal::istKnappschaft($neu)) {
+            // Die Akte wird zum Minijob: stand bisher die Kasse des Menschen
+            // in "Krankenkasse" und "real" ist leer, bleibt sie dort erhalten
+            // — sonst waere sie nach dem Wechsel nirgends mehr.
+            $alt = trim((string) $meldestelleAlt);
+            if (KrankenkasseReal::norm($realAlt) !== null || $alt === '' || KrankenkasseReal::istKnappschaft($alt)) {
+                return false;
+            }
+            $neu = $alt;
+        }
+        if ($neu === '') {
+            return false;
+        }
         $leer = KrankenkasseReal::norm($realAlt) === null;
         $liefGleich = !$leer && KrankenkasseReal::norm($realAlt) === KrankenkasseReal::norm($meldestelleAlt);
         if (!$leer && !$liefGleich) {

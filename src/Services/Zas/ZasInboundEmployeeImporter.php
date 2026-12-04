@@ -169,6 +169,18 @@ class ZasInboundEmployeeImporter
                         $changes   = array_merge($changes, $overwrite['hr']);
                     }
 
+                    // "Krankenkasse real" (04.12.2026): Nachtrag in ein LEERES
+                    // Feld bei JEDEM Treffer — auch bei Akten aus der
+                    // Bewerbung, die ZAS sonst nicht ueberschreibt. Ohne das
+                    // bekaeme ein Minijobber mit Einzelakte die in ZAS
+                    // gepflegte Kasse nie. Ueberschrieben wird nichts.
+                    $kkReal = trim((string) ($mapped['employee']['health_insurance_real'] ?? ''));
+                    if ($kkReal !== ''
+                        && !array_key_exists('health_insurance_real', $overwrite['employee'])
+                        && trim((string) $existing->health_insurance_real) === '') {
+                        $overwrite['employee']['health_insurance_real'] = $kkReal;
+                    }
+
                     // Aktiv-Wechsel durch den ZAS-Status (Spec 2026-10-14 §2.2).
                     // Reaktiviert wird NUR, wenn die Inaktivitaet von ZAS kam
                     // (gespeicherter Status INAKTIV) — eine Deaktivierung von

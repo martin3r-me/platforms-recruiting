@@ -266,6 +266,15 @@ class ZasInboundRowMapper
             }
         }
 
+        // "Krankenkasse real" ist nie die Knappschaft (Meldestelle eines
+        // Minijobs) — so ein Wert wird nicht uebernommen, nur gemeldet.
+        if (isset($employee['health_insurance_real'])
+            && \Platform\Recruiting\Support\KrankenkasseReal::istKnappschaft($employee['health_insurance_real'])) {
+            $warnings[] = "health_insurance_real: '" . $get('KKreal') . "' ist die Knappschaft, nicht uebernommen";
+            unset($employee['health_insurance_real']);
+            $unmatched = array_values(array_diff($unmatched, ['health_insurance_real']));
+        }
+
         // EU-Status ableiten, wenn ZAS `EUBuerger` nicht selbst liefert — was
         // bis heute bei keinem Mitarbeiter der Fall ist (Lieferung 608,
         // 23.09.2026). Grundlage ist `AufenthaltGenehmigungErforderlich`, das

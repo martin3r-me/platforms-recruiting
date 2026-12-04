@@ -24,7 +24,12 @@ final class KrankenkasseReal
     {
         $text = mb_strtolower(trim((string) $wert));
 
-        return $text !== '' && (str_contains($text, 'knappschaft') || str_contains($text, 'minijob'));
+        if ($text === '') {
+            return false;
+        }
+        // Auch die Kurzform "KBS" (Knappschaft-Bahn-See), als eigenes Wort.
+        return str_contains($text, 'knappschaft') || str_contains($text, 'minijob')
+            || str_contains($text, 'bahn-see') || preg_match('/(^|[^a-z0-9])kbs([^a-z0-9]|$)/u', $text) === 1;
     }
 
     /**

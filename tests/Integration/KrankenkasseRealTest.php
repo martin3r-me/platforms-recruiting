@@ -237,6 +237,72 @@ class KrankenkasseRealTest extends TestCase
         $this->assertSame('dak', $this->zeile($rg)->{self::REAL});
     }
 
+    public function test_hr_aendert_real_direkt_schwester_bekommt_wert_aber_keinen_marker(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p, self::KK => 'aok', self::REAL => 'aok']);
+        $ma = $this->akte(['rec_person_id' => $p, self::KK => 'knappschaft', self::REAL => 'aok']);
+
+        RecEmployee::find($rg)->update([self::REAL => 'tk']);
+
+        $this->assertSame('tk', $this->zeile($ma)->{self::REAL});
+        $this->assertNotNull($this->zeile($rg)->zas_changed_at);
+        $this->assertNull($this->zeile($ma)->zas_changed_at, 'ZAS verknuepft selbst');
+    }
+
+    /** Erstbefuellung: eine abweichende Kasse in der anderen Akte bleibt stehen. */
+    public function test_erstbefuellung_ueberschreibt_abweichendes_real_der_anderen_akte_nicht(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p]);
+        $ma = $this->akte(['rec_person_id' => $p, self::KK => 'knappschaft', self::REAL => 'tk']);
+
+        RecEmployee::find($rg)->update([self::KK => 'aok']);
+
+        $this->assertSame('aok', $this->zeile($rg)->{self::REAL});
+        $this->assertSame('tk', $this->zeile($ma)->{self::REAL});
+    }
+
+    /** Die Akte wird zum Minijob: die bisherige Kasse darf nicht verloren gehen. */
+    public function test_wechsel_auf_knappschaft_rettet_die_bisherige_kasse_in_das_leere_feld(): void
+    {
+        $rg = $this->akte([self::KK => 'aok']);
+
+        RecEmployee::find($rg)->update([self::KK => 'knappschaft']);
+
+        $this->assertSame('aok', $this->zeile($rg)->{self::REAL});
+        $this->assertSame('knappschaft', $this->zeile($rg)->{self::KK});
+    }
+
+    /** Egal ueber welchen Weg: die Knappschaft landet nie in "Krankenkasse real". */
+    public function test_knappschaft_kann_nicht_in_real_gespeichert_werden(): void
+    {
+        $neu = RecEmployee::create(['team_id' => 614, 'first_name' => 'A', 'last_name' => 'B', 'is_active' => true,
+            self::KK => 'knappschaft', self::REAL => 'knappschaft']);
+        $this->assertNull($this->zeile((int) $neu->id)->{self::REAL});
+
+        $rg = $this->akte([self::KK => 'aok', self::REAL => 'aok']);
+        RecEmployee::find($rg)->update([self::REAL => 'Bundesknappschaft']);
+        $this->assertSame('aok', $this->zeile($rg)->{self::REAL}, 'bisheriger Wert bleibt');
+
+        $this->assertTrue(KrankenkasseReal::istKnappschaft('KBS'));
+        $this->assertTrue(KrankenkasseReal::istKnappschaft('Knappschaft Bahn-See'));
+        $this->assertFalse(KrankenkasseReal::istKnappschaft('kbsxyz'));
+    }
+
+    public function test_export_nimmt_das_gepflegte_feld_vor_der_ableitung_und_nie_die_knappschaft(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p, self::KK => 'aok', self::REAL => 'tk']);
+        $this->akte(['rec_person_id' => $p, self::KK => 'knappschaft', self::REAL => 'tk']);
+        $this->assertSame('Techniker Krankenkasse', $this->spalte($rg, 'KKreal'), 'Feld vor Ableitung (die ergaebe AOK)');
+
+        // Altbestand per Direkt-Update: Knappschaft im Feld wird nicht geschickt, sondern abgeleitet.
+        $alt = $this->akte([self::KK => 'aok']);
+        Capsule::table('rec_employees')->where('id', $alt)->update([self::REAL => 'knappschaft']);
+        $this->assertSame('AOK NordWest', $this->spalte($alt, 'KKreal'));
+    }
+
     // ---------------------------------------------------------------- Bestand
 
     public function test_auffuellen_ohne_schreiben_zaehlt_nur(): void

@@ -491,7 +491,9 @@ class ZasEmployeeFieldResolver
     protected function krankenkasseReal(RecEmployee $employee): ?string
     {
         $wert = trim((string) $employee->health_insurance_real);
-        if ($wert !== '') {
+        // Sollte doch einmal die Knappschaft im Feld stehen (Altbestand,
+        // Direkt-Update): nie als persoenliche Kasse schicken.
+        if ($wert !== '' && !\Platform\Recruiting\Support\KrankenkasseReal::istKnappschaft($wert)) {
             return $wert;
         }
 

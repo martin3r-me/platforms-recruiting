@@ -67,7 +67,7 @@ final class KrankenkasseRealAuffuellen extends Command
             $vorhanden = [];
             foreach ($zeilen as $z) {
                 $n = KrankenkasseReal::norm($z->{KrankenkasseReal::FELD});
-                if ($n !== null) {
+                if ($n !== null && !KrankenkasseReal::istKnappschaft($n)) {
                     $vorhanden[$n] = trim((string) $z->{KrankenkasseReal::FELD});
                 }
             }
@@ -98,17 +98,24 @@ final class KrankenkasseRealAuffuellen extends Command
 
             $menschen++;
             foreach ($leere as $z) {
+                if ($schreiben) {
+                    $getroffen = DB::transaction(function () use ($z, $wert) {
+                        $n = DB::table('rec_employees')->where('id', $z->id)
+                            ->where(fn ($q) => $q->whereNull(KrankenkasseReal::FELD)->orWhere(KrankenkasseReal::FELD, ''))
+                            ->update([KrankenkasseReal::FELD => $wert]);
+                        if ($n > 0) {
+                            AktenVerlauf::schreibe((int) $z->id, [KrankenkasseReal::FELD => ['old' => null, 'new' => $wert]], AktenVerlauf::ABGLEICH, 'Bestand: aus „Krankenkasse“ bzw. der anderen Akte');
+                        }
+
+                        return $n;
+                    });
+                    if ($getroffen === 0) {
+                        continue;   // inzwischen von jemand anderem gefuellt
+                    }
+                }
                 $akten++;
                 if ($einzeln) {
                     $this->line(sprintf('  %s #%d (%s): %s', $schreiben ? 'geschrieben' : 'wuerde', $z->id, $z->personnel_number ?? '-', $wert));
-                }
-                if ($schreiben) {
-                    DB::transaction(function () use ($z, $wert) {
-                        DB::table('rec_employees')->where('id', $z->id)
-                            ->where(fn ($q) => $q->whereNull(KrankenkasseReal::FELD)->orWhere(KrankenkasseReal::FELD, ''))
-                            ->update([KrankenkasseReal::FELD => $wert]);
-                        AktenVerlauf::schreibe((int) $z->id, [KrankenkasseReal::FELD => ['old' => null, 'new' => $wert]], AktenVerlauf::ABGLEICH, 'Bestand: aus „Krankenkasse“ bzw. der anderen Akte');
-                    });
                 }
             }
         }
