@@ -188,6 +188,8 @@ class KrankenkasseRealTest extends TestCase
         $this->assertSame('aok', $this->zeile($rg)->{self::REAL});
         $this->assertSame('aok', $this->zeile($ma)->{self::REAL});
         $this->assertSame('knappschaft', $this->zeile($ma)->{self::KK}, 'Meldestelle der Minijob-Akte bleibt');
+        $this->assertNotNull($this->zeile($rg)->zas_changed_at);
+        $this->assertNull($this->zeile($ma)->zas_changed_at, 'die andere Akte wird nicht an ZAS geschickt');
         $this->assertSame(['regel'], Capsule::table('rec_employee_field_changes')
             ->where('rec_employee_id', $rg)->where('field', self::REAL)->pluck('source')->all());
     }

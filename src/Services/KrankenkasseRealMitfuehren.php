@@ -22,7 +22,7 @@ use Platform\Recruiting\Support\KrankenkasseReal;
  *
  * Wird im selben Speichern auch "Krankenkasse real" geaendert, gilt das.
  * In die anderen Akten des Menschen geht der Wert ueber den PersonenSpiegel
- * (Erstbefuellung nur in leere Felder, wie ueberall).
+ * (Erstbefuellung nur in leere Felder, wie ueberall), ohne Export-Marker dort.
  */
 final class KrankenkasseRealMitfuehren
 {
@@ -55,7 +55,10 @@ final class KrankenkasseRealMitfuehren
         app(PersonenSpiegel::class)->spiegele(
             $employee,
             [KrankenkasseReal::FELD => $neu],
-            markerSetzen: true,
+            // Kein Marker an der anderen Akte: diese hier geht zu ZAS, und ZAS
+            // verknuepft "Krankenkasse real" selbst. Ein Marker schickte die
+            // ganze andere Zeile mit (AnstellungsRegelnTest, Fall Konde).
+            markerSetzen: false,
             lohnVerfolgen: false,
             nurInLeere: $leer ? [KrankenkasseReal::FELD] : [],
         );

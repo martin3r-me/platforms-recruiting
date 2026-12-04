@@ -200,6 +200,8 @@ class AnstellungsRegelnTest extends TestCase
         RecEmployee::find($rg)->update(['health_insurance' => 'tk']);
         $this->assertSame('knappschaft', $this->zeile($ma)->health_insurance);
         $this->assertNull($this->zeile($ma)->zas_changed_at);
+        // Seit 04.12.2026: die Kasse des Menschen wandert als "Krankenkasse real" mit.
+        $this->assertSame('tk', $this->zeile($ma)->health_insurance_real);
     }
 
     // ---- ZAS-Marker + Lohn ------------------------------------------------------
