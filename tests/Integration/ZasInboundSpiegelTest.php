@@ -240,6 +240,20 @@ class ZasInboundSpiegelTest extends TestCase
         $this->assertSame('weiblich', $this->zeile($ma)->gender);
     }
 
+    /** Nachtrag in UNSER leeres Feld darf die gefuellte Angabe der anderen Akte nicht ueberschreiben. */
+    public function test_geschlecht_nachtrag_laesst_die_gefuellte_schwester_stehen(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p, 'rec_zas_inbound_file_id' => 5, 'personnel_number' => 'RG1', 'company' => 'RG', 'gender' => null]);
+        $ma = $this->akte(['rec_person_id' => $p, 'rec_zas_inbound_file_id' => 5, 'personnel_number' => 'MA1', 'company' => 'MA', 'gender' => 'weiblich']);
+
+        $this->importerMitGeschlecht()->import([$this->row(['ZasPersonalNr' => 'RG1', 'Geschlecht' => 'Männlich'])], (object) ['id' => 99], false);
+
+        $this->assertSame('maennlich', $this->zeile($rg)->gender, 'Nachtrag in das leere Feld');
+        $this->assertSame('weiblich', $this->zeile($ma)->gender);
+        $this->assertNull($this->zeile($ma)->zas_changed_at);
+    }
+
     /** Vorbedingung der beiden Tests oben: ohne NUR_NACHTRAG wuerde ZAS ein anderes Feld sehr wohl ueberschreiben. */
     public function test_vergleichsfall_familienstand_wird_weiter_ueberschrieben(): void
     {

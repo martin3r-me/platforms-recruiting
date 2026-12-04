@@ -17,7 +17,10 @@ use Platform\Recruiting\Services\AktenVerlauf;
  * von einer ZAS-Lieferung ("zas") oder dem Spiegel ("spiegel") kam.
  *
  * Nicht angefasst wird eine Akte, in der seit --seit auch ein Mensch das
- * Geschlecht geaendert hat (HR oder Portal) — dessen Angabe gilt.
+ * Geschlecht geaendert hat (HR oder Portal) — dessen Angabe gilt. Das gilt
+ * auch, wenn der Mensch die ANDERE Akte der Person geaendert hat und der Wert
+ * nur per Spiegel hierher kam. Ein frueherer Lauf dieses Befehls zaehlt nicht
+ * als Mensch, der Befehl ist also wiederholbar.
  *
  * Ohne --schreiben nur Liste (Akten-Nummern und Werte, keine Namen). Kein
  * Export-Marker, kein updated_at; jede Ruecknahme steht im Verlauf ("abgleich").
@@ -42,11 +45,23 @@ final class GeschlechtZuruecksetzen extends Command
 
         $zeilen = DB::table('rec_employee_field_changes')
             ->where('field', 'gender')->where('created_at', '>=', $seit)
-            ->orderBy('id')->get(['rec_employee_id', 'old_value', 'new_value', 'source']);
+            ->orderBy('id')->get(['rec_employee_id', 'old_value', 'new_value', 'source', 'note']);
 
         $jeAkte = [];
         foreach ($zeilen as $z) {
             $jeAkte[(int) $z->rec_employee_id][] = $z;
+        }
+
+        // Akten, in denen seit --seit ein MENSCH das Geschlecht geaendert hat.
+        // Fruehere Laeufe dieses Befehls ("abgleich") zaehlen nicht als Mensch.
+        $maschine = [AktenVerlauf::ZAS, AktenVerlauf::SPIEGEL, AktenVerlauf::ABGLEICH];
+        $vonHand = [];
+        foreach ($jeAkte as $id => $schritte) {
+            foreach ($schritte as $s) {
+                if (!in_array((string) $s->source, $maschine, true)) {
+                    $vonHand[$id] = true;
+                }
+            }
         }
 
         $zurueck = 0;
@@ -54,10 +69,19 @@ final class GeschlechtZuruecksetzen extends Command
         $mensch = 0;
         $leerVorher = 0;
         foreach ($jeAkte as $id => $schritte) {
-            $quellen = array_map(fn ($s) => (string) $s->source, $schritte);
-            if (array_diff($quellen, [AktenVerlauf::ZAS, AktenVerlauf::SPIEGEL]) !== []) {
+            // Von Hand geaendert — in dieser Akte, oder in der Akte, aus der
+            // der Spiegel den Wert hierher getragen hat ("aus Akte #id"): HR
+            // aendert EINE Akte, die andere bekommt nur den Spiegel-Eintrag.
+            $grund = isset($vonHand[$id]) ? 'in dieser Akte' : null;
+            foreach ($schritte as $s) {
+                if ($grund === null && (string) $s->source === AktenVerlauf::SPIEGEL
+                    && preg_match('/#(\d+)/', (string) $s->note, $m) === 1 && isset($vonHand[(int) $m[1]])) {
+                    $grund = 'in der anderen Akte #' . $m[1];
+                }
+            }
+            if ($grund !== null) {
                 $mensch++;
-                $this->line("  bleibt   #{$id}: seit {$seit} auch von Hand geaendert (" . implode(', ', array_unique($quellen)) . ')');
+                $this->line("  bleibt   #{$id}: seit {$seit} auch von Hand geaendert ({$grund})");
                 continue;
             }
             $vorher = trim((string) $schritte[0]->old_value);

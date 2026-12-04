@@ -574,7 +574,9 @@ class ZasInboundEmployeeImporter
                         array_intersect_key($frisch->getAttributes(), $employeeFields),
                         markerSetzen: true,
                         lohnVerfolgen: false,
-                        nurInLeere: array_values($unmatched),
+                        // NUR_NACHTRAG gilt auch fuer die Schwester: ein Nachtrag in
+                        // unser leeres Feld darf ihre gefuellte Angabe nicht ueberschreiben.
+                        nurInLeere: array_values(array_unique([...$unmatched, ...self::NUR_NACHTRAG])),
                         offeneMarkerAuslassen: true,
                     );
                 }

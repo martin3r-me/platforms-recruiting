@@ -463,6 +463,40 @@ class AktenGleichlaufTest extends TestCase
         $this->assertSame('weiblich', $letzter->new_value);
     }
 
+    /** HR aendert EINE Akte, die andere bekommt nur den Spiegel-Eintrag — beide bleiben. */
+    public function test_geschlecht_von_hr_in_der_anderen_akte_bleibt_in_beiden(): void
+    {
+        $a = $this->akte(['gender' => 'weiblich']);
+        $b = $this->akte(['gender' => 'weiblich']);
+        $this->kippe($a, 'weiblich', 'maennlich', 'hr', '2026-12-04 11:00:00');
+        Capsule::table('rec_employee_field_changes')->insert([
+            'rec_employee_id' => $b, 'field' => 'gender', 'old_value' => 'weiblich', 'new_value' => 'maennlich',
+            'source' => 'spiegel', 'note' => 'aus Akte #' . $a, 'created_at' => '2026-12-04 11:00:00',
+        ]);
+        Capsule::table('rec_employees')->where('id', $b)->update(['gender' => 'maennlich']);
+
+        [, $aus] = $this->geschlecht(['--seit' => '2026-12-04', '--schreiben' => true]);
+
+        $this->assertSame('maennlich', $this->zeile($a)->gender);
+        $this->assertSame('maennlich', $this->zeile($b)->gender, 'der Spiegel kam von HR, nicht von ZAS');
+        $this->assertStringContainsString('Von Hand geaendert, nicht angefasst: 2', $aus);
+    }
+
+    /** Kippt eine Akte nach dem ersten Lauf noch einmal, repariert ein zweiter Lauf sie wieder. */
+    public function test_geschlecht_zuruecksetzen_ist_wiederholbar(): void
+    {
+        $akte = $this->akte(['gender' => 'weiblich']);
+        $this->kippe($akte, 'weiblich', 'maennlich', 'zas', '2026-12-04 10:08:25');
+        $this->geschlecht(['--seit' => '2026-12-04', '--schreiben' => true]);
+        $this->assertSame('weiblich', $this->zeile($akte)->gender);
+
+        $this->kippe($akte, 'weiblich', 'maennlich', 'spiegel', '2026-12-04 15:00:00');
+        [, $aus] = $this->geschlecht(['--seit' => '2026-12-04', '--schreiben' => true]);
+
+        $this->assertSame('weiblich', $this->zeile($akte)->gender);
+        $this->assertStringContainsString('Akten zurueckgesetzt: 1', $aus);
+    }
+
     public function test_geschlecht_zuruecksetzen_verlangt_seit(): void
     {
         [$code, $aus] = $this->geschlecht(['--schreiben' => true]);
