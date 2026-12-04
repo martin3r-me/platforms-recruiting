@@ -61,13 +61,14 @@ class ZasRatingExportTest extends TestCase
         $this->assertSame('BewertungTeamintegration', $columns[$firma - 1]);
     }
 
-    public function test_tagekonto_haengt_als_letztes_dran(): void
+    public function test_tagekonto_und_krankenkasse_real_haengen_am_ende(): void
     {
         // Reihenfolge und Lage sind mit ZAS abgestimmt (30.09.2026): drei
-        // Spalten ans Zeilenende, der Zeilenende-Marker rueckt mit.
+        // Spalten ans Zeilenende, der Zeilenende-Marker rueckt mit. Dahinter
+        // seit 04.12.2026 KKreal (Olaf: "erwarte ich zusaetzlich am Ende").
         $this->assertSame(
-            ['Hauptarbeitgeber', 'AndererArbeitgeber', 'TageErlaubt'],
-            array_slice(ZasEmployeeFieldResolver::COLUMNS, -3)
+            ['Hauptarbeitgeber', 'AndererArbeitgeber', 'TageErlaubt', 'KKreal'],
+            array_slice(ZasEmployeeFieldResolver::COLUMNS, -4)
         );
     }
 

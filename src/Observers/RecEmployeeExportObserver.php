@@ -70,7 +70,7 @@ class RecEmployeeExportObserver
         // RG-Zuschlag von HR (Spec Lohn MA §8) — markiert die RG-Zeile; die
         // MA-Schwestern markiert der Block im updated-Listener.
         'zuschlag_manuell',
-        'steuer_id', 'sozialversicherungsnummer', 'health_insurance',
+        'steuer_id', 'sozialversicherungsnummer', 'health_insurance', 'health_insurance_real',
 
         // Sonstiges
         'drivers_license_class', 'has_car', 'recruited_by_personnel_number',
@@ -226,6 +226,15 @@ class RecEmployeeExportObserver
                 app(\Platform\Recruiting\Services\PersonenSpiegel::class)
                     ->spiegele($employee, $geaendert, markerSetzen: true, lohnVerfolgen: true, nurInLeere: $erstbefuellung);
             }, 'rec_employee.updated.spiegel', $employee->id);
+
+            // "Krankenkasse real" mitfuehren (04.12.2026): Portal und Bewerbung
+            // schreiben die Kasse des Menschen weiter ins Feld "Krankenkasse".
+            // Ist das nicht die Knappschaft, ist es zugleich seine persoenliche
+            // Kasse — sie wandert ins neue Feld, wenn das leer ist oder beide
+            // bisher gleich liefen, und von dort in die anderen Akten.
+            self::safelyRun(function () use ($employee): void {
+                app(\Platform\Recruiting\Services\KrankenkasseRealMitfuehren::class)->nachAenderung($employee);
+            }, 'rec_employee.updated.kk_real', $employee->id);
 
             // IfSG-Belehrung (03.12.2026): die beiden Felder sollen in allen
             // Akten des Menschen gleich stehen — eigene Regel (spaeteres

@@ -48,6 +48,9 @@ class ApplicantEmployeeFieldMapping
         'gender'                        => 'geschlecht',
         'marital_status'                => 'familienstand',
         'health_insurance'              => 'krankenkasse',
+        // Der Bewerber nennt SEINE Kasse — das ist zugleich "Krankenkasse real"
+        // (04.12.2026). Die Meldestelle einer Minijob-Akte pflegt HR bzw. ZAS.
+        'health_insurance_real'         => 'krankenkasse',
         'drivers_license_class'         => 'fuhrerschein_klasse',
         'recruited_by_personnel_number' => 'geworben_von',
     ];
@@ -93,6 +96,7 @@ class ApplicantEmployeeFieldMapping
         'gender'                        => 32,
         'marital_status'                => 32,
         'health_insurance'              => 64,
+        'health_insurance_real'         => 64,
         'drivers_license_class'         => 32,
         'recruited_by_personnel_number' => 64,
     ];

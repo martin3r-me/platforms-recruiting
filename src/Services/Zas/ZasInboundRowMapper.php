@@ -59,6 +59,8 @@ class ZasInboundRowMapper
         'Familienstand' => ['marital_status', 'familienstand', false],
         'Religion'      => ['religion', 'religion', false],
         'Krankenkasse'  => ['health_insurance', 'krankenkasse', false],
+        // ZAS-Feld "Krankenkasse real" (Olaf 04.12.2026, letzte Spalte seiner Datei).
+        'KKreal'        => ['health_insurance_real', 'krankenkasse', false],
         'Ichbin'        => ['employment_type', 'beschaeftigung_art', false],
         // ZAS fuehrt Geburtsort + Nation, KEIN Geburtsland (Spaltenbericht 579,
         // 23.09.2026). `Nation` ist die Staatsangehoerigkeit — bis dahin lief sie
@@ -94,7 +96,7 @@ class ZasInboundRowMapper
         'bank_institute' => 120, 'iban' => 64, 'bic' => 32, 'account_holder' => 120,
         // Steuer / Versicherung
         'tax_class' => 1, 'steuer_id' => 32, 'sozialversicherungsnummer' => 32,
-        'health_insurance' => 64,
+        'health_insurance' => 64, 'health_insurance_real' => 64,
         // Lookup-Ziele (koennen Rohwerte tragen, wenn kein Treffer)
         'gender' => 32, 'marital_status' => 32, 'religion' => 32,
         'employment_type' => 64, 'birth_country' => 64, 'nationality' => 64,

@@ -86,6 +86,7 @@ class RecEmployee extends Model
         'gender',
         'marital_status',
         'health_insurance',
+        'health_insurance_real',
         'health_insurance_card_file_id',
         'drivers_license_class',
         'has_car',

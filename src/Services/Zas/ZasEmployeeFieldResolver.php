@@ -134,6 +134,12 @@ class ZasEmployeeFieldResolver
         // §15-Erklaerung des Arbeitsvertrags. Ab da fuehrt ZAS das Konto und
         // liefert TageGearbeitetJahr + ArbeitstageRest zurueck.
         'Hauptarbeitgeber', 'AndererArbeitgeber', 'TageErlaubt',
+
+        // "Krankenkasse real" (ans Ende, nie dazwischen; von Olaf am 04.12.2026
+        // so erwartet: "Genauso erwarte ich das Feld von Dir zusaetzlich am
+        // Ende"). Die Spalte Krankenkasse weiter oben bleibt die Meldestelle
+        // der Anstellung.
+        'KKreal',
     ];
 
     /**
@@ -310,6 +316,7 @@ class ZasEmployeeFieldResolver
                 ? null
                 : $this->boolLabel($employee->is_main_employer),
             'AndererArbeitgeber'      => $employee->other_employer,
+            'KKreal'                  => $this->lookupLabel('krankenkasse', $this->krankenkasseReal($employee)),
             // NUR wenn der Startwert fuer das LAUFENDE Kalenderjahr gilt: das
             // Kontingent ist jahresgebunden, eine 50 aus 2026 waere 2027 falsch.
             // Leer heisst "keine Grundlage" — ZAS wendet dann nichts an.
@@ -472,6 +479,44 @@ class ZasEmployeeFieldResolver
         } catch (\Throwable) {
             return null;
         }
+    }
+
+    /**
+     * Die Kasse des Menschen. Gepflegtes Feld zuerst. Ist es noch leer
+     * (Bestand vor dem 04.12.2026, bis recruiting:krankenkasse-real-auffuellen
+     * gelaufen ist), wird sie aus "Krankenkasse" abgeleitet — nur wenn das
+     * eindeutig ist (KrankenkasseReal::ableiten). Sonst leer: lieber nichts
+     * schicken als die Knappschaft als persoenliche Kasse.
+     */
+    protected function krankenkasseReal(RecEmployee $employee): ?string
+    {
+        $wert = trim((string) $employee->health_insurance_real);
+        if ($wert !== '') {
+            return $wert;
+        }
+
+        return \Platform\Recruiting\Support\KrankenkasseReal::ableiten(
+            array_merge([$employee->health_insurance], $this->krankenkassenDerGeschwister($employee))
+        );
+    }
+
+    /** @return list<mixed> health_insurance der anderen Akten desselben Menschen */
+    protected function krankenkassenDerGeschwister(RecEmployee $employee): array
+    {
+        if (!$employee->exists) {
+            return [];
+        }
+        $ids = array_values(array_filter(
+            (new \Platform\Recruiting\Services\IfsgBelehrungsStand())->akten($employee),
+            fn (int $id) => $id !== (int) $employee->id,
+        ));
+        if ($ids === []) {
+            return [];
+        }
+
+        return DB::table('rec_employees')->whereIn('id', $ids)
+            ->where('is_test', (bool) $employee->getAttribute('is_test'))
+            ->pluck('health_insurance')->all();
     }
 
     /** @var array<int, array{am:?string, bis:?string, quelle:?string, akte:?int}> */

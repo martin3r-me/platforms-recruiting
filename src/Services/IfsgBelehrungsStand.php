@@ -154,7 +154,7 @@ final class IfsgBelehrungsStand
      *
      * @return list<int>
      */
-    private function akten(RecEmployee $employee): array
+    public function akten(RecEmployee $employee): array
     {
         $ids = (new PersonScopeResolver())->forEmployee($employee)['ids'];
 

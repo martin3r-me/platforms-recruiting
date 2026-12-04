@@ -34,6 +34,7 @@ final class AktenVerlaufAnzeige
         'company'                        => 'Gesellschaft',
         'cost_center'                    => 'Kostenstelle',
         'health_insurance'               => 'Krankenkasse',
+        'health_insurance_real'          => 'Krankenkasse real',
         'tax_class'                      => 'Steuerklasse',
         'is_main_employer'               => 'Hauptarbeitgeber',
         'other_employer'                 => 'Anderer Arbeitgeber',

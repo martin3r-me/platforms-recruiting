@@ -47,6 +47,10 @@ final class PersonenFelder
         // (ZasEmployeeFieldResolver). Ein gespiegeltes aelteres Datum wuerde
         // diesen Rueckfall dauerhaft verdecken (Review 03.12.2026).
         'has_infection_protection_certificate', 'infection_protection_first_issued_at',
+        // "Krankenkasse real" (Clara 03.12., Olaf 04.12.2026: Spalte KKreal):
+        // die Kasse des Menschen. health_insurance ("Krankenkasse", die
+        // Meldestelle der Anstellung) bleibt in JE_GESELLSCHAFT.
+        'health_insurance_real',
     ];
 
     public const DATUM = [

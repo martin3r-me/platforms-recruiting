@@ -1443,6 +1443,9 @@ class Show extends Component
                 'steuer_id' => ['type' => 'text', 'label' => 'Steuer-ID'],
                 'sozialversicherungsnummer' => ['type' => 'text', 'label' => 'Sozialversicherungsnummer'],
                 'health_insurance' => ['type' => 'lookup', 'label' => 'Krankenkasse', 'lookup' => 'krankenkasse'],
+                // Die Kasse des Menschen (ZAS: "Krankenkasse real"), in allen Akten gleich.
+                // "Krankenkasse" darueber ist die Meldestelle dieser Anstellung (Minijob: Knappschaft).
+                'health_insurance_real' => ['type' => 'lookup', 'label' => 'Krankenkasse real', 'lookup' => 'krankenkasse'],
                 'health_insurance_card_file_id' => ['type' => 'file', 'label' => 'Foto Versichertenkarte'],
             ],
             'Schul-/Immatrikulationsbescheinigung' => [
