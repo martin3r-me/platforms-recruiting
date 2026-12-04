@@ -620,6 +620,21 @@ class ZasInboundEmployeeImporter
      */
     public const OVERWRITE_PROTECTED = ['phone', 'identity_card_number', 'country_code', 'personnel_number', 'company', 'tax_class'];
 
+    /**
+     * Felder, die ZAS bei einer bestehenden Akte nur NACHTRAEGT (leeres Feld),
+     * aber nie ueberschreibt.
+     *
+     * Geschlecht (04.12.2026): ZAS fuehrt fuer RG- und MA-Akte derselben Person
+     * teils verschiedene Werte. Seit die Akten gespiegelt werden, kippte das
+     * Geschlecht mit jeder Runde aus Abholen und Liefern in BEIDEN Akten hin
+     * und her (belegt im Verlauf: Akte 244/1466, 10:08 weiblich->maennlich
+     * durch die RG-Zeile, 13:31 maennlich->weiblich durch die MA-Zeile; 82
+     * Akten am selben Tag) und ging jedes Mal so zurueck an ZAS. Die Angabe
+     * des Menschen (Bewerbung, Portal, HR) gilt; ZAS traegt nur nach, wo wir
+     * nichts haben.
+     */
+    public const NUR_NACHTRAG = ['gender'];
+
     /** rec_employee_hr_data-Felder, die ZAS beim Bestand ueberschreiben darf. */
     protected const OVERWRITE_HR_FIELDS = ['contract_sent_date', 'contract_signed_at', 'contract_end_date', 'employment_classification'];
 
@@ -669,6 +684,9 @@ class ZasInboundEmployeeImporter
             }
             $current = $existing->getAttribute($field);
             if (in_array($field, $unmatched, true) && self::norm($current) !== null) {
+                continue;
+            }
+            if (in_array($field, self::NUR_NACHTRAG, true) && self::norm($current) !== null) {
                 continue;
             }
             $scratch->setAttribute($field, $value);

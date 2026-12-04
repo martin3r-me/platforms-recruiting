@@ -203,6 +203,40 @@ class ZasInboundSpiegelTest extends TestCase
         $this->assertSame('1', (string) $this->zeile($rg)->tax_class);
     }
 
+    // ---- Geschlecht (Vorfall 04.12.2026) -------------------------------------------
+
+    /**
+     * ZAS fuehrt fuer RG und MA derselben Person verschiedene Geschlechter.
+     * Vorher kippte der Wert mit jeder Zeile in beiden Akten und markierte die
+     * jeweils andere fuer den Rueck-Export. Jetzt bleibt unser Wert stehen.
+     */
+    public function test_zas_ueberschreibt_das_geschlecht_nicht_und_nichts_kippt(): void
+    {
+        $p = $this->person();
+        $rg = $this->akte(['rec_person_id' => $p, 'rec_zas_inbound_file_id' => 5, 'personnel_number' => 'RG1', 'company' => 'RG', 'gender' => 'weiblich']);
+        $ma = $this->akte(['rec_person_id' => $p, 'rec_zas_inbound_file_id' => 5, 'personnel_number' => 'MA1', 'company' => 'MA', 'gender' => 'weiblich']);
+
+        $report = $this->importer()->import([
+            $this->row(['ZasPersonalNr' => 'RG1', 'Geschlecht' => 'maennlich']),
+            $this->row(['ZasPersonalNr' => 'MA1', 'Geschlecht' => 'weiblich']),
+        ], (object) ['id' => 99], false);
+
+        $this->assertSame([], $report['failed']);
+        $this->assertSame('weiblich', $this->zeile($rg)->gender);
+        $this->assertSame('weiblich', $this->zeile($ma)->gender);
+        $this->assertNull($this->zeile($rg)->zas_changed_at, 'kein Rueck-Export');
+        $this->assertNull($this->zeile($ma)->zas_changed_at);
+    }
+
+    public function test_zas_traegt_das_geschlecht_in_ein_leeres_feld_nach(): void
+    {
+        $ma = $this->akte(['rec_zas_inbound_file_id' => 5, 'personnel_number' => 'MA1', 'company' => 'MA', 'gender' => null]);
+
+        $this->run_($this->row(['Geschlecht' => 'weiblich']));
+
+        $this->assertSame('weiblich', $this->zeile($ma)->gender);
+    }
+
     // ---- "Krankenkasse real" (Spalte KKreal, Olaf 04.12.2026) ---------------------
 
     /**
