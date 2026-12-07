@@ -1,6 +1,10 @@
 # ZAS ↔ meinGedeck — Datenhoheit und Sync-Logik
 
-**Stand:** 2026-09-02
+**Stand:** 2026-09-02, Abschnitt 4a ergänzt am 2026-12-07
+
+> **Schnellantwort:** Übernimmt ZAS Änderungen aus dem HCM bei bestehenden Mitarbeitern?
+> **Ja**, außer Name, Geburtsdatum, Krankenkasse, Krankenkasse real, Kostenstelle, Eintritt,
+> Firma/Filiale und TageErlaubt — die gelten nur bei der Neuanlage. Details in Abschnitt 4a.
 **Gilt für:** Recruiting-Modul (für den Kunden „HCM") und das ZAS-System von Hr. Michel
 
 Dieses Dokument beschreibt, **wer welche Daten besitzt**, über welche Kanäle sie fließen
@@ -123,8 +127,8 @@ wer aus welchem Grund im Kanal stand.
 Datenbankstand. **Es gibt keinen Diff-Modus und keinen gespeicherten Stand dessen, was
 zuletzt geliefert wurde.**
 
-Michels Import gleicht die Werte ab und übernimmt, was von seinem Stand abweicht. Daraus
-folgen zwei Risiken:
+Michels Import gleicht die Werte ab und übernimmt, was von seinem Stand abweicht (welche
+Felder nur bei der Neuanlage gelten, steht in Abschnitt 4a). Daraus folgen zwei Risiken:
 
 1. **Veraltete gefüllte Werte** — wir liefern „Musterstraße", er hat schon „Hauptstraße",
    unser Stand gewinnt.
@@ -135,6 +139,69 @@ Betroffen sind vor allem Spalten, die wir beim Inbound **gar nicht einlesen** un
 bei Bestandsmitarbeitern immer leer haben: alle 14 `Upl*`-Dokumentlinks, `Qualifikation`,
 `Waeschepaket`, `Sternebewertung` — dazu die berechneten Felder (Kostenstelle, Grundlohn,
 Zuschlag, Schulungsdaten), die ohne Stelle und Buchung leer bleiben.
+
+---
+
+## 4a. Was ZAS aus unserer Datei übernimmt — geklärt am 07.12.2026
+
+**Kurzantwort für die Frage „kommt eine Änderung aus dem HCM in ZAS an?":**
+Ja — auch bei bestehenden Mitarbeitern, für alle Felder außer der Liste unten.
+
+Quelle: Olaf Michel, Mail vom 07.12.2026 15:08 (mit Auszug aus seinem Import-Code), nach
+Rückfrage und Telefonat. Am selben Morgen hatte er zweimal das Gegenteil geschrieben
+(„Daten von HCM werden nur bei der Neuanlage in ZAS eingetragen") und es dann korrigiert:
+„sorry, Ihr habt natürlich recht, ich habe da nicht weit genug geschaut. […] Alles andere,
+auch das Geschlecht wird angepasst." Clara hat bestätigt, dass geänderte Werte in ZAS standen.
+
+**Ablauf in ZAS:** Nach dem Import aus dem HCM zeigt ZAS ein Formular mit den Personaldaten
+und der Übernahme. Die Übernahme stößt das Büro (Clara) an — es gibt keinen stillen Automatismus.
+
+### Nur bei der NEUANLAGE übernimmt ZAS aus unserer Datei
+
+| Feld | Bemerkung |
+|---|---|
+| Personalnummer | |
+| Nachname, Vorname | Namensänderung bei Bestand → in ZAS ändern |
+| Geburtsdatum | |
+| Firma, Filiale | |
+| TageErlaubt | fehlt der Wert: 70 |
+| Eintritt | Austritt/Befristung setzt ZAS daraus selbst (+12 Monate) |
+| Krankenkasse | fehlt der Wert: „Knappschaft" |
+| KrankenkasseReal (`KKreal`) | |
+| Kostenstelle | |
+
+Dazu setzt ZAS bei der Neuanlage feste Startwerte, unabhängig von unserer Datei (u. a.
+Personengruppe 110, Beitragsgruppe 0000, `NebenAG = -1`, `StdMax = 34`, Tätigkeit
+„Servicekraft"). Ob unser Wert für Haupt-/Nebenarbeitgeber danach noch übernommen wird, ist
+bei Olaf angefragt (07.12.).
+
+### Bei JEDER Übernahme, auch für bestehende Mitarbeiter
+
+Alles andere aus der Datei — u. a. Adresse, Bank, Steuerdaten, Gültig-bis-Daten und
+Dokumente der Nachweise, Geschlecht.
+
+### Was daraus folgt
+
+- **Der Update-Kanal wirkt.** Eine Akte mit Marker (`zas_changed_at`) kommt nach Abruf und
+  Übernahme in ZAS an. Zusagen wie „geht an ZAS" sind für diese Felder richtig.
+- **Name, Geburtsdatum, Krankenkasse, Krankenkasse real, Kostenstelle, Eintritt** eines
+  bestehenden Mitarbeiters müssen **in ZAS** geändert werden. Bei uns geändert, kommt über
+  die nächste ZAS-Lieferung der alte ZAS-Wert zurück (bei ZAS-Bestand überschreibt er unseren).
+- **Leere Zelle bei Krankenkasse/KrankenkasseReal** kann in ZAS bei Bestand nichts löschen —
+  die Felder werden dort nach der Neuanlage nicht mehr angefasst.
+- **Zwei Akten, eine Person:** Ändert man Stammdaten in ZAS, zieht ZAS den zweiten Datensatz
+  derselben Steuer-ID automatisch mit (Olaf 07.12.). Eine neu angelegte MA-Akte kann so auch
+  die RG-Akte überschreiben (Fall Konde, 02.12.) — deshalb halten wir beide Akten gleich.
+- **Geschlecht — offen:** ZAS kennt nur 0 = männlich, 1 = weiblich; wir schicken Text
+  (Männlich/Weiblich/Divers). Am 04.12. kam nach dem Abholen jeweils das andere Geschlecht
+  zurück (82 Akten). Wie ZAS unseren Text umsetzt, ist bei Olaf angefragt. Bis dahin trägt
+  unser Eingang das Geschlecht nur in leere Felder nach (`ZasInboundEmployeeImporter::NUR_NACHTRAG`).
+
+### Selbst nachprüfen
+
+`php artisan recruiting:zas-uebernahme-pruefen` (rein lesend, Stand 07.12. noch nicht
+gemergt) vergleicht jede Änderung aus dem Verlauf der Akten (`rec_employee_field_changes`)
+mit dem Wert, den ZAS danach zurückliefert, und zählt je Feld „angekommen / noch alt".
 
 ---
 
