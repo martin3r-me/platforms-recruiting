@@ -307,7 +307,7 @@
             <input type="checkbox" wire:model="zeitStempelnAktiv" class="mt-0.5 rounded border-gray-300" {{ $zeitGesperrt ? 'disabled' : '' }}>
             <span>
                 <span class="block font-medium text-gray-700">Stempeln im Mitarbeiter-Portal (Test)</span>
-                <span class="block text-xs text-gray-500">Gilt nur für Mitarbeiter im neuen Portal. Die Zeiten gehen nicht an ZAS.</span>
+                <span class="block text-xs text-gray-500">Selbst ein- und auschecken können nur Mitarbeiter im neuen Portal; die Disposition trägt Zeiten für alle ein. Erledigte Zeiten holt ZAS ab.</span>
             </span>
         </label>
         @if ($zeitGesperrt)

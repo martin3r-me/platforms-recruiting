@@ -244,6 +244,10 @@
                 {{-- Stempel-Kachel (Spec 2026-11-16 §3): gibt ohne Zeilen nichts aus. --}}
                 @include('recruiting::livewire.public._stempel-kachel', ['stempelZeilen' => $stempelZeilen, 'stempelMeldung' => $stempelMeldung, 'duzen' => $duzen])
 
+                {{-- Vorschuss (Markus/Clara 20.11.2026) — seit 08.12.2026 auf der Startseite statt unten im
+                     Reiter "Einsaetze" (Sebastian: nicht so versteckt). Nichts bei ausgeschaltetem Vorschuss. --}}
+                @include('recruiting::livewire.public._vorschuss', ['vorschuss' => $vorschuss, 'vorschussMeldung' => $vorschussMeldung, 'duzen' => $duzen])
+
                 {{--
                     Naechster Einsatz (29.10.2026): kurz — wann, Zeit, wo, Status.
                     Details und Bestaetigen im Reiter "Einsaetze" (dieselbe Abfrage,
@@ -555,6 +559,10 @@
                     Filter, eingebettet ohne eigenen Kopf. Oben im Reiter statt
                     eigenem Navigationspunkt (Entscheidung Plan). lazy wie unten.
                 --}}
+                {{-- Ein-/Auschecken auch hier (08.12.2026): wer ueber "Einsaetze" kommt, soll nicht erst
+                     zur Startseite zurueck muessen. Dieselbe Kachel, dieselben Aktionen; ohne Zeilen nichts. --}}
+                @include('recruiting::livewire.public._stempel-kachel', ['stempelZeilen' => $stempelZeilen, 'stempelMeldung' => $stempelMeldung, 'duzen' => $duzen])
+
                 <div class="sec-label">Freie Einsätze</div>
                 <livewire:recruiting.public.job-offers :token="$token" :eingebettet="true" lazy wire:key="angebote-im-portal" />
 
@@ -563,8 +571,6 @@
                 {{-- Meine Zeiten (Spec 2026-11-16 §3): gibt ohne Zeilen nichts aus. --}}
                 @include('recruiting::livewire.public._meine-zeiten', ['meineZeiten' => $meineZeiten, 'duzen' => $duzen])
 
-                {{-- Vorschuss (Markus/Clara 20.11.2026): nichts bei ausgeschaltetem Vorschuss. --}}
-                @include('recruiting::livewire.public._vorschuss', ['vorschuss' => $vorschuss, 'vorschussMeldung' => $vorschussMeldung, 'duzen' => $duzen])
             </div>
 
             {{-- ---------------- DOKUMENTE ---------------- --}}

@@ -40,7 +40,7 @@
             <div class="t">{{ $zeile['name'] }}</div>
             <p class="klein">{{ $zeile['tag'] }}{{ $zeileSoll }}</p>
             @if ($zeile['zustand'] === 'eingecheckt')
-                <p>Gekommen um {{ $zeile['kommen'] }}</p>
+                <p>Eingecheckt um {{ $zeile['kommen'] }}</p>
             @elseif ($zeileZusammen !== '')
                 <p>{{ $zeileZusammen }}</p>
                 <p class="klein">{{ $stempelHinweis }}</p>
@@ -52,10 +52,10 @@
                 <p class="klein">{{ $stempelNurTeamleiter }}</p>
             @endif
             @if ($zeile['kann_kommen'])
-                <button type="button" class="btn primary" wire:click="stempelKommen({{ $zeileId }})" wire:loading.attr="disabled">Kommen</button>
+                <button type="button" class="btn primary" wire:click="stempelKommen({{ $zeileId }})" wire:loading.attr="disabled">Einchecken</button>
             @endif
             @if ($zeile['kann_gehen'])
-                <button type="button" class="btn primary" wire:click="stempelGehen({{ $zeileId }})" wire:loading.attr="disabled">Gehen</button>
+                <button type="button" class="btn primary" wire:click="stempelGehen({{ $zeileId }})" wire:loading.attr="disabled">Auschecken</button>
             @elseif ($zeile['fenster_vorbei'])
                 <p class="klein">{{ $stempelVorbei }}</p>
             @endif

@@ -28,11 +28,39 @@ class ZeitVerdrahtungTest extends TestCase
         return substr($shell, $ab, ($naechster === false ? strlen($shell) : $naechster) - $ab);
     }
 
-    public function test_portal_bindet_die_stempel_kachel_im_reiter_start_ein(): void
+    /** Seit 08.12.2026 auch im Reiter „Einsätze“: wer dort landet, muss zum Ein-/Auschecken nicht zurück zum Start. */
+    public function test_portal_bindet_die_stempel_kachel_in_start_und_einsaetze_ein(): void
     {
         $einbindung = "@include('recruiting::livewire.public._stempel-kachel', ['stempelZeilen' => \$stempelZeilen, 'stempelMeldung' => \$stempelMeldung, 'duzen' => \$duzen])";
         $this->assertStringContainsString($einbindung, $this->reiter('start'));
-        $this->assertSame(1, substr_count(self::blade('public/portal-shell.blade.php'), '_stempel-kachel'));
+        $this->assertStringContainsString($einbindung, $this->reiter('jobs'));
+        $this->assertSame(2, substr_count(self::blade('public/portal-shell.blade.php'), '_stempel-kachel\''));
+    }
+
+    /** Seit 08.12.2026 auf der Startseite statt unten im Reiter „Einsätze“ (nicht so versteckt). */
+    public function test_portal_zeigt_den_vorschuss_nur_auf_der_startseite(): void
+    {
+        $einbindung = "@include('recruiting::livewire.public._vorschuss', ['vorschuss' => \$vorschuss, 'vorschussMeldung' => \$vorschussMeldung, 'duzen' => \$duzen])";
+        $this->assertStringContainsString($einbindung, $this->reiter('start'));
+        $this->assertStringNotContainsString('_vorschuss', $this->reiter('jobs'));
+        $this->assertSame(1, substr_count(self::blade('public/portal-shell.blade.php'), '_vorschuss\''));
+    }
+
+    public function test_kachel_spricht_von_einchecken_und_auschecken(): void
+    {
+        $kachel = self::blade('public/_stempel-kachel.blade.php');
+        $this->assertStringContainsString('>Einchecken</button>', $kachel);
+        $this->assertStringContainsString('>Auschecken</button>', $kachel);
+        $this->assertStringContainsString('Eingecheckt um', $kachel);
+        $this->assertStringNotContainsString('Gekommen um', $kachel);
+    }
+
+    /** Am Handy ist der Knopf volle Breite: Betragsfeld und Knopf stehen untereinander, das Feld über die ganze Zeile. */
+    public function test_vorschuss_betragsfeld_steht_ueber_die_ganze_breite(): void
+    {
+        $vorschuss = self::blade('public/_vorschuss.blade.php');
+        $this->assertStringContainsString('flex-direction:column', $vorschuss);
+        $this->assertMatchesRegularExpression('/<input[^>]*vorschussEuro[^>]*width:100%/s', $vorschuss);
     }
 
     public function test_portal_bindet_meine_zeiten_im_reiter_jobs_ein(): void
