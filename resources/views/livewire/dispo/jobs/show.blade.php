@@ -381,7 +381,9 @@
         </div>
         @foreach (array_merge($fortschritt['offen'], $fortschritt['voll']) as $s)
             @php
-                $zeilen = $rueck['zeilen'][$s->id] ?? [];
+                $zeilen = \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobZusagenSortierung::sortiere(
+                    $rueck['zeilen'][$s->id] ?? [], $rueck['info'], $this->zusageSort, $this->zusageRichtung, (string) $s->taetigkeit
+                );
                 $schichtTitel = implode(' · ', array_filter([
                     $s->event?->name,
                     $s->datum->locale('de')->isoFormat('dd DD.MM.YYYY'),
@@ -593,13 +595,15 @@
                     <table class="w-full text-sm">
                         <thead>
                             <tr class="text-left text-xs text-gray-500">
-                                <th class="py-1 pr-3 font-medium">Name</th>
-                                <th class="py-1 pr-3 font-medium">Zusage</th>
+                                {{-- Sheran 07.12.2026: Standard Nachname; Klick sortiert (auf → ab → zurück auf Name), wie auf der VA-Seite. --}}
+                                @php $zusageKopf = fn (string $c, string $label, string $titel = 'Sortieren') => '<button type="button" wire:click="zusagenSortieren(\'' . $c . '\')" class="hover:text-gray-800" title="' . e($titel) . '">' . e($label) . ($this->zusageSort === $c ? ($this->zusageRichtung === 'desc' ? ' ▼' : ' ▲') : '') . '</button>'; @endphp
+                                <th class="py-1 pr-3 font-medium whitespace-nowrap">{!! $zusageKopf('name', 'Name', 'Nach Nachname sortieren') !!}</th>
+                                <th class="py-1 pr-3 font-medium whitespace-nowrap">{!! $zusageKopf('zusage', 'Zusage', 'Nach Zeitpunkt der Zusage sortieren') !!}</th>
                                 <th class="py-1 pr-3 font-medium">Handynummer</th>
-                                <th class="py-1 pr-3 font-medium" title="Auftrags-Einsatztage im laufenden Monat">Einsätze</th>
-                                <th class="py-1 pr-3 font-medium">Tätigkeit</th>
-                                <th class="py-1 pr-3 font-medium">Bewertung</th>
-                                <th class="py-1 pr-3 font-medium" title="„Kann nicht“ auf Jobanfragen in den letzten 60 Tagen">Absagen (60 T.)</th>
+                                <th class="py-1 pr-3 font-medium whitespace-nowrap" title="Auftrags-Einsatztage im laufenden Monat">{!! $zusageKopf('einsaetze', 'Einsätze', 'Auftrags-Einsatztage im laufenden Monat — sortieren') !!}</th>
+                                <th class="py-1 pr-3 font-medium whitespace-nowrap">{!! $zusageKopf('taetigkeit', 'Tätigkeit', '„passt“ zuerst — sortieren') !!}</th>
+                                <th class="py-1 pr-3 font-medium whitespace-nowrap">{!! $zusageKopf('bewertung', 'Bewertung', 'Nach Durchschnitt sortieren') !!}</th>
+                                <th class="py-1 pr-3 font-medium whitespace-nowrap" title="„Kann nicht“ auf Jobanfragen in den letzten 60 Tagen">{!! $zusageKopf('absagen', 'Absagen (60 T.)', '„Kann nicht“ auf Jobanfragen in den letzten 60 Tagen — sortieren') !!}</th>
                                 <th class="py-1 font-medium">ZAS</th>
                             </tr>
                         </thead>
@@ -609,6 +613,7 @@
                                     $maId = (int) ($z->offer?->rec_employee_id ?? 0);
                                     $info = $rueck['info'][$maId] ?? null;
                                     $maName = $info['name'] ?? ('#' . $maId);
+                                    $maListenname = $info['listenname'] ?? $maName;
                                     $taetPasst = $info !== null && \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobZusagenInfo::passt((string) $s->taetigkeit, $info['taetigkeiten']);
                                     $taetListe = $info !== null && $info['taetigkeiten'] !== [] ? implode(', ', $info['taetigkeiten']) : 'keine Tätigkeiten aus ZAS';
                                     $bewertung = \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobZusagenInfo::bewertung($info['ratings'] ?? []);
@@ -616,9 +621,9 @@
                                 <tr wire:key="zusage-{{ $z->id }}" class="border-t border-gray-100">
                                     <td class="py-1 pr-3">
                                         @if ($maId > 0)
-                                            <a href="{{ route('recruiting.employees.show', ['employee' => $maId]) }}" class="text-blue-700 hover:underline">{{ $maName }}</a>
+                                            <a href="{{ route('recruiting.employees.show', ['employee' => $maId]) }}" class="text-blue-700 hover:underline">{{ $maListenname }}</a>
                                         @else
-                                            {{ $maName }}
+                                            {{ $maListenname }}
                                         @endif
                                         @if ($info !== null && $info['ohne_vertrag'])
                                             <span class="ml-1 rounded-full border border-amber-200 bg-amber-50 px-2 py-0.5 text-xs text-amber-700">Status MA – braucht neuen Vertrag</span>

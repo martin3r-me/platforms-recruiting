@@ -54,6 +54,7 @@ class DispoEmployeeGateway
             ->mapWithKeys(fn ($e) => [(int) $e->id => [
                 'name'              => trim($e->first_name . ' ' . $e->last_name),
                 'first_name'        => trim((string) $e->first_name),
+                'last_name'         => trim((string) $e->last_name),
                 // Sendewege bekommen IMMER E.164 (Befund 01.09.: nationale ZAS-Formate
                 // -> Meta 131026); unparsebare Rohnummer geht unveraendert raus und
                 // faellt als failed auf (nicht schlechter als vorher).

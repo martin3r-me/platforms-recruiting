@@ -15,6 +15,7 @@ use Platform\Recruiting\Models\RecDispoJobRequest;
 use Platform\Recruiting\Models\RecDispoJobWave;
 use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoEinsatzZaehler;
 use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobAbsagen;
+use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobZusagenSortierung;
 use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobAnfrageAnlegen;
 use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobAnfragen;
 use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobFortschritt;
@@ -74,6 +75,11 @@ class Show extends Component
 
     /** Schicht, deren Liste „Wer ist an dem Tag frei?“ offen ist (Markus 12.11.2026). */
     public ?int $freiOffen = null;
+
+    /** Sortierung der Zusagen je Schicht (Sheran 07.12.2026): Standard Nachname, Klick auf den Spaltenkopf wechselt. */
+    public string $zusageSort = DispoJobZusagenSortierung::STANDARD;
+
+    public string $zusageRichtung = 'asc';
 
     /** Ablehnen mit optionalem Grund (Spec 6.4) — Feld klappt erst nach dem Klick auf. */
     public bool $ablehnenOffen = false;
@@ -264,6 +270,11 @@ class Show extends Component
             // „Kann nicht“ je Schicht (Spec 2026-10-27 §5), sichtbar fuer alle.
             'absagen' => DispoJobAbsagen::jeSchichten($shiftIds),
         ];
+    }
+
+    public function zusagenSortieren(string $spalte): void
+    {
+        [$this->zusageSort, $this->zusageRichtung] = DispoJobZusagenSortierung::klick($this->zusageSort, $this->zusageRichtung, $spalte);
     }
 
     public function freiUmschalten(int $shiftId): void

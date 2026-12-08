@@ -42,24 +42,39 @@
                 class="rounded border border-gray-300 px-2 py-1 text-sm leading-5 text-gray-600 hover:bg-gray-50">&rsaquo;</button>
         <button type="button" wire:click="jumpToToday" title="Zurück auf heute"
                 class="px-1 py-1 text-sm text-blue-600 hover:underline">Heute</button>
-        {{-- Mehrere Filialen zugleich (Sheran 07.12.2026): Knöpfe zum An-/Abwählen, „Alle“ leert die Auswahl. --}}
+        {{-- Mehrere Filialen zugleich (Sheran 07.12.2026): sieht aus wie das bisherige Auswahlfeld,
+             klappt aber eine Hakenliste auf wie der Spaltenfilter auf der VA-Seite. Leer = alle. --}}
         @php
             $filialAuswahl = \Platform\Recruiting\Livewire\Dispo\Events\Index::filialNummern($filialen);
-            $filialAn = 'rounded-full border border-blue-600 bg-blue-600 px-3 py-1 text-sm text-white';
-            $filialAus = 'rounded-full border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50';
+            $filialText = $filialAuswahl === []
+                ? 'Alle'
+                : implode(', ', array_map(fn ($nr) => $this->filialeOptions[$nr] ?? ('#' . $nr), $filialAuswahl));
         @endphp
         <div class="flex flex-col gap-1">
             <span class="text-xs font-medium text-gray-500">Filiale</span>
-            <div class="flex flex-wrap gap-1.5">
-                <button type="button" wire:click="alleFilialen" class="{{ $filialAuswahl === [] ? $filialAn : $filialAus }}">Alle</button>
-                @foreach ($this->filialeOptions as $filialeNr => $filialeLabel)
-                    @php
-                        $filialGewaehlt = in_array((int) $filialeNr, $filialAuswahl, true);
-                    @endphp
-                    <button type="button" wire:click="filialeUmschalten({{ (int) $filialeNr }})" wire:key="filiale-{{ (int) $filialeNr }}"
-                            aria-pressed="{{ $filialGewaehlt ? 'true' : 'false' }}"
-                            class="{{ $filialGewaehlt ? $filialAn : $filialAus }}">{{ $filialeLabel }}</button>
-                @endforeach
+            <div class="relative" x-data="{ open: false }" x-on:keydown.escape.window="open = false" x-on:click.outside="open = false">
+                <button type="button" x-on:click="open = !open" aria-haspopup="true" x-bind:aria-expanded="open"
+                        class="flex min-w-[6rem] max-w-[16rem] items-center justify-between gap-2 rounded border border-gray-300 bg-white px-2 py-1 text-left text-sm">
+                    <span class="truncate">{{ $filialText }}</span>
+                    <svg width="10" height="10" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="3" class="shrink-0 text-gray-500"><path d="M6 9l6 6 6-6"/></svg>
+                </button>
+                <div x-show="open" x-cloak class="absolute left-0 z-30 mt-1 w-56 rounded-lg border border-gray-200 bg-white py-1 shadow-lg">
+                    <div class="max-h-64 overflow-y-auto px-1">
+                        @foreach ($this->filialeOptions as $filialeNr => $filialeLabel)
+                            <label wire:key="filiale-{{ (int) $filialeNr }}" class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-sm text-gray-700 hover:bg-gray-50">
+                                <input type="checkbox" wire:click="filialeUmschalten({{ (int) $filialeNr }})"
+                                       @checked(in_array((int) $filialeNr, $filialAuswahl, true)) class="rounded border-gray-300">
+                                <span>{{ $filialeLabel }}</span>
+                            </label>
+                        @endforeach
+                    </div>
+                    @if ($filialAuswahl !== [])
+                        <div class="mt-1 border-t border-gray-100 px-2 pt-1">
+                            <button type="button" wire:click="alleFilialen"
+                                    class="w-full rounded px-1 py-1 text-left text-xs font-medium text-blue-600 hover:bg-blue-50">Alle anzeigen</button>
+                        </div>
+                    @endif
+                </div>
             </div>
         </div>
     </div>

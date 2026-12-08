@@ -36,7 +36,8 @@ final class DispoJobsRunde2WiringTest extends TestCase
         $this->assertStringNotContainsString("'kontakte' =>", $src);
 
         $view = self::datei('resources/views/livewire/dispo/jobs/show.blade.php');
-        foreach (['>Einsätze</th>', '>Tätigkeit</th>', '>Bewertung</th>', 'DispoJobZusagenInfo::passt(', 'DispoJobZusagenInfo::bewertung('] as $s) {
+        // Spaltenköpfe sind seit Sheran 07.12.2026 Sortier-Knöpfe.
+        foreach (["\$zusageKopf('einsaetze', 'Einsätze'", "\$zusageKopf('taetigkeit', 'Tätigkeit'", "\$zusageKopf('bewertung', 'Bewertung'", 'DispoJobZusagenInfo::passt(', 'DispoJobZusagenInfo::bewertung('] as $s) {
             $this->assertStringContainsString($s, $view, $s);
         }
         $this->assertStringNotContainsString("\$rueck['kontakte']", $view);

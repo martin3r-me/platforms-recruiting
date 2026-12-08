@@ -21,7 +21,7 @@ final class DispoJobZusagenInfo
 
     /**
      * @param list<int> $employeeIds rec_employee_id der Angebots-Zeilen
-     * @return array<int, array{name:string, personnel_number:string, phone:string, einsaetze:int, taetigkeiten:list<string>, ratings:array<string,int>, ohne_vertrag:bool, absagen_60:int}>
+     * @return array<int, array{name:string, listenname:string, personnel_number:string, phone:string, einsaetze:int, taetigkeiten:list<string>, ratings:array<string,int>, ohne_vertrag:bool, absagen_60:int}>
      */
     public static function laden(array $employeeIds, string $monat): array
     {
@@ -102,6 +102,10 @@ final class DispoJobZusagenInfo
 
             $out[$id] = [
                 'name'             => (string) ($contacts[$id]['name'] ?? $cards[$id]['name'] ?? ('#' . $id)),
+                // Sheran 07.12.2026: Zusagen-Tabelle zeigt und sortiert „Nachname, Vorname“.
+                'listenname'       => isset($contacts[$id])
+                    ? (DispoJobKandidaten::listenname((string) ($contacts[$id]['first_name'] ?? ''), (string) ($contacts[$id]['last_name'] ?? '')) ?: ('#' . $id))
+                    : (string) ($cards[$id]['name'] ?? ('#' . $id)),
                 'personnel_number' => (string) ($cards[$id]['personnel_number'] ?? ''),
                 'phone'            => (string) ($contacts[$id]['phone'] ?? ''),
                 'einsaetze'        => (int) ($einsaetze[$anchorByEmployee[$id] ?? $id] ?? 0),

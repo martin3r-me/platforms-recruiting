@@ -50,10 +50,11 @@ class DispoEventsFilialenTest extends TestCase
         $this->assertSame([1, 2, 7], Index::filialNummern(['7', 2, '2', 'x', '', 0, -3, '1', null, ['9']]));
     }
 
-    public function test_ansicht_bietet_knoepfe_statt_auswahlfeld(): void
+    /** Sieht aus wie das alte Auswahlfeld, klappt aber eine Hakenliste auf (wie der Spaltenfilter der VA-Seite). */
+    public function test_ansicht_bietet_hakenliste_statt_auswahlfeld(): void
     {
         $blade = file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/index.blade.php');
-        $this->assertStringContainsString('wire:click="filialeUmschalten(', $blade);
+        $this->assertMatchesRegularExpression('/<input type="checkbox" wire:click="filialeUmschalten\(/', $blade);
         $this->assertStringContainsString('wire:click="alleFilialen"', $blade);
         $this->assertStringNotContainsString('wire:model.live="filialeFilter"', $blade);
     }

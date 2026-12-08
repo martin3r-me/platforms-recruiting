@@ -119,7 +119,8 @@ final class DispoJobZahlen
         return $namen;
     }
 
-    private static function sortSchluessel(string $name): string
+    /** Vergleichsschlüssel für Namen: klein, Umlaute wie ihr Grundbuchstabe. */
+    public static function sortSchluessel(string $name): string
     {
         return strtr(mb_strtolower($name), ['ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'ß' => 'ss', 'é' => 'e', 'è' => 'e', 'á' => 'a', 'à' => 'a', 'ç' => 'c', 'ş' => 's', 'ğ' => 'g', 'ı' => 'i']);
     }

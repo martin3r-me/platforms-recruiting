@@ -76,6 +76,7 @@ class DispoJobZusagenInfoTest extends TestCase
 
         $this->assertSame([$a], array_keys($info), 'unbekannte IDs fallen raus');
         $this->assertSame('Anna Ast', $info[$a]['name']);
+        $this->assertSame('Ast, Anna', $info[$a]['listenname'], 'Sheran 07.12.: Zusagen-Tabelle zeigt Nachname, Vorname');
         $this->assertSame('RG1', $info[$a]['personnel_number']);
         $this->assertStringStartsWith('+49', $info[$a]['phone']);
         $this->assertSame(2, $info[$a]['einsaetze'], 'nur Oktober, abgesagte zaehlen nicht');
