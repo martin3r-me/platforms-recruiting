@@ -129,8 +129,15 @@ class IbanWache
                     'versuche'          => 0,
                 ]);
             }
-        } catch (QueryException) {
-            return self::aktuelle((int) $e->id); // ein paralleler Lauf war schneller
+        } catch (QueryException $ex) {
+            // Nur die Eindeutigkeits-Verletzung heißt „ein paralleler Lauf war schneller“. Alles andere (z. B. eine
+            // fehlende Spalte vor dem migrate) muss laut scheitern: still geschluckt bliebe sonst die ALTE Zeile die
+            // aktuelle, und eine kurz eingetragene IBAN käme „vorgealtert“ zurück (Review 08.12.2026).
+            if (!self::istEindeutigkeitsFehler($ex)) {
+                throw $ex;
+            }
+
+            return self::aktuelle((int) $e->id);
         }
 
         if (!$erste) {
@@ -152,13 +159,22 @@ class IbanWache
     public function bestaetigeSelbst(RecEmployee $e, \DateTimeInterface $jetzt): bool
     {
         $b = $this->beobachte($e, $jetzt);
-        if ($b === null) {
+        // Nur die Zeile der IBAN, die wirklich in der Akte steht (beobachte kann nach einem parallelen Lauf
+        // die Zeile einer anderen IBAN zurückgeben).
+        if ($b === null || !hash_equals((string) $b->iban_hash, self::hash((string) ($e->iban ?? '')))) {
             return false;
         }
         $b->update(['selbst_bestaetigt_at' => $jetzt]);
         Log::notice('recruiting.iban.selbst_bestaetigt', ['employee_id' => $e->id, 'maske' => $b->iban_maske]);
 
         return true;
+    }
+
+    private static function istEindeutigkeitsFehler(QueryException $ex): bool
+    {
+        $sqlstate = (string) ($ex->errorInfo[0] ?? $ex->getCode());
+
+        return $sqlstate === '23000' || $sqlstate === '23505';
     }
 
     public function fristTage(): int

@@ -160,6 +160,28 @@ class IbanWacheTest extends TestCase
         $this->assertFalse($w->vertraut($zurueck, now()->addMinutes(2)));
     }
 
+    /**
+     * Review 08.12.2026: fehlt die Spalte (Code vor dem migrate), darf der Wechsel nicht still geschluckt werden —
+     * sonst bliebe die alte Zeile die aktuelle und eine kurz eingetragene IBAN käme „vorgealtert“ zurück.
+     */
+    public function test_ein_anderer_datenbankfehler_als_die_eindeutigkeit_scheitert_laut(): void
+    {
+        $e = $this->ma(1, 'DE89370400440532013000');
+        $w = $this->wache();
+        $w->beobachte($e, now());
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
+        $w->beobachte($e->fresh(), now()->addMinute());
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'DE89370400440532013000']);
+
+        Capsule::schema()->table('rec_iban_beobachtungen', fn ($t) => $t->dropColumn('selbst_bestaetigt_at'));
+        try {
+            $this->expectException(\Illuminate\Database\QueryException::class);
+            $w->beobachte($e->fresh(), now()->addMinutes(2));
+        } finally {
+            Capsule::schema()->table('rec_iban_beobachtungen', fn ($t) => $t->dateTime('selbst_bestaetigt_at')->nullable());
+        }
+    }
+
     public function test_ohne_gueltige_iban_gibt_es_nichts_zu_bestaetigen(): void
     {
         $e = $this->ma(1, 'DE02');

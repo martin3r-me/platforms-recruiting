@@ -1283,7 +1283,7 @@
                         @if ($zeigeIbanPasswort)
                             <label class="feld">
                                 <span class="n">Portal-Passwort</span>
-                                <input type="password" wire:model.defer="profilPasswort" autocomplete="off">
+                                <input type="password" wire:model.defer="profilPasswort" autocomplete="new-password">
                                 <span class="fest-hinweis">{{ $ibanPasswortHinweis }}</span>
                             </label>
                         @endif

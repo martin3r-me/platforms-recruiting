@@ -1430,7 +1430,7 @@ final class KontoWriter
      * (kein Hash) oder bei einer zusammengeführten Person immer false; der Vergleich läuft trotzdem gegen den
      * Leerlauf-Hash, damit die Antwortzeit nichts verrät. Die Bremse gegen Durchprobieren liegt beim Aufrufer.
      */
-    public static function passwortStimmt(int $personId, string $passwort): bool
+    public static function passwortStimmt(int $personId, #[\SensitiveParameter] string $passwort): bool
     {
         $hash = self::passwortHash($personId);
         $stimmt = Hash::check($passwort, $hash ?? self::LEERLAUF_HASH);
@@ -1442,6 +1442,38 @@ final class KontoWriter
     public static function hatPasswort(int $personId): bool
     {
         return self::passwortHash($personId) !== null;
+    }
+
+    /**
+     * Seit wann gilt das jetzige Passwort? (Review 08.12.2026) Das Büro kann ein Konto zurücksetzen und sieht
+     * dabei Einladungslink und Code — es kann sich also ein Passwort selbst ausstellen. Ein FRISCHES Passwort
+     * ist deshalb kein Nachweis „das ist der Mitarbeiter“. Genommen wird der späteste Zeitpunkt, an dem das
+     * Konto angefasst wurde: Registrierung (`registered_at`) oder Passwort neu gesetzt / Konto zurückgesetzt /
+     * Sperre aufgehoben (`sitzungen_ungueltig_ab`). Bewusst die vorhandenen Spalten — streng genug, und kein
+     * Schreibweg der Anmeldung hängt an einer neuen Spalte. null ohne Konto.
+     */
+    public static function passwortGiltSeit(int $personId): ?\DateTimeImmutable
+    {
+        if (self::passwortHash($personId) === null) {
+            return null;
+        }
+        $person = DB::table('rec_persons')->where('id', $personId)->first(['registered_at', 'sitzungen_ungueltig_ab']);
+        $spaetester = null;
+        foreach ([$person->registered_at ?? null, $person->sitzungen_ungueltig_ab ?? null] as $roh) {
+            if ($roh === null || $roh === '') {
+                continue;
+            }
+            try {
+                $zeit = new \DateTimeImmutable((string) $roh);
+            } catch (\Throwable) {
+                return null; // unlesbar: lieber kein Vertrauen als geratenes
+            }
+            if ($spaetester === null || $zeit > $spaetester) {
+                $spaetester = $zeit;
+            }
+        }
+
+        return $spaetester;
     }
 
     private static function passwortHash(int $personId): ?string

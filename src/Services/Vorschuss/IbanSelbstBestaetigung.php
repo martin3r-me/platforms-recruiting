@@ -15,8 +15,10 @@ use Platform\Recruiting\Services\PersonScopeResolver;
  * Der IBAN-Schutz (IbanWache) vertraut einer neuen IBAN erst nach der Frist oder wenn der Freigeber freigibt —
  * das trifft jeden neuen Mitarbeiter und jeden Kontowechsel. Entscheidend ist aber, WER die IBAN geändert hat:
  *
- *  - Der Mitarbeiter selbst, im neuen Portal, mit seinem Passwort bestätigt → sofort vertraut.
- *  - Büro (Akte), Import, Datenbank, altes Portal, Portal ohne Konto → wie bisher Frist bzw. Freigeber.
+ *  - Der Mitarbeiter selbst, im neuen Portal, mit seinem Passwort bestätigt → sofort vertraut — sofern das
+ *    Passwort selbst schon so alt ist wie die Frist (kannBestaetigen; ein frisch ausgestelltes zählt nicht).
+ *  - Büro (Akte), Import, Datenbank, altes Portal, Portal ohne Konto oder mit frischem Passwort → wie bisher
+ *    Frist bzw. Freigeber.
  *
  * Das Passwort ist ein zweiter Nachweis INNERHALB der Sitzung: ein entsperrt liegengelassenes Handy oder ein
  * HCM-Nutzer, der eine IBAN in die Akte schreibt, kommen daran nicht vorbei. Durchprobieren bremst ein Zähler
@@ -56,35 +58,52 @@ class IbanSelbstBestaetigung
         return $neu !== '' && !hash_equals(Iban::normal((string) ($e->iban ?? '')), $neu);
     }
 
-    /** Hat der Mensch hinter dieser Anstellung ein Konto mit Passwort? Ohne das gibt es nichts zu bestätigen. */
-    public function hatPasswort(RecEmployee $e): bool
+    /**
+     * Kann dieser Mensch eine neue IBAN mit seinem Passwort bestätigen? Nur mit Konto UND wenn das Passwort
+     * mindestens so alt ist wie die Frist des IBAN-Schutzes (Review 08.12.2026): das Büro kann ein Konto
+     * zurücksetzen und sich über den angezeigten Einladungslink selbst ein Passwort ausstellen — ein frisches
+     * Passwort darf die Frist deshalb nicht abkürzen. Sonst gilt alles wie ohne Konto: speichern ja, vertraut
+     * erst nach der Frist bzw. durch den Freigeber.
+     */
+    public function kannBestaetigen(RecEmployee $e, \DateTimeInterface $jetzt): bool
     {
-        return KontoWriter::hatPasswort((int) ($e->rec_person_id ?? 0));
+        $seit = KontoWriter::passwortGiltSeit((int) ($e->rec_person_id ?? 0));
+        if ($seit === null) {
+            return false;
+        }
+        $tage = ($this->wache ?? app(IbanWache::class))->fristTage();
+
+        return $seit->modify('+' . $tage . ' days') <= \DateTimeImmutable::createFromInterface($jetzt);
     }
 
     /**
      * Passwort prüfen. ok | fehlt | falsch | gesperrt.
-     * Ein Fehlversuch zählt; nach MAX_VERSUCHE ist die Bestätigung für SPERR_MINUTEN zu — auch für das richtige
+     * Jeder Versuch mit Passwort zählt VOR dem Vergleich (parallele Anfragen können die Grenze so nicht
+     * überspringen); nach MAX_VERSUCHE ist die Bestätigung für SPERR_MINUTEN zu — auch für das richtige
      * Passwort, sonst wäre die Sperre nur ein Hinweis. Ein Treffer setzt den Zähler zurück.
      */
-    public function pruefe(RecEmployee $e, string $passwort): string
+    public function pruefe(RecEmployee $e, #[\SensitiveParameter] string $passwort): string
     {
         $personId = (int) ($e->rec_person_id ?? 0);
         $schluessel = 'rec_iban_bestaetigung_fehl:' . $personId;
-        if ((int) $this->speicher()->get($schluessel, 0) >= self::MAX_VERSUCHE) {
+        $speicher = $this->speicher();
+        if ((int) $speicher->get($schluessel, 0) >= self::MAX_VERSUCHE) {
             return self::GESPERRT;
         }
         if ($passwort === '') {
             return self::FEHLT;
         }
+        $speicher->add($schluessel, 0, now()->addMinutes(self::SPERR_MINUTEN));
+        $versuche = (int) $speicher->increment($schluessel);
+        if ($versuche > self::MAX_VERSUCHE) {
+            return self::GESPERRT;
+        }
         if (!KontoWriter::passwortStimmt($personId, $passwort)) {
-            $versuche = (int) $this->speicher()->get($schluessel, 0) + 1;
-            $this->speicher()->put($schluessel, $versuche, now()->addMinutes(self::SPERR_MINUTEN));
             Log::notice('recruiting.iban.bestaetigung_falsch', ['employee_id' => $e->id, 'versuche' => $versuche]);
 
             return $versuche >= self::MAX_VERSUCHE ? self::GESPERRT : self::FALSCH;
         }
-        $this->speicher()->forget($schluessel);
+        $speicher->forget($schluessel);
 
         return self::OK;
     }

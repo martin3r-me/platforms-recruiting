@@ -69,6 +69,8 @@ class IbanSelbstBestaetigungTest extends TestCase
             $t->increments('id');
             $t->string('password_hash')->nullable();
             $t->integer('merged_into_person_id')->nullable();
+            $t->timestamp('registered_at')->nullable();
+            $t->timestamp('sitzungen_ungueltig_ab')->nullable();
         });
     }
 
@@ -93,7 +95,9 @@ class IbanSelbstBestaetigungTest extends TestCase
         Facade::clearResolvedInstance('log');
         Facade::clearResolvedInstance('hash');
         $this->cache = new Repository(new ArrayStore());
-        Capsule::table('rec_persons')->insert(['id' => 7, 'password_hash' => (new BcryptHasher(['rounds' => 4]))->make(self::PASSWORT)]);
+        // Konto seit einem Monat eingerichtet — das Passwort ist älter als die Frist (7 Tage).
+        Capsule::table('rec_persons')->insert(['id' => 7, 'password_hash' => (new BcryptHasher(['rounds' => 4]))->make(self::PASSWORT),
+            'registered_at' => '2026-11-08 10:00:00']);
     }
 
     protected function tearDown(): void
@@ -141,22 +145,60 @@ class IbanSelbstBestaetigungTest extends TestCase
     {
         $e = $this->ma(1, self::IBAN);
         $d = $this->dienst();
-        $this->assertTrue($d->hatPasswort($e));
+        $this->assertTrue($d->kannBestaetigen($e, now()));
         $this->assertSame(IbanSelbstBestaetigung::FEHLT, $d->pruefe($e, ''));
         $this->assertSame(IbanSelbstBestaetigung::FALSCH, $d->pruefe($e, 'falsch'));
         $this->assertSame(IbanSelbstBestaetigung::OK, $d->pruefe($e, self::PASSWORT));
     }
 
-    public function test_ohne_konto_oder_bei_zusammengefuehrter_person_gibt_es_kein_passwort(): void
+    public function test_ohne_konto_oder_bei_zusammengefuehrter_person_gibt_es_nichts_zu_bestaetigen(): void
     {
         $d = $this->dienst();
-        $this->assertFalse($d->hatPasswort($this->ma(1, self::IBAN, null)), 'Anstellung ohne Person');
-        Capsule::table('rec_persons')->insert(['id' => 8, 'password_hash' => null]);
-        $this->assertFalse($d->hatPasswort($this->ma(2, self::IBAN, 8)), 'Konto nicht eingerichtet');
+        $this->assertFalse($d->kannBestaetigen($this->ma(1, self::IBAN, null), now()), 'Anstellung ohne Person');
+        Capsule::table('rec_persons')->insert(['id' => 8, 'password_hash' => null, 'registered_at' => '2026-11-08 10:00:00']);
+        $this->assertFalse($d->kannBestaetigen($this->ma(2, self::IBAN, 8), now()), 'Konto nicht eingerichtet');
         Capsule::table('rec_persons')->where('id', 7)->update(['merged_into_person_id' => 8]);
         $e = $this->ma(3, self::IBAN, 7);
-        $this->assertFalse($d->hatPasswort($e), 'zusammengeführt: kein Konto mehr');
+        $this->assertFalse($d->kannBestaetigen($e, now()), 'zusammengeführt: kein Konto mehr');
         $this->assertFalse(KontoWriter::passwortStimmt(7, self::PASSWORT), 'auch das richtige Passwort zählt dann nicht');
+    }
+
+    /**
+     * Review 08.12.2026: das Büro kann ein Konto zurücksetzen und sich über den angezeigten Einladungslink
+     * selbst ein Passwort ausstellen. Ein frisches Passwort darf die Frist deshalb nicht abkürzen.
+     */
+    public function test_ein_frisches_passwort_kann_nichts_bestaetigen(): void
+    {
+        $d = $this->dienst();
+        $e = $this->ma(1, self::IBAN);
+
+        // Gerade erst registriert (z. B. nach „Konto zurücksetzen“ + neuer Einladung).
+        Capsule::table('rec_persons')->where('id', 7)->update(['registered_at' => '2026-12-08 09:00:00']);
+        $this->assertFalse($d->kannBestaetigen($e, now()), 'eine Stunde alt');
+
+        // Alt registriert, aber Passwort gestern neu gesetzt („Passwort vergessen“ setzt sitzungen_ungueltig_ab).
+        Capsule::table('rec_persons')->where('id', 7)->update(['registered_at' => '2026-10-01 09:00:00', 'sitzungen_ungueltig_ab' => '2026-12-07 09:00:00']);
+        $this->assertFalse($d->kannBestaetigen($e, now()), 'gestern neu gesetzt');
+
+        // Genau an der Frist und danach.
+        Capsule::table('rec_persons')->where('id', 7)->update(['sitzungen_ungueltig_ab' => '2026-12-01 10:00:01']);
+        $this->assertFalse($d->kannBestaetigen($e, now()), 'eine Sekunde vor Ablauf der 7 Tage');
+        Capsule::table('rec_persons')->where('id', 7)->update(['sitzungen_ungueltig_ab' => '2026-12-01 10:00:00']);
+        $this->assertTrue($d->kannBestaetigen($e, now()), 'genau 7 Tage alt');
+
+        // Kein Zeitpunkt bekannt: kein Vertrauen.
+        Capsule::table('rec_persons')->where('id', 7)->update(['registered_at' => null, 'sitzungen_ungueltig_ab' => null]);
+        $this->assertFalse($d->kannBestaetigen($e, now()));
+    }
+
+    public function test_ein_leeres_passwort_zaehlt_nicht_als_fehlversuch(): void
+    {
+        $e = $this->ma(1, self::IBAN);
+        $d = $this->dienst();
+        for ($i = 0; $i < 10; $i++) {
+            $this->assertSame(IbanSelbstBestaetigung::FEHLT, $d->pruefe($e, ''));
+        }
+        $this->assertSame(IbanSelbstBestaetigung::OK, $d->pruefe($e, self::PASSWORT));
     }
 
     public function test_nach_fuenf_fehlversuchen_ist_auch_das_richtige_passwort_gesperrt(): void

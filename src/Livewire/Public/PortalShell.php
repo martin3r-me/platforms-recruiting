@@ -818,13 +818,14 @@ class PortalShell extends Component
 
         // Neue Bankverbindung (08.12.2026): Wer ein Konto mit Passwort hat, bestätigt eine GEÄNDERTE IBAN mit
         // seinem Passwort — dafür gilt sie beim Vorschuss sofort als vertraut (keine Frist, kein Freigeber).
-        // Ohne Konto (Anmeldung über den Link) bleibt alles wie bisher: speichern ja, vertraut erst nach der
-        // Frist. Geprüft wird nur, wenn das offene Blatt die IBAN überhaupt trägt.
+        // Ohne Konto (Anmeldung über den Link) oder mit frisch gesetztem Passwort bleibt alles wie bisher:
+        // speichern ja, vertraut erst nach der Frist. Bestätigt wird NUR eine IBAN, die dieses Speichern ändert
+        // — ein (vom Browser) mitgeschicktes Passwort macht eine schon eingetragene IBAN nicht vertraut.
         $bestaetigung = app(\Platform\Recruiting\Services\Vorschuss\IbanSelbstBestaetigung::class);
         $blattWerte = array_intersect_key($this->profilWerte, $employee->editableFieldGroups()[$this->profilGruppe] ?? []);
         $ibanNeu = $bestaetigung::aendertIban($employee, $blattWerte);
         $bestaetigteIban = '';
-        if (($ibanNeu || ($passwort !== '' && $bestaetigung::ibanAus($blattWerte) !== '')) && $bestaetigung->hatPasswort($employee)) {
+        if ($ibanNeu && $bestaetigung->kannBestaetigen($employee, now())) {
             $status = $bestaetigung->pruefe($employee, $passwort);
             if ($status !== $bestaetigung::OK) {
                 $this->profilFehler = $bestaetigung::fehlerText($status, $this->duzen);
@@ -865,7 +866,7 @@ class PortalShell extends Component
 
     /**
      * Zeigt das offene Blatt das Passwort-Feld zur Bestätigung der Bankverbindung? Nur wenn es die IBAN trägt
-     * und der Mensch ein Konto mit Passwort hat. Die Pflicht selbst entscheidet speichereGruppe().
+     * und der Mensch sie mit seinem Passwort bestätigen kann. Die Pflicht selbst entscheidet speichereGruppe().
      */
     public function ibanPasswortFeld(): bool
     {
@@ -877,7 +878,16 @@ class PortalShell extends Component
             return false;
         }
 
-        return app(\Platform\Recruiting\Services\Vorschuss\IbanSelbstBestaetigung::class)->hatPasswort($employee);
+        return app(\Platform\Recruiting\Services\Vorschuss\IbanSelbstBestaetigung::class)->kannBestaetigen($employee, now());
+    }
+
+    /**
+     * Das Passwort lebt nur in der Anfrage, die es mitbringt: nach JEDER Anfrage geleert, damit es in keinem
+     * Schnappschuss steht — auch wenn eine andere Aktion als speichereGruppe() dazwischenkommt.
+     */
+    public function dehydrate(): void
+    {
+        $this->profilPasswort = '';
     }
 
     /**

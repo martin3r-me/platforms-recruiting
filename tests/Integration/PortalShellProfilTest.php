@@ -360,7 +360,7 @@ final class PortalShellProfilTest extends TestCase
     private const KONTO_PASSWORT = 'Sommer-Regen-2026!';
 
     /** Konto mit Passwort + IBAN-Beobachtung: nur fuer die Tests, die sie brauchen. */
-    private function kontoMitPasswort(int $personId = 7): void
+    private function kontoMitPasswort(int $personId = 7, string $registriertAm = '2026-01-15 09:00:00'): void
     {
         $container = Container::getInstance();
         $container->instance('hash', new \Illuminate\Hashing\BcryptHasher(['rounds' => 4]));
@@ -374,9 +374,12 @@ final class PortalShellProfilTest extends TestCase
             $t->string('password_hash')->nullable();
             $t->integer('merged_into_person_id')->nullable();
             $t->timestamp('sitzungen_ungueltig_ab')->nullable();
+            $t->timestamp('registered_at')->nullable();
         });
         DB::table('rec_persons')->insert([
             'id' => $personId,
+            // Standard: Konto seit langem eingerichtet — das Passwort ist älter als die Frist.
+            'registered_at' => $registriertAm,
             'password_hash' => (new \Illuminate\Hashing\BcryptHasher(['rounds' => 4]))->make(self::KONTO_PASSWORT),
         ]);
         $own = dirname(__DIR__, 2);
@@ -465,6 +468,61 @@ final class PortalShellProfilTest extends TestCase
         $this->assertSame('', $shell->profilFehler);
         $this->assertSame('Kevin Muster', $ma->fresh()->account_holder);
         $this->assertFalse($this->ibanVertraut((int) $ma->id), 'unveränderte IBAN ohne Passwort: nichts bestätigt');
+    }
+
+    /** Der Browser füllt das Passwortfeld gern von selbst: das darf eine schon eingetragene IBAN nicht bestätigen. */
+    public function test_passwort_ohne_iban_aenderung_bestaetigt_die_vorhandene_iban_nicht(): void
+    {
+        $this->kontoMitPasswort();
+        $ma = $this->mitarbeiterMitKonto(['nationality' => 'DE', 'is_main_employer' => true, 'iban' => 'AT611904300234573201']);
+        $shell = $this->shell($ma);
+
+        $shell->oeffneGruppe('Bankdaten');
+        $shell->profilWerte['account_holder'] = 'Kevin Muster';
+        $shell->profilPasswort = self::KONTO_PASSWORT;
+        $shell->speichereGruppe();
+
+        $this->assertSame('', $shell->profilFehler);
+        $this->assertSame('Kevin Muster', $ma->fresh()->account_holder);
+        $this->assertFalse($this->ibanVertraut((int) $ma->id), 'die (z. B. vom Büro eingetragene) IBAN bleibt in der Frist');
+    }
+
+    /** Review 08.12.2026: Konto gerade (neu) eingerichtet — das Passwort kürzt die Frist nicht ab. */
+    public function test_frisches_passwort_speichert_wie_bisher_und_bestaetigt_nichts(): void
+    {
+        $this->kontoMitPasswort(7, now()->subDay()->format('Y-m-d H:i:s'));
+        $ma = $this->mitarbeiterMitKonto(['nationality' => 'DE', 'is_main_employer' => true]);
+        $shell = $this->shell($ma);
+
+        $shell->oeffneGruppe('Bankdaten');
+        $this->assertFalse($shell->ibanPasswortFeld(), 'kein Passwort-Feld: es gäbe nichts zu bestätigen');
+        $shell->profilWerte['iban'] = 'DE89370400440532013000';
+        $shell->profilPasswort = self::KONTO_PASSWORT;
+        $shell->speichereGruppe();
+
+        $this->assertSame('', $shell->profilFehler);
+        $this->assertSame('DE89370400440532013000', $ma->fresh()->iban, 'gespeichert wie bisher');
+        $this->assertFalse($this->ibanVertraut((int) $ma->id), 'aber nicht vertraut');
+    }
+
+    public function test_nach_fuenf_falschen_passwoertern_ist_die_bestaetigung_gesperrt(): void
+    {
+        $this->kontoMitPasswort();
+        $ma = $this->mitarbeiterMitKonto(['nationality' => 'DE', 'is_main_employer' => true]);
+        $shell = $this->shell($ma);
+
+        for ($i = 0; $i < 5; $i++) {
+            $shell->oeffneGruppe('Bankdaten');
+            $shell->profilWerte['iban'] = 'DE89370400440532013000';
+            $shell->profilPasswort = 'geraten' . $i;
+            $shell->speichereGruppe();
+        }
+        $this->assertStringContainsString('Zu viele falsche Versuche', $shell->profilFehler);
+
+        $shell->profilPasswort = self::KONTO_PASSWORT;
+        $shell->speichereGruppe();
+        $this->assertStringContainsString('Zu viele falsche Versuche', $shell->profilFehler, 'auch das richtige Passwort ist jetzt gesperrt');
+        $this->assertNull($ma->fresh()->iban);
     }
 
     public function test_ohne_konto_speichert_die_iban_wie_bisher_und_bleibt_in_der_frist(): void
