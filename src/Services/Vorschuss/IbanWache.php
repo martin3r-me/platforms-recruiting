@@ -17,7 +17,8 @@ use Platform\Recruiting\Models\RecIbanBeobachtung;
  *    (Review 30.11.: sonst ließe sich eine Angreifer-IBAN kurz eintragen und nach der Frist „vorgealtert“
  *    zurückholen). Jeder Wechsel bekommt eine Nachricht an den Mitarbeiter und steht in der Büro-Meldung.
  *  - Vertraut ist die aktuelle IBAN, wenn sie seit der Frist (Standard 7 Tage) ununterbrochen die aktuelle ist,
- *    oder wenn sie beim Start als Bestand aufgenommen wurde und seitdem nie gewechselt hat.
+ *    wenn sie beim Start als Bestand aufgenommen wurde und seitdem nie gewechselt hat, oder wenn der
+ *    Mitarbeiter sie selbst im Portal eingetragen und mit seinem Passwort bestätigt hat (08.12.2026).
  *  - Nachrichten werden nur verschickt, wo `$senden` gesetzt ist (Läufe und Aktionen außerhalb von
  *    Datenbank-Sperren); sonst bleibt sie „offen“ und geht beim nächsten Versand-Lauf raus.
  *
@@ -120,6 +121,8 @@ class IbanWache
                 $zeile->update([
                     'aktuell_seit'      => $jetzt,
                     'bestand'           => false,
+                    // Eine frühere Bestätigung gilt nicht für die Rückkehr: wer sie zurückholt, bestätigt neu.
+                    'selbst_bestaetigt_at' => null,
                     'benachrichtigung'  => self::OFFEN,
                     'benachrichtigt_at' => null,
                     'buero_gemeldet_at' => null,
@@ -140,6 +143,24 @@ class IbanWache
         return $zeile->fresh();
     }
 
+    /**
+     * Der Mitarbeiter hat die IBAN, die jetzt in der Akte steht, selbst im Portal eingetragen und mit seinem
+     * Portal-Passwort bestätigt (Sebastian 08.12.2026): sie gilt ab sofort als vertraut. Wer hier aufruft, hat
+     * das Passwort VORHER geprüft (IbanSelbstBestaetigung) — diese Methode prüft nichts außer der IBAN selbst.
+     * Ein späterer Wechsel hebt die Bestätigung wieder auf (beobachte).
+     */
+    public function bestaetigeSelbst(RecEmployee $e, \DateTimeInterface $jetzt): bool
+    {
+        $b = $this->beobachte($e, $jetzt);
+        if ($b === null) {
+            return false;
+        }
+        $b->update(['selbst_bestaetigt_at' => $jetzt]);
+        Log::notice('recruiting.iban.selbst_bestaetigt', ['employee_id' => $e->id, 'maske' => $b->iban_maske]);
+
+        return true;
+    }
+
     public function fristTage(): int
     {
         return $this->einstellungen->ganzzahl(self::SETTING_FRIST_TAGE, self::STANDARD_FRIST_TAGE, 1, 60);
@@ -153,6 +174,10 @@ class IbanWache
             return false;
         }
         if ($b->bestand) {
+            return true;
+        }
+        // Vom Mitarbeiter selbst im Portal eingetragen und mit seinem Passwort bestätigt (08.12.2026).
+        if ($b->selbst_bestaetigt_at !== null) {
             return true;
         }
 

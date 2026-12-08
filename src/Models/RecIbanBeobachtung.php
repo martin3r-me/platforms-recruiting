@@ -16,6 +16,7 @@ class RecIbanBeobachtung extends Model
         'benachrichtigt_at' => 'datetime',
         'aktuell_seit'      => 'datetime',
         'buero_gemeldet_at' => 'datetime',
+        'selbst_bestaetigt_at' => 'datetime',
         'bestand'           => 'boolean',
         'versuche'          => 'integer',
     ];

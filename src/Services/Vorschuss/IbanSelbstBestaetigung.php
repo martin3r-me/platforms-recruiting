@@ -1,0 +1,150 @@
+<?php
+
+namespace Platform\Recruiting\Services\Vorschuss;
+
+use Illuminate\Contracts\Cache\Repository as CacheRepository;
+use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Log;
+use Platform\Recruiting\Models\RecEmployee;
+use Platform\Recruiting\Services\KontoWriter;
+use Platform\Recruiting\Services\PersonScopeResolver;
+
+/**
+ * Neue Bankverbindung im Portal mit dem Portal-Passwort bestätigen (Sebastian 08.12.2026).
+ *
+ * Der IBAN-Schutz (IbanWache) vertraut einer neuen IBAN erst nach der Frist oder wenn der Freigeber freigibt —
+ * das trifft jeden neuen Mitarbeiter und jeden Kontowechsel. Entscheidend ist aber, WER die IBAN geändert hat:
+ *
+ *  - Der Mitarbeiter selbst, im neuen Portal, mit seinem Passwort bestätigt → sofort vertraut.
+ *  - Büro (Akte), Import, Datenbank, altes Portal, Portal ohne Konto → wie bisher Frist bzw. Freigeber.
+ *
+ * Das Passwort ist ein zweiter Nachweis INNERHALB der Sitzung: ein entsperrt liegengelassenes Handy oder ein
+ * HCM-Nutzer, der eine IBAN in die Akte schreibt, kommen daran nicht vorbei. Durchprobieren bremst ein Zähler
+ * je Person (MAX_VERSUCHE in SPERR_MINUTEN).
+ */
+class IbanSelbstBestaetigung
+{
+    public const OK = 'ok';
+    public const FEHLT = 'fehlt';
+    public const FALSCH = 'falsch';
+    public const GESPERRT = 'gesperrt';
+
+    public const MAX_VERSUCHE = 5;
+    public const SPERR_MINUTEN = 15;
+
+    public function __construct(
+        private readonly ?IbanWache $wache = null,
+        private readonly ?CacheRepository $cache = null,
+        private readonly ?PersonScopeResolver $scope = null,
+    ) {}
+
+    /** Die IBAN aus dem Formular, normalisiert; '' wenn das Formular keine (gültige Eingabe) trägt. */
+    public static function ibanAus(array $formwerte): string
+    {
+        if (!array_key_exists('iban', $formwerte) || !is_string($formwerte['iban'])) {
+            return '';
+        }
+
+        return Iban::normal($formwerte['iban']);
+    }
+
+    /** Schreibt dieses Speichern eine ANDERE IBAN in die Akte als die, die dort steht? Leeren zählt nicht. */
+    public static function aendertIban(RecEmployee $e, array $formwerte): bool
+    {
+        $neu = self::ibanAus($formwerte);
+
+        return $neu !== '' && !hash_equals(Iban::normal((string) ($e->iban ?? '')), $neu);
+    }
+
+    /** Hat der Mensch hinter dieser Anstellung ein Konto mit Passwort? Ohne das gibt es nichts zu bestätigen. */
+    public function hatPasswort(RecEmployee $e): bool
+    {
+        return KontoWriter::hatPasswort((int) ($e->rec_person_id ?? 0));
+    }
+
+    /**
+     * Passwort prüfen. ok | fehlt | falsch | gesperrt.
+     * Ein Fehlversuch zählt; nach MAX_VERSUCHE ist die Bestätigung für SPERR_MINUTEN zu — auch für das richtige
+     * Passwort, sonst wäre die Sperre nur ein Hinweis. Ein Treffer setzt den Zähler zurück.
+     */
+    public function pruefe(RecEmployee $e, string $passwort): string
+    {
+        $personId = (int) ($e->rec_person_id ?? 0);
+        $schluessel = 'rec_iban_bestaetigung_fehl:' . $personId;
+        if ((int) $this->speicher()->get($schluessel, 0) >= self::MAX_VERSUCHE) {
+            return self::GESPERRT;
+        }
+        if ($passwort === '') {
+            return self::FEHLT;
+        }
+        if (!KontoWriter::passwortStimmt($personId, $passwort)) {
+            $versuche = (int) $this->speicher()->get($schluessel, 0) + 1;
+            $this->speicher()->put($schluessel, $versuche, now()->addMinutes(self::SPERR_MINUTEN));
+            Log::notice('recruiting.iban.bestaetigung_falsch', ['employee_id' => $e->id, 'versuche' => $versuche]);
+
+            return $versuche >= self::MAX_VERSUCHE ? self::GESPERRT : self::FALSCH;
+        }
+        $this->speicher()->forget($schluessel);
+
+        return self::OK;
+    }
+
+    /**
+     * Nach dem Speichern: die bestätigte IBAN als vertraut vermerken — an dieser Anstellung und an den anderen
+     * Anstellungen desselben Menschen, in denen jetzt GENAU diese IBAN steht (die Bankverbindung wird zwischen
+     * RG- und MA-Akte gespiegelt). Eine Akte mit anderer IBAN bleibt unberührt.
+     *
+     * @return int Anzahl der Anstellungen, an denen die Bestätigung vermerkt wurde
+     */
+    public function vermerke(RecEmployee $e, string $bestaetigteIban, \DateTimeInterface $jetzt): int
+    {
+        $bestaetigt = Iban::normal($bestaetigteIban);
+        if ($bestaetigt === '') {
+            return 0;
+        }
+        $ids = [(int) $e->id];
+        try {
+            $ids = array_values(array_unique(array_merge($ids, array_map('intval', ($this->scope ?? new PersonScopeResolver())->forEmployee($e)['ids'] ?? []))));
+        } catch (\Throwable $ex) {
+            Log::warning('recruiting.iban.bestaetigung_scope', ['employee_id' => $e->id, 'fehler' => $ex::class]);
+        }
+
+        $wache = $this->wache ?? app(IbanWache::class);
+        $n = 0;
+        foreach (RecEmployee::query()->whereIn('id', $ids)->orderBy('id')->get() as $akte) {
+            if (!hash_equals(Iban::normal((string) ($akte->iban ?? '')), $bestaetigt)) {
+                continue;
+            }
+            if ($wache->bestaetigeSelbst($akte, $jetzt)) {
+                $n++;
+            }
+        }
+
+        return $n;
+    }
+
+    /** Meldung fürs Portal. */
+    public static function fehlerText(string $status, bool $duzen): string
+    {
+        return match ($status) {
+            self::FEHLT => $duzen
+                ? 'Bitte bestätige die neue Bankverbindung mit deinem Portal-Passwort. Es wurde nichts gespeichert.'
+                : 'Bitte bestätigen Sie die neue Bankverbindung mit Ihrem Portal-Passwort. Es wurde nichts gespeichert.',
+            self::GESPERRT => $duzen
+                ? 'Zu viele falsche Versuche. Bitte versuche es in ' . self::SPERR_MINUTEN . ' Minuten noch einmal. Es wurde nichts gespeichert.'
+                : 'Zu viele falsche Versuche. Bitte versuchen Sie es in ' . self::SPERR_MINUTEN . ' Minuten noch einmal. Es wurde nichts gespeichert.',
+            default => 'Das Passwort stimmt nicht. Es wurde nichts gespeichert.',
+        };
+    }
+
+    private function speicher(): CacheRepository
+    {
+        if ($this->cache !== null) {
+            return $this->cache;
+        }
+        // Im Betrieb der Cache-Manager (→ Standard-Speicher); gebunden sein kann aber auch direkt ein Speicher.
+        $cache = Cache::getFacadeRoot();
+
+        return $cache instanceof CacheRepository ? $cache : $cache->store();
+    }
+}

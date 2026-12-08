@@ -1273,6 +1273,21 @@
                             </div>
                         @endif
 
+                        @php
+                            // Vorberechnen statt @if im Attribut — Hausregel.
+                            $zeigeIbanPasswort = $this->ibanPasswortFeld();
+                            $ibanPasswortHinweis = $duzen
+                                ? 'Nur nötig, wenn du deine IBAN änderst. Mit dem Passwort bestätigst du, dass du es selbst bist.'
+                                : 'Nur nötig, wenn Sie Ihre IBAN ändern. Mit dem Passwort bestätigen Sie, dass Sie es selbst sind.';
+                        @endphp
+                        @if ($zeigeIbanPasswort)
+                            <label class="feld">
+                                <span class="n">Portal-Passwort</span>
+                                <input type="password" wire:model.defer="profilPasswort" autocomplete="off">
+                                <span class="fest-hinweis">{{ $ibanPasswortHinweis }}</span>
+                            </label>
+                        @endif
+
                         @if ($profilFehler !== '')
                             <div class="alert crit">
                                 <span class="dot crit" style="margin-top:6px"></span>

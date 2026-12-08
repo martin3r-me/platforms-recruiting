@@ -45,6 +45,7 @@ class IbanWacheTest extends TestCase
             '2026_05_22_000001_add_personnel_number_to_rec_employees',
             '2026_11_30_000001_create_rec_vorschuss_tables',
             '2026_11_30_000002_create_rec_iban_beobachtungen',
+            '2026_12_08_000001_add_selbst_bestaetigt_to_rec_iban_beobachtungen',
             '2026_02_09_000008_create_rec_applicant_settings_table',
         ] as $name) {
             (require "{$own}/database/migrations/{$name}.php")->up();
@@ -123,6 +124,47 @@ class IbanWacheTest extends TestCase
         $this->assertSame('sent', $neu->fresh()->benachrichtigung);
         $this->assertNotNull($neu->fresh()->benachrichtigt_at);
         $this->assertStringNotContainsString('AT61190430', json_encode(Capsule::table('rec_iban_beobachtungen')->get()), 'nie die IBAN speichern');
+    }
+
+    public function test_selbst_bestaetigt_ist_sofort_vertraut_ohne_frist(): void
+    {
+        $e = $this->ma(1, 'DE89370400440532013000');
+        $w = $this->wache();
+        $b = $w->beobachte($e, now());
+        $this->assertFalse($w->vertraut($b, now()), 'Vorflug: neu und noch in der Frist');
+
+        $this->assertTrue($w->bestaetigeSelbst($e, now()));
+        $this->assertTrue($w->vertraut($b->fresh(), now()), 'mit Passwort bestätigt: sofort vertraut');
+        $this->assertNull($w->hinweis($b->fresh(), now()), 'kein „IBAN neu seit“ mehr in Liste und Akte');
+    }
+
+    public function test_ein_wechsel_hebt_die_bestaetigung_auf_auch_bei_der_rueckkehr(): void
+    {
+        $e = $this->ma(1, 'DE89370400440532013000');
+        $w = $this->wache();
+        $w->bestaetigeSelbst($e, now());
+        $alt = IbanWache::aktuelle(1);
+        $this->assertTrue($w->vertraut($alt, now()));
+
+        // Das Büro (oder ein Import) schreibt eine andere IBAN in die Akte: die ist NICHT bestätigt.
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
+        $fremd = $w->beobachte($e->fresh(), now()->addMinute());
+        $this->assertFalse($w->vertraut($fremd, now()->addMinute()), 'neue IBAN ohne Passwort: Frist');
+        $this->assertFalse($w->vertraut($alt->fresh(), now()->addMinute()), 'die bestätigte ist nicht mehr die aktuelle');
+
+        // Zurück auf die früher bestätigte: die alte Bestätigung zählt nicht mehr.
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'DE89370400440532013000']);
+        $zurueck = $w->beobachte($e->fresh(), now()->addMinutes(2));
+        $this->assertSame($alt->id, $zurueck->id);
+        $this->assertNull($zurueck->selbst_bestaetigt_at, 'Rückkehr: wieder unbestätigt');
+        $this->assertFalse($w->vertraut($zurueck, now()->addMinutes(2)));
+    }
+
+    public function test_ohne_gueltige_iban_gibt_es_nichts_zu_bestaetigen(): void
+    {
+        $e = $this->ma(1, 'DE02');
+        $this->assertFalse($this->wache()->bestaetigeSelbst($e, now()));
+        $this->assertSame(0, Capsule::table('rec_iban_beobachtungen')->count());
     }
 
     public function test_ohne_senden_bleibt_die_nachricht_offen_und_geht_beim_lauf_raus(): void

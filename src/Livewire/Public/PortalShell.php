@@ -120,6 +120,13 @@ class PortalShell extends Component
     #[Locked] public ?string $profilGruppe = null;
 
     /**
+     * Portal-Passwort zur Bestätigung einer neuen Bankverbindung (08.12.2026, IbanSelbstBestaetigung).
+     * Lebt nur für EINE Anfrage: speichereGruppe() liest es und leert es sofort wieder, damit es nie im
+     * Schnappschuss der Antwort steht. Nicht gesperrt — es kommt vom Menschen.
+     */
+    public string $profilPasswort = '';
+
+    /**
      * Die Eingaben des offenen Profil-Blatts -- NICHT gesperrt, sie kommen
      * vom Menschen. Die Sicherheit sitzt in speichereGruppe() ueber
      * berechtigterMitarbeiter() und im Schnitt auf die offene Gruppe
@@ -596,6 +603,7 @@ class PortalShell extends Component
         $this->profilFokus = null;
         $this->profilGruppe = null;
         $this->profilWerte = [];
+        $this->profilPasswort = '';
         $this->profilFehler = '';
         $this->profilMeldung = '';
     }
@@ -799,9 +807,32 @@ class PortalShell extends Component
      */
     public function speichereGruppe(): void
     {
+        // Das Passwort lebt nur in dieser Anfrage — vor allem anderen lesen und leeren.
+        $passwort = $this->profilPasswort;
+        $this->profilPasswort = '';
+
         $employee = $this->berechtigterMitarbeiter();
         if ($employee === null || $this->profilGruppe === null) {
             return;
+        }
+
+        // Neue Bankverbindung (08.12.2026): Wer ein Konto mit Passwort hat, bestätigt eine GEÄNDERTE IBAN mit
+        // seinem Passwort — dafür gilt sie beim Vorschuss sofort als vertraut (keine Frist, kein Freigeber).
+        // Ohne Konto (Anmeldung über den Link) bleibt alles wie bisher: speichern ja, vertraut erst nach der
+        // Frist. Geprüft wird nur, wenn das offene Blatt die IBAN überhaupt trägt.
+        $bestaetigung = app(\Platform\Recruiting\Services\Vorschuss\IbanSelbstBestaetigung::class);
+        $blattWerte = array_intersect_key($this->profilWerte, $employee->editableFieldGroups()[$this->profilGruppe] ?? []);
+        $ibanNeu = $bestaetigung::aendertIban($employee, $blattWerte);
+        $bestaetigteIban = '';
+        if (($ibanNeu || ($passwort !== '' && $bestaetigung::ibanAus($blattWerte) !== '')) && $bestaetigung->hatPasswort($employee)) {
+            $status = $bestaetigung->pruefe($employee, $passwort);
+            if ($status !== $bestaetigung::OK) {
+                $this->profilFehler = $bestaetigung::fehlerText($status, $this->duzen);
+                $this->profilMeldung = '';
+
+                return;
+            }
+            $bestaetigteIban = $bestaetigung::ibanAus($blattWerte);
         }
 
         $ergebnis = app(PortalProfileWriter::class)
@@ -815,11 +846,38 @@ class PortalShell extends Component
             return;
         }
 
+        if ($bestaetigteIban !== '') {
+            // Erst NACH dem Speichern, und nur wo die bestätigte IBAN wirklich steht (vermerke prüft das je Akte).
+            try {
+                $bestaetigung->vermerke($employee->fresh() ?? $employee, $bestaetigteIban, now());
+            } catch (\Throwable $ex) {
+                // Die Angabe ist gespeichert; ohne Vermerk gilt schlicht die Frist. Kein Fehler für den Menschen.
+                report($ex);
+            }
+        }
+
         $this->profilFehler = '';
         $this->profilMeldung = (string) $ergebnis['meldung'];
         $this->profilFokus = null;
         $this->profilGruppe = null;
         $this->profilWerte = [];
+    }
+
+    /**
+     * Zeigt das offene Blatt das Passwort-Feld zur Bestätigung der Bankverbindung? Nur wenn es die IBAN trägt
+     * und der Mensch ein Konto mit Passwort hat. Die Pflicht selbst entscheidet speichereGruppe().
+     */
+    public function ibanPasswortFeld(): bool
+    {
+        $employee = $this->berechtigterMitarbeiter();
+        if ($employee === null || $this->profilGruppe === null) {
+            return false;
+        }
+        if (!array_key_exists('iban', $employee->editableFieldGroups()[$this->profilGruppe] ?? [])) {
+            return false;
+        }
+
+        return app(\Platform\Recruiting\Services\Vorschuss\IbanSelbstBestaetigung::class)->hatPasswort($employee);
     }
 
     /**

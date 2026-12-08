@@ -353,6 +353,150 @@ final class PortalShellProfilTest extends TestCase
         $this->assertSame('', $shell->profilFehler);
     }
 
+    // -----------------------------------------------------------------
+    // Neue Bankverbindung mit dem Portal-Passwort bestaetigen (08.12.2026)
+    // -----------------------------------------------------------------
+
+    private const KONTO_PASSWORT = 'Sommer-Regen-2026!';
+
+    /** Konto mit Passwort + IBAN-Beobachtung: nur fuer die Tests, die sie brauchen. */
+    private function kontoMitPasswort(int $personId = 7): void
+    {
+        $container = Container::getInstance();
+        $container->instance('hash', new \Illuminate\Hashing\BcryptHasher(['rounds' => 4]));
+        $container->instance('log', new class {
+            public function __call($m, $a) {}
+        });
+        Facade::clearResolvedInstance('hash');
+        Facade::clearResolvedInstance('log');
+        $this->capsule->schema()->create('rec_persons', function ($t) {
+            $t->increments('id');
+            $t->string('password_hash')->nullable();
+            $t->integer('merged_into_person_id')->nullable();
+            $t->timestamp('sitzungen_ungueltig_ab')->nullable();
+        });
+        DB::table('rec_persons')->insert([
+            'id' => $personId,
+            'password_hash' => (new \Illuminate\Hashing\BcryptHasher(['rounds' => 4]))->make(self::KONTO_PASSWORT),
+        ]);
+        $own = dirname(__DIR__, 2);
+        (require "{$own}/database/migrations/2026_11_30_000002_create_rec_iban_beobachtungen.php")->up();
+        (require "{$own}/database/migrations/2026_12_08_000001_add_selbst_bestaetigt_to_rec_iban_beobachtungen.php")->up();
+    }
+
+    /** rec_person_id ist nicht massenzuweisbar — direkt setzen, dann frisch laden. */
+    private function mitarbeiterMitKonto(array $attr = [], int $personId = 7): RecEmployee
+    {
+        $ma = $this->mitarbeiter($attr);
+        DB::table('rec_employees')->where('id', $ma->id)->update(['rec_person_id' => $personId]);
+
+        return $ma->fresh();
+    }
+
+    private function ibanVertraut(int $employeeId): bool
+    {
+        $wache = new \Platform\Recruiting\Services\Vorschuss\IbanWache(new \Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen());
+        $b = \Platform\Recruiting\Services\Vorschuss\IbanWache::aktuelle($employeeId);
+
+        return $b !== null && $wache->vertraut($b, now());
+    }
+
+    public function test_neue_iban_ohne_passwort_wird_bei_konto_nicht_gespeichert(): void
+    {
+        $this->kontoMitPasswort();
+        $ma = $this->mitarbeiterMitKonto(['nationality' => 'DE', 'is_main_employer' => true, 'iban' => 'AT611904300234573201']);
+        $shell = $this->shell($ma);
+
+        $shell->oeffneGruppe('Bankdaten');
+        $this->assertTrue($shell->ibanPasswortFeld(), 'Blatt mit IBAN + Konto: Passwort-Feld da');
+        $shell->profilWerte['iban'] = 'DE89370400440532013000';
+        $shell->speichereGruppe();
+
+        $this->assertSame('AT611904300234573201', $ma->fresh()->iban, 'nichts gespeichert');
+        $this->assertSame('Bankdaten', $shell->profilGruppe, 'Blatt bleibt offen');
+        $this->assertStringContainsString('Portal-Passwort', $shell->profilFehler);
+        $this->assertSame('DE89370400440532013000', $shell->profilWerte['iban'], 'Eingabe bleibt stehen');
+    }
+
+    public function test_neue_iban_mit_falschem_passwort_wird_nicht_gespeichert(): void
+    {
+        $this->kontoMitPasswort();
+        $ma = $this->mitarbeiterMitKonto(['nationality' => 'DE', 'is_main_employer' => true]);
+        $shell = $this->shell($ma);
+
+        $shell->oeffneGruppe('Bankdaten');
+        $shell->profilWerte['iban'] = 'DE89370400440532013000';
+        $shell->profilPasswort = 'geraten';
+        $shell->speichereGruppe();
+
+        $this->assertNull($ma->fresh()->iban);
+        $this->assertStringContainsString('stimmt nicht', $shell->profilFehler);
+        $this->assertSame('', $shell->profilPasswort, 'Passwort steht nie im Schnappschuss der Antwort');
+    }
+
+    public function test_neue_iban_mit_richtigem_passwort_ist_gespeichert_und_sofort_vertraut(): void
+    {
+        $this->kontoMitPasswort();
+        $ma = $this->mitarbeiterMitKonto(['nationality' => 'DE', 'is_main_employer' => true]);
+        $shell = $this->shell($ma);
+
+        $shell->oeffneGruppe('Bankdaten');
+        $shell->profilWerte['iban'] = 'DE89 3704 0044 0532 0130 00';
+        $shell->profilPasswort = self::KONTO_PASSWORT;
+        $shell->speichereGruppe();
+
+        $this->assertSame('', $shell->profilFehler);
+        $this->assertNull($shell->profilGruppe, 'gespeichert und geschlossen');
+        $this->assertSame('', $shell->profilPasswort);
+        $this->assertNotNull($ma->fresh()->iban);
+        $this->assertTrue($this->ibanVertraut((int) $ma->id), 'ohne Frist, ohne Freigeber');
+    }
+
+    public function test_anderes_feld_im_bank_blatt_braucht_kein_passwort(): void
+    {
+        $this->kontoMitPasswort();
+        $ma = $this->mitarbeiterMitKonto(['nationality' => 'DE', 'is_main_employer' => true, 'iban' => 'DE89370400440532013000']);
+        $shell = $this->shell($ma);
+
+        $shell->oeffneGruppe('Bankdaten');
+        $shell->profilWerte['account_holder'] = 'Kevin Muster';
+        $shell->speichereGruppe();
+
+        $this->assertSame('', $shell->profilFehler);
+        $this->assertSame('Kevin Muster', $ma->fresh()->account_holder);
+        $this->assertFalse($this->ibanVertraut((int) $ma->id), 'unveränderte IBAN ohne Passwort: nichts bestätigt');
+    }
+
+    public function test_ohne_konto_speichert_die_iban_wie_bisher_und_bleibt_in_der_frist(): void
+    {
+        $this->kontoMitPasswort(8);
+        $ma = $this->mitarbeiter(['nationality' => 'DE', 'is_main_employer' => true]);
+        $shell = $this->shell($ma);
+
+        $shell->oeffneGruppe('Bankdaten');
+        $this->assertFalse($shell->ibanPasswortFeld(), 'ohne Konto kein Passwort-Feld');
+        $shell->profilWerte['iban'] = 'DE89370400440532013000';
+        $shell->speichereGruppe();
+
+        $this->assertSame('DE89370400440532013000', $ma->fresh()->iban);
+        $this->assertFalse($this->ibanVertraut((int) $ma->id));
+    }
+
+    public function test_iban_ueber_ein_fremdes_blatt_untergeschoben_wird_nicht_bestaetigt(): void
+    {
+        $this->kontoMitPasswort();
+        $ma = $this->mitarbeiterMitKonto(['nationality' => 'DE', 'is_main_employer' => true, 'iban' => 'AT611904300234573201']);
+        $shell = $this->shell($ma);
+
+        $shell->oeffneGruppe('Adresse');
+        $shell->profilWerte['iban'] = 'DE89370400440532013000';
+        $shell->profilPasswort = self::KONTO_PASSWORT;
+        $shell->speichereGruppe();
+
+        $this->assertSame('AT611904300234573201', $ma->fresh()->iban, 'fremdes Blatt schreibt die IBAN nicht');
+        $this->assertFalse($this->ibanVertraut((int) $ma->id), 'und bestätigt auch nichts');
+    }
+
     public function test_waechter_haelt_das_blatt_offen_und_die_eingaben_stehen(): void
     {
         // GEDREHT 25.09.2026, Fixrunde 1 zu Aufgabe 6 (Ruling C1): eine

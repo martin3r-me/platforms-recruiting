@@ -1529,6 +1529,7 @@ final class PortalGleichstandTest extends TestCase
             'uploadDateiRueckseite' => 'die zweite Datei der zweiseitigen Arten',
             'uploadFehler'          => 'nur eine Anzeige',
             'profilWerte'           => 'die Eingaben des offenen Gruppen-Blatts',
+            'profilPasswort'        => 'das Passwort, das der Mensch zur Bestaetigung einer neuen IBAN tippt; geprueft in speichereGruppe() gegen die Person der Sitzung, dort sofort geleert',
             'profilFehler'          => 'nur eine Anzeige',
             'profilMeldung'         => 'nur eine Anzeige',
             'nachweisMeldung'       => 'nur eine Anzeige (Bestaetigung nach dem Upload, Pilot-Review 28.10.)',

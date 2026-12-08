@@ -1424,6 +1424,40 @@ final class KontoWriter
         return $person;
     }
 
+    /**
+     * Stimmt das Passwort DIESER Person? Für Bestätigungen innerhalb einer schon angemeldeten Sitzung (neue
+     * Bankverbindung im Portal, 08.12.2026) — keine Anmeldung, kein Nummern-Abgleich. Ohne eingerichtetes Konto
+     * (kein Hash) oder bei einer zusammengeführten Person immer false; der Vergleich läuft trotzdem gegen den
+     * Leerlauf-Hash, damit die Antwortzeit nichts verrät. Die Bremse gegen Durchprobieren liegt beim Aufrufer.
+     */
+    public static function passwortStimmt(int $personId, string $passwort): bool
+    {
+        $hash = self::passwortHash($personId);
+        $stimmt = Hash::check($passwort, $hash ?? self::LEERLAUF_HASH);
+
+        return $hash !== null && $stimmt;
+    }
+
+    /** Hat die Person ein Konto mit Passwort? */
+    public static function hatPasswort(int $personId): bool
+    {
+        return self::passwortHash($personId) !== null;
+    }
+
+    private static function passwortHash(int $personId): ?string
+    {
+        if ($personId <= 0) {
+            return null;
+        }
+        $person = DB::table('rec_persons')->where('id', $personId)->first(['password_hash', 'merged_into_person_id']);
+        if ($person === null || ($person->merged_into_person_id ?? null) !== null) {
+            return null;
+        }
+        $hash = (string) ($person->password_hash ?? '');
+
+        return $hash === '' ? null : $hash;
+    }
+
     private static function pruefeZweck(string $zweck): void
     {
         if (!in_array($zweck, self::ZWECKE, true)) {

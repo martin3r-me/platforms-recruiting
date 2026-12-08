@@ -35,6 +35,7 @@ class VorschussTest extends ZeitTestCase
             '2026_10_19_000001_add_zas_lohn_to_hr_data',
             '2026_11_30_000001_create_rec_vorschuss_tables',
             '2026_11_30_000002_create_rec_iban_beobachtungen',
+            '2026_12_08_000001_add_selbst_bestaetigt_to_rec_iban_beobachtungen',
         ] as $name) {
             (require "{$own}/database/migrations/{$name}.php")->up();
         }
