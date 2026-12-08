@@ -42,14 +42,25 @@
                 class="rounded border border-gray-300 px-2 py-1 text-sm leading-5 text-gray-600 hover:bg-gray-50">&rsaquo;</button>
         <button type="button" wire:click="jumpToToday" title="Zurück auf heute"
                 class="px-1 py-1 text-sm text-blue-600 hover:underline">Heute</button>
+        {{-- Mehrere Filialen zugleich (Sheran 07.12.2026): Knöpfe zum An-/Abwählen, „Alle“ leert die Auswahl. --}}
+        @php
+            $filialAuswahl = \Platform\Recruiting\Livewire\Dispo\Events\Index::filialNummern($filialen);
+            $filialAn = 'rounded-full border border-blue-600 bg-blue-600 px-3 py-1 text-sm text-white';
+            $filialAus = 'rounded-full border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50';
+        @endphp
         <div class="flex flex-col gap-1">
-            <label class="text-xs font-medium text-gray-500">Filiale</label>
-            <select wire:model.live="filialeFilter" class="rounded border border-gray-300 px-2 py-1 text-sm">
-                <option value="">Alle</option>
+            <span class="text-xs font-medium text-gray-500">Filiale</span>
+            <div class="flex flex-wrap gap-1.5">
+                <button type="button" wire:click="alleFilialen" class="{{ $filialAuswahl === [] ? $filialAn : $filialAus }}">Alle</button>
                 @foreach ($this->filialeOptions as $filialeNr => $filialeLabel)
-                    <option value="{{ $filialeNr }}">{{ $filialeLabel }}</option>
+                    @php
+                        $filialGewaehlt = in_array((int) $filialeNr, $filialAuswahl, true);
+                    @endphp
+                    <button type="button" wire:click="filialeUmschalten({{ (int) $filialeNr }})" wire:key="filiale-{{ (int) $filialeNr }}"
+                            aria-pressed="{{ $filialGewaehlt ? 'true' : 'false' }}"
+                            class="{{ $filialGewaehlt ? $filialAn : $filialAus }}">{{ $filialeLabel }}</button>
                 @endforeach
-            </select>
+            </div>
         </div>
     </div>
 
@@ -102,7 +113,7 @@
             </a>
         @empty
             @php
-                $filterActive = $dateFrom !== '' || $dateTo !== '' || $filialeFilter !== '';
+                $filterActive = $dateFrom !== '' || $dateTo !== '' || $filialen !== [];
             @endphp
             <div class="rounded-xl border border-gray-200 bg-white p-6 text-center text-sm text-gray-500">
                 @if ($filterActive)
@@ -197,7 +208,7 @@
                     <tr>
                         <td colspan="9" class="px-4 py-8 text-center text-gray-500">
                             @php
-                                $filterActive = $dateFrom !== '' || $dateTo !== '' || $filialeFilter !== '';
+                                $filterActive = $dateFrom !== '' || $dateTo !== '' || $filialen !== [];
                                 $emptyText = $filterActive
                                     ? 'Keine Veranstaltungen im gewählten Zeitraum bzw. für diese Filiale — Filter leeren zeigt alle kommenden.'
                                     : 'Noch keine Veranstaltungen verarbeitet. Sie entstehen automatisch aus den ZAS-Lieferungen.';

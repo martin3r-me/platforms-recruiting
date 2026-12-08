@@ -55,7 +55,10 @@ final class DispoJobKandidaten
             $taet = array_values(array_filter(array_map('strval', (array) ($e->hrData?->dispo_taetigkeiten ?? []))));
             $row = &$byAnchor[$anchor];
             $row ??= ['anchor' => $anchor, 'employee_id' => $id, 'phone' => null, 'first_name' => (string) $e->first_name,
-                'name' => trim($e->first_name . ' ' . $e->last_name), 'portal_token' => (string) $e->portal_token,
+                'name' => trim($e->first_name . ' ' . $e->last_name),
+                // Listen fürs Büro (Sheran 07.12.2026): „Nachname, Vorname“, damit alphabetisch nach Nachname sortiert.
+                'listenname' => self::listenname((string) $e->first_name, (string) $e->last_name),
+                'portal_token' => (string) $e->portal_token,
                 'block' => KostenstellenBloecke::block($e->cost_center, $e->position?->cost_center), 'portal_locked' => false, 'taetigkeiten' => [], 'stati' => [], 'firmen' => []];
             if ($row['phone'] === null && $phone !== null && trim($phone) !== '') {
                 // Der Datensatz MIT Nummer bekommt die Nachricht (und seinen Token).
@@ -200,5 +203,17 @@ final class DispoJobKandidaten
         }
 
         return Filialen::code($block) ?? ('#' . $block);
+    }
+
+    /** „Muster, Anna“ — ohne Nachname nur der Vorname, ohne beides leer. */
+    public static function listenname(string $vorname, string $nachname): string
+    {
+        $vorname = trim($vorname);
+        $nachname = trim($nachname);
+        if ($nachname === '') {
+            return $vorname;
+        }
+
+        return $vorname === '' ? $nachname : $nachname . ', ' . $vorname;
     }
 }

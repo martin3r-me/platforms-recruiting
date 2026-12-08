@@ -26,8 +26,21 @@ class Index extends Component
     #[\Livewire\Attributes\Url]
     public string $dateTo = '';
 
+    /** Alte Einzel-Auswahl (?filialeFilter=3) — nur noch für alte Lesezeichen, mount() übernimmt sie in $filialen. */
     #[\Livewire\Attributes\Url]
     public string $filialeFilter = '';
+
+    /**
+     * Mehrere Filialen zugleich (Sheran 07.12.2026: „DUS/ES und RUG in einer gemeinsamen Übersicht“).
+     * Leer = alle. Lebt in der URL wie die übrigen Filter und wird je Sitzung gemerkt, damit die Auswahl
+     * beim nächsten Öffnen der Seite wieder steht.
+     *
+     * @var list<int>
+     */
+    #[\Livewire\Attributes\Url]
+    public array $filialen = [];
+
+    public const SITZUNG_FILIALEN = 'recruiting.dispo_events.filialen';
 
     /**
      * Standard-Ansicht = naechster Tag (Kunden-Feedback 2): beim ersten Oeffnen
@@ -37,6 +50,19 @@ class Index extends Component
      */
     public function mount(): void
     {
+        if ($this->filialeFilter !== '' && ctype_digit($this->filialeFilter) && $this->filialen === []) {
+            $this->filialen = [(int) $this->filialeFilter];
+        }
+        $this->filialeFilter = '';
+        $this->filialen = self::filialNummern($this->filialen);
+        if ($this->filialen === []) {
+            try {
+                $this->filialen = self::filialNummern((array) session()->get(self::SITZUNG_FILIALEN, []));
+            } catch (\Throwable) {
+                // ohne Sitzung (Tests, Konsole): keine gemerkte Auswahl
+            }
+        }
+
         if ($this->dateFrom === '' && $this->dateTo === '') {
             $tomorrow = now()->addDay()->toDateString();
             $this->dateFrom = $tomorrow;
@@ -95,6 +121,59 @@ class Index extends Component
         if ($this->dateTo < now()->toDateString()) {
             $this->showPast = true;
         }
+    }
+
+    /** Eine Filiale an- oder abwählen; die übrigen Auswahlen bleiben. */
+    public function filialeUmschalten(int $nr): void
+    {
+        $auswahl = self::filialNummern($this->filialen);
+        $this->filialen = in_array($nr, $auswahl, true)
+            ? array_values(array_diff($auswahl, [$nr]))
+            : self::filialNummern([...$auswahl, $nr]);
+        $this->filialenMerken();
+    }
+
+    /** „Alle“: Auswahl leeren. */
+    public function alleFilialen(): void
+    {
+        $this->filialen = [];
+        $this->filialenMerken();
+    }
+
+    private function filialenMerken(): void
+    {
+        try {
+            session()->put(self::SITZUNG_FILIALEN, $this->filialen);
+        } catch (\Throwable) {
+            // ohne Sitzung: nur URL
+        }
+    }
+
+    /**
+     * Nur ganze positive Zahlen, jede einmal, aufsteigend — was aus URL oder Sitzung kommt, ist Eingabe.
+     *
+     * @param array<mixed> $werte
+     * @return list<int>
+     */
+    public static function filialNummern(array $werte): array
+    {
+        $aus = [];
+        foreach ($werte as $w) {
+            if ((is_int($w) && $w > 0) || (is_string($w) && ctype_digit($w) && (int) $w > 0)) {
+                $aus[(int) $w] = (int) $w;
+            }
+        }
+        ksort($aus);
+
+        return array_values($aus);
+    }
+
+    /** Filial-Filter: leere Auswahl = alle, sonst jede gewählte Filiale. */
+    private function nachFilialen($query)
+    {
+        $filialen = self::filialNummern($this->filialen);
+
+        return $query->when($filialen !== [], fn ($q) => $q->whereIn('filial_nr', $filialen));
     }
 
     /** Zurueck auf heute (nach weitem Blaettern). */
@@ -243,10 +322,7 @@ class Index extends Component
             });
         }
 
-        $query->when(
-            $this->filialeFilter !== '' && ctype_digit($this->filialeFilter),
-            fn ($q) => $q->where('filial_nr', (int) $this->filialeFilter)
-        );
+        $this->nachFilialen($query);
 
         $events = $query->orderByRaw('starts_on IS NULL, starts_on ASC')->get();
 

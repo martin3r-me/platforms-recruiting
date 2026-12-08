@@ -48,7 +48,8 @@ final class DispoJobZahlen
 
         $namen = [];
         foreach ($daten['kandidaten'] as $k) {
-            $namen[(int) $k['anchor']] = (string) ($k['name'] ?? $k['first_name'] ?? ('#' . $k['anchor']));
+            // „Nachname, Vorname“ (Sheran 07.12.2026) — sortiert damit alphabetisch nach Nachname.
+            $namen[(int) $k['anchor']] = (string) ($k['listenname'] ?? $k['name'] ?? $k['first_name'] ?? ('#' . $k['anchor']));
         }
         $ohneVertrag = array_column($daten['kandidaten'], 'ohne_vertrag', 'anchor');
         $toepfe = [];
@@ -112,8 +113,14 @@ final class DispoJobZahlen
     /** @param list<string> $namen */
     private static function sortiert(array $namen): array
     {
-        sort($namen, SORT_NATURAL | SORT_FLAG_CASE);
+        // Umlaute wie ihr Grundbuchstabe (Özdemir bei O, nicht hinter Z) — sort() allein vergleicht Bytes.
+        usort($namen, fn ($a, $b) => strnatcasecmp(self::sortSchluessel($a), self::sortSchluessel($b)) ?: strcmp($a, $b));
 
         return $namen;
+    }
+
+    private static function sortSchluessel(string $name): string
+    {
+        return strtr(mb_strtolower($name), ['ä' => 'a', 'ö' => 'o', 'ü' => 'u', 'ß' => 'ss', 'é' => 'e', 'è' => 'e', 'á' => 'a', 'à' => 'a', 'ç' => 'c', 'ş' => 's', 'ğ' => 'g', 'ı' => 'i']);
     }
 }

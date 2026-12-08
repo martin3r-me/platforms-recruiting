@@ -42,6 +42,28 @@ class DispoEventsHandlungsbedarfTest extends DressTestCase
         return $m->invoke($c, RecDispoEvent::query()->whereKey($event->id))->firstOrFail();
     }
 
+    /** Sheran 07.12.2026: mehrere Filialen zugleich — die Abfrage nimmt jede gewählte, „Alle“ nimmt alle. */
+    public function test_filialfilter_nimmt_mehrere_filialen_zugleich(): void
+    {
+        $dus = $this->event(['einsatz_ref' => 'F-DUS', 'filial_nr' => 1]);
+        $rug = $this->event(['einsatz_ref' => 'F-RUG', 'filial_nr' => 3]);
+        $ess = $this->event(['einsatz_ref' => 'F-ESS', 'filial_nr' => 2]);
+        $ohne = $this->event(['einsatz_ref' => 'F-OHNE', 'filial_nr' => null]);
+
+        $c = new Index();
+        $m = new \ReflectionMethod($c, 'nachFilialen');
+        $m->setAccessible(true);
+        $ids = fn () => $m->invoke($c, RecDispoEvent::query()->whereIn('id', [$dus->id, $rug->id, $ess->id, $ohne->id]))
+            ->orderBy('id')->pluck('id')->map(fn ($v) => (int) $v)->all();
+
+        $this->assertSame([(int) $dus->id, (int) $rug->id, (int) $ess->id, (int) $ohne->id], $ids(), 'ohne Auswahl: alle, auch ohne Filiale');
+        $c->filialeUmschalten(1);
+        $c->filialeUmschalten(3);
+        $this->assertSame([(int) $dus->id, (int) $rug->id], $ids(), 'DUS + RUG zusammen');
+        $c->filialeUmschalten(3);
+        $this->assertSame([(int) $dus->id], $ids());
+    }
+
     public function test_rausnehmen_zaehlt_gemeldete_die_in_zas_noch_drin_sind(): void
     {
         $event = $this->event();

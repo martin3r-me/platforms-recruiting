@@ -57,6 +57,33 @@ final class DispoJobZahlenTest extends TestCase
         $this->assertSame(['Anna Muster'], DispoJobZahlen::ausDaten($daten, $schichten, [], $auswahl)['namen'], 'ohne reihenfolge: Monat');
     }
 
+    /** Sheran 07.12.2026: Namen in den Wellen alphabetisch nach Nachname, Vorname. */
+    public function testNamenStehenAlsNachnameVornameAlphabetischNachNachname(): void
+    {
+        $k = fn (int $a, string $vor, string $nach) => self::k($a, $vor, ['name' => $vor . ' ' . $nach,
+            'listenname' => \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobKandidaten::listenname($vor, $nach)]);
+        $daten = ['kandidaten' => [
+            $k(1, 'Anna', 'Zimmer'),
+            $k(2, 'Zoe', 'Albers'),
+            $k(3, 'Ben', 'Özdemir'),
+            $k(4, 'Carl', 'Meyer'),
+            $k(5, 'Alex', 'Meyer'),
+        ], 'einsaetze' => [], 'gebucht' => []];
+        $schichten = [['id' => 1, 'datum' => '2026-12-10', 'taetigkeit' => 'Zapfer']];
+
+        $z = DispoJobZahlen::ausDaten($daten, $schichten, [], ['gruppen' => ['alle'], 'bloecke' => [200], 'nur_passend' => false]);
+
+        $this->assertSame(['Albers, Zoe', 'Meyer, Alex', 'Meyer, Carl', 'Özdemir, Ben', 'Zimmer, Anna'], $z['namen'],
+            'nach Nachname, bei gleichem Nachnamen nach Vorname; Umlaut wie Grundbuchstabe');
+    }
+
+    public function testListennameOhneNachnameOderVorname(): void
+    {
+        $this->assertSame('Muster, Anna', \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobKandidaten::listenname(' Anna ', ' Muster '));
+        $this->assertSame('Anna', \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobKandidaten::listenname('Anna', ''));
+        $this->assertSame('Muster', \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobKandidaten::listenname('', 'Muster'));
+    }
+
     public function testBloeckeUndGruppenAusCheckboxWerten(): void
     {
         $this->assertSame([200, null, 300], DispoJobZahlen::bloecke(['200', 'ohne', '300', '200', 'x', '']));
