@@ -47,19 +47,30 @@ class IbanWacheLauf extends Command
         }
 
         $n = 0;
+        $fehler = 0;
         RecEmployee::query()
             // Auch inaktive: sonst bekämen Saisonkräfte keine Grundlage, und eine während der Pause eingetragene
             // fremde IBAN wäre bei der Rückkehr „die erste“ (Review 30.11.).
             ->where('team_id', $team)
             ->whereNotNull('iban')->where('iban', '!=', '')
             ->select(['id', 'iban'])
-            ->chunkById(200, function ($gruppe) use ($wache, $bestand, &$n) {
+            ->chunkById(200, function ($gruppe) use ($wache, $bestand, &$n, &$fehler) {
                 foreach ($gruppe as $e) {
-                    if ($wache->beobachte($e, now(), $bestand, false) !== null) {
-                        $n++;
+                    // Je Akte fangen (Review 08.12.2026): ein Datenbankfehler an EINER Akte darf nicht alle
+                    // späteren unbeobachtet lassen und Nachrichten wie Büro-Meldung ausfallen lassen.
+                    try {
+                        if ($wache->beobachte($e, now(), $bestand, false) !== null) {
+                            $n++;
+                        }
+                    } catch (\Throwable $ex) {
+                        $fehler++;
+                        \Illuminate\Support\Facades\Log::error('recruiting.iban.wache_fehler', ['employee_id' => $e->id, 'fehler' => $ex::class]);
                     }
                 }
             });
+        if ($fehler > 0) {
+            $this->error("{$fehler} Anstellungen konnten nicht abgeglichen werden (siehe Log recruiting.iban.wache_fehler) – läuft ein migrate noch aus?");
+        }
         $gesendet = $wache->offeneSenden();
         if ($bestand) {
             $settings = $settings->fresh() ?? $settings; // während des Laufs gespeicherte Änderungen nicht überschreiben
@@ -69,10 +80,12 @@ class IbanWacheLauf extends Command
         $this->info("{$n} Anstellungen mit gültiger IBAN abgeglichen, {$gesendet} Nachrichten versucht" . ($bestand ? ' (Bestand aufgenommen).' : '.'));
 
         if ($this->option('buero')) {
-            return $this->bueroMelden($einst, $settings, $team);
+            $status = $this->bueroMelden($einst, $settings, $team);
+
+            return $fehler > 0 ? self::FAILURE : $status;
         }
 
-        return self::SUCCESS;
+        return $fehler > 0 ? self::FAILURE : self::SUCCESS;
     }
 
     private function bueroMelden(VorschussEinstellungen $einst, RecApplicantSettings $settings, int $team): int
@@ -90,15 +103,16 @@ class IbanWacheLauf extends Command
         }
         $pnr = RecEmployee::query()->whereIn('id', $wechsel->pluck('rec_employee_id')->unique()->all())->pluck('personnel_number', 'id');
         $status = ['erste' => 'vorher keine gültige IBAN', 'failed' => 'Nachricht an den Mitarbeiter gescheitert', 'sent' => 'Mitarbeiter benachrichtigt', 'offen' => 'Nachricht steht aus', 'nicht_konfiguriert' => 'keine Vorlage gewählt – Mitarbeiter NICHT benachrichtigt', 'ueberholt' => 'inzwischen erneut geändert'];
-        $zeilen = $wechsel->map(fn (RecIbanBeobachtung $b) => sprintf('%s: %s %s seit %s (%s)',
+        $zeilen = $wechsel->map(fn (RecIbanBeobachtung $b) => sprintf('%s: %s %s seit %s (%s)%s',
             trim((string) ($pnr[$b->rec_employee_id] ?? ('Anstellung ' . $b->rec_employee_id))),
             $b->benachrichtigung === IbanWache::ERSTE ? 'erste IBAN' : 'neue IBAN', $b->iban_maske,
             $b->aktuell_seit->copy()->setTimezone('Europe/Berlin')->format('d.m. H:i'),
-            $status[$b->benachrichtigung] ?? ('Nachricht: ' . $b->benachrichtigung)))->all();
+            $status[$b->benachrichtigung] ?? ('Nachricht: ' . $b->benachrichtigung),
+            $b->selbst_bestaetigt_at !== null ? ' – vom Mitarbeiter im Portal mit Passwort bestätigt: Vorschüsse gehen OHNE Frist raus' : ''))->all();
 
         $this->line(implode("\n", $zeilen));
         $text = "Hallo,\n\nseit der letzten Meldung wurden diese Bankverbindungen geändert:\n" . implode("\n", array_map(fn ($z) => '- ' . $z, $zeilen))
-            . "\n\nVorschüsse auf eine neue IBAN gehen erst nach der Frist automatisch raus. War eine Änderung nicht abgesprochen, bitte sofort beim Mitarbeiter nachfragen – die IBAN geht auch an ZAS und damit in den Lohn.\n";
+            . "\n\nVorschüsse auf eine neue IBAN gehen erst nach der Frist automatisch raus – außer der Mitarbeiter hat sie im Portal mit seinem Passwort bestätigt (steht dann in der Zeile). War eine Änderung nicht abgesprochen, bitte sofort beim Mitarbeiter nachfragen – die IBAN geht auch an ZAS und damit in den Lohn.\n";
         $ok = app(SicherheitsMail::class)->senden($team, [...$einst->mailEmpfaenger(), DispoJobVersandweg::freigeberEmail($settings)], 'Geänderte Bankverbindungen', $text, 'iban-wechsel');
         if ($ok === 0) {
             $this->warn('Nicht gemeldet (keine Empfänger, kein E-Mail-Kanal oder Versandfehler) – beim nächsten Lauf erneut.');

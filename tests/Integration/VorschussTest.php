@@ -286,6 +286,32 @@ class VorschussTest extends ZeitTestCase
         $this->assertSame(RecVorschuss::FREIGEGEBEN, RecVorschuss::query()->orderByDesc('id')->first()->status);
     }
 
+    /**
+     * Der Geldweg der Passwort-Bestätigung (08.12.2026): vom Mitarbeiter bestätigte neue IBAN + „ohne Freigabe“
+     * = sofort freigegeben; dieselbe IBAN ohne Bestätigung geht zur Prüfung (Test oben). Und der Lauf sagt es dazu.
+     */
+    public function test_selbst_bestaetigte_neue_iban_geht_ohne_freigabe_direkt_raus_und_steht_im_lauf(): void
+    {
+        $e = $this->ma();
+        $this->vertraut(901);
+        $this->schicht(901, '2026-11-05', 300);
+        $this->einst->ohne = true;
+        Capsule::table('rec_employees')->where('id', 901)->update(['iban' => 'AT611904300234573201']);
+        $wache = new \Platform\Recruiting\Services\Vorschuss\IbanWache($this->einst, new class extends \Platform\Recruiting\Services\Vorschuss\IbanHinweisSender {
+            public function sende(RecEmployee $employee): string { return 'sent'; }
+        });
+        $this->assertTrue($wache->bestaetigeSelbst($e->fresh(), now()));
+
+        $this->assertSame('ok', $this->dienst()->anfordern($e->fresh(), 5000, now(), 'Erika'));
+        $v = RecVorschuss::query()->first();
+        $this->assertSame(RecVorschuss::FREIGEGEBEN, $v->status, 'bestätigt: ohne Frist, ohne Freigeber');
+        $this->assertSame(\Platform\Recruiting\Services\Vorschuss\IbanWache::hash('AT611904300234573201'), $v->iban_hash);
+
+        $r = $this->laeufe()->erzeugen(now());
+        $this->assertCount(1, $r['laeufe']);
+        $this->assertStringContainsString('neue IBAN (AT61 •••• •••• 3201), vom Mitarbeiter im Portal mit Passwort bestätigt', implode(' ', $r['probleme']));
+    }
+
     public function test_iban_nach_der_freigabe_getauscht_kommt_nicht_in_die_datei(): void
     {
         $this->ma(901, 'RG901');

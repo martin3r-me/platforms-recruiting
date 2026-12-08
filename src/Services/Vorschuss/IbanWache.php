@@ -158,7 +158,9 @@ class IbanWache
      */
     public function bestaetigeSelbst(RecEmployee $e, \DateTimeInterface $jetzt): bool
     {
-        $b = $this->beobachte($e, $jetzt);
+        // Mit Nachricht: die „Bankverbindung geändert“-Meldung an den Mitarbeiter geht SOFORT raus, nicht erst mit
+        // dem nächsten Stundenlauf — die Frist als Vorwarnzeit entfällt hier ja (Aufruf liegt außerhalb von Sperren).
+        $b = $this->beobachte($e, $jetzt, false, true);
         // Nur die Zeile der IBAN, die wirklich in der Akte steht (beobachte kann nach einem parallelen Lauf
         // die Zeile einer anderen IBAN zurückgeben).
         if ($b === null || !hash_equals((string) $b->iban_hash, self::hash((string) ($e->iban ?? '')))) {
@@ -170,11 +172,25 @@ class IbanWache
         return true;
     }
 
+    /** Nur die Eindeutigkeit (rec_iban_beob_ma_hash_uq) — SQLSTATE 23000 allein wäre jede Integritätsverletzung. */
     private static function istEindeutigkeitsFehler(QueryException $ex): bool
     {
-        $sqlstate = (string) ($ex->errorInfo[0] ?? $ex->getCode());
+        return $ex instanceof \Illuminate\Database\UniqueConstraintViolationException;
+    }
 
-        return $sqlstate === '23000' || $sqlstate === '23505';
+    /**
+     * Gilt die aktuelle IBAN NUR deshalb als vertraut, weil der Mitarbeiter sie mit seinem Passwort bestätigt
+     * hat — die Frist ist noch nicht um, Bestand ist sie nicht? Dann zahlt ein Vorschuss ohne Frist und ohne
+     * Freigeber; Liste, Büro-Meldung und SEPA-Hinweis sagen das dazu (Review 08.12.2026, zweite Runde).
+     */
+    public function nurSelbstBestaetigt(RecIbanBeobachtung $b, \DateTimeInterface $jetzt): bool
+    {
+        if ($b->selbst_bestaetigt_at === null || $b->bestand || !$this->vertraut($b, $jetzt)) {
+            return false;
+        }
+
+        return $b->aktuell_seit === null
+            || $b->aktuell_seit->copy()->addDays($this->fristTage())->greaterThan($jetzt);
     }
 
     public function fristTage(): int
@@ -201,14 +217,22 @@ class IbanWache
             && $b->aktuell_seit->copy()->addDays($this->fristTage())->lessThanOrEqualTo($jetzt);
     }
 
-    /** Hinweis für Liste und Akte: null wenn vertraut, sonst „IBAN neu seit 28.11.“. */
+    /**
+     * Hinweis für Liste und Akte: null wenn vertraut, sonst „IBAN neu seit 28.11.“. Eine vom Mitarbeiter bestätigte
+     * IBAN bleibt bis zum Ablauf der Frist sichtbar (mit Zusatz) — sie ist vertraut, aber eben neu.
+     */
     public function hinweis(?RecIbanBeobachtung $b, \DateTimeInterface $jetzt): ?string
     {
         if ($b === null) {
             return 'keine gültige IBAN';
         }
 
-        return $this->vertraut($b, $jetzt) ? null : 'IBAN neu seit ' . $b->aktuell_seit->copy()->setTimezone('Europe/Berlin')->format('d.m.');
+        $seit = 'IBAN neu seit ' . $b->aktuell_seit->copy()->setTimezone('Europe/Berlin')->format('d.m.');
+        if ($this->nurSelbstBestaetigt($b, $jetzt)) {
+            return $seit . ' – vom Mitarbeiter mit Passwort bestätigt';
+        }
+
+        return $this->vertraut($b, $jetzt) ? null : $seit;
     }
 
     /** Offene Nachrichten schicken (Läufe). @return int verschickt oder versucht */

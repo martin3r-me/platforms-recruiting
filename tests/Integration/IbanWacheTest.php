@@ -135,7 +135,45 @@ class IbanWacheTest extends TestCase
 
         $this->assertTrue($w->bestaetigeSelbst($e, now()));
         $this->assertTrue($w->vertraut($b->fresh(), now()), 'mit Passwort bestätigt: sofort vertraut');
-        $this->assertNull($w->hinweis($b->fresh(), now()), 'kein „IBAN neu seit“ mehr in Liste und Akte');
+        $this->assertTrue($w->nurSelbstBestaetigt($b->fresh(), now()));
+        $this->assertSame('IBAN neu seit 30.11. – vom Mitarbeiter mit Passwort bestätigt', $w->hinweis($b->fresh(), now()),
+            'vertraut, aber in Liste und Akte weiter als neu sichtbar');
+
+        // Nach Ablauf der Frist ist sie eine IBAN wie jede andere.
+        Carbon::setTestNow('2026-12-07 10:00:00');
+        $this->assertFalse($w->nurSelbstBestaetigt($b->fresh(), now()));
+        $this->assertNull($w->hinweis($b->fresh(), now()));
+    }
+
+    public function test_selbst_bestaetigen_schickt_die_wechsel_nachricht_sofort(): void
+    {
+        $e = $this->ma(1, 'DE89370400440532013000');
+        $w = $this->wache();
+        $w->beobachte($e, now(), true); // Bestand, keine Nachricht
+        Capsule::table('rec_employees')->where('id', 1)->update(['iban' => 'AT611904300234573201']);
+
+        $this->assertTrue($w->bestaetigeSelbst($e->fresh(), now()->addMinute()));
+        $this->assertSame([1], $this->sender->an, 'nicht erst mit dem nächsten Stundenlauf');
+    }
+
+    /** Ein paralleler Lauf (Eindeutigkeit) bleibt still — nur ANDERE Datenbankfehler scheitern laut. */
+    public function test_eindeutigkeits_verletzung_wird_weiter_als_paralleler_lauf_behandelt(): void
+    {
+        $e = $this->ma(1, 'DE89370400440532013000');
+        $ex = new \Illuminate\Database\UniqueConstraintViolationException('sqlite', 'insert …', [], new \Exception('UNIQUE constraint failed'));
+        $istEindeutig = new \ReflectionMethod(IbanWache::class, 'istEindeutigkeitsFehler');
+        $this->assertTrue($istEindeutig->invoke(null, $ex));
+        $this->assertFalse($istEindeutig->invoke(null, new \Illuminate\Database\QueryException('sqlite', 'update …', [], new \Exception('no such column'))));
+
+        // Und echt: dieselbe (Anstellung, IBAN) zweimal anlegen wirft genau diese Ausnahme.
+        $w = $this->wache();
+        $b = $w->beobachte($e, now());
+        try {
+            RecIbanBeobachtung::create(['rec_employee_id' => 1, 'iban_hash' => $b->iban_hash, 'iban_maske' => 'x', 'zuerst_gesehen_at' => now(), 'aktuell_seit' => now()]);
+            $this->fail('Eindeutigkeit hätte greifen müssen');
+        } catch (\Illuminate\Database\QueryException $doppelt) {
+            $this->assertTrue($istEindeutig->invoke(null, $doppelt), 'die Datenbank meldet es als Eindeutigkeits-Verletzung');
+        }
     }
 
     public function test_ein_wechsel_hebt_die_bestaetigung_auf_auch_bei_der_rueckkehr(): void

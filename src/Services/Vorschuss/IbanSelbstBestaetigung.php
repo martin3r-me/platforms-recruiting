@@ -20,8 +20,10 @@ use Platform\Recruiting\Services\PersonScopeResolver;
  *  - Büro (Akte), Import, Datenbank, altes Portal, Portal ohne Konto oder mit frischem Passwort → wie bisher
  *    Frist bzw. Freigeber.
  *
- * Das Passwort ist ein zweiter Nachweis INNERHALB der Sitzung: ein entsperrt liegengelassenes Handy oder ein
- * HCM-Nutzer, der eine IBAN in die Akte schreibt, kommen daran nicht vorbei. Durchprobieren bremst ein Zähler
+ * Das Passwort ist ein zweiter Nachweis INNERHALB der Sitzung: ein HCM-Nutzer, der eine IBAN in die Akte
+ * schreibt, kommt daran nicht vorbei; ein entsperrt liegengelassenes Handy nur, wenn der Browser das Passwort
+ * nicht selbst einsetzt. Wer Nummer UND Passwort kennt, kann bestätigen — der Schaden ist auf den Vorschuss
+ * (Anteil der erledigten Stunden) begrenzt, und die Bestätigung steht in Liste, Büro-Meldung und SEPA-Hinweis. Durchprobieren bremst ein Zähler
  * je Person (MAX_VERSUCHE in SPERR_MINUTEN).
  */
 class IbanSelbstBestaetigung
@@ -95,6 +97,12 @@ class IbanSelbstBestaetigung
         }
         $speicher->add($schluessel, 0, now()->addMinutes(self::SPERR_MINUTEN));
         $versuche = (int) $speicher->increment($schluessel);
+        if ($versuche <= 1) {
+            // Lief der Schlüssel zwischen add und increment ab, legen manche Speicher ihn OHNE Ablauf neu an —
+            // der Zähler darf aber nie für immer stehen bleiben.
+            $speicher->put($schluessel, 1, now()->addMinutes(self::SPERR_MINUTEN));
+            $versuche = 1;
+        }
         if ($versuche > self::MAX_VERSUCHE) {
             return self::GESPERRT;
         }

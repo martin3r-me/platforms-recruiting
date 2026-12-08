@@ -954,6 +954,43 @@ final class KontoWriterTest extends TestCase
         );
     }
 
+    /**
+     * Review 08.12.2026 (IBAN-Bestätigung): JEDER Weg, auf dem ein Passwort entsteht oder ersetzt wird, startet
+     * die Uhr neu — ein frisches Passwort darf die Frist des IBAN-Schutzes nicht abkürzen. Dieser Test hängt an
+     * den ECHTEN Schreibwegen: ein künftiger Passwort-Weg ohne Zeitstempel fiele hier auf.
+     */
+    public function test_jeder_passwort_weg_startet_die_uhr_fuer_die_iban_bestaetigung_neu(): void
+    {
+        $this->assertNull(KontoWriter::passwortGiltSeit($this->personId), 'ohne Konto kein Zeitpunkt');
+        $this->assertFalse(KontoWriter::hatPasswort($this->personId));
+
+        // Registrierung
+        $this->kontoEinrichten();
+        $nachRegistrierung = KontoWriter::passwortGiltSeit($this->personId);
+        $this->assertNotNull($nachRegistrierung);
+        $this->assertLessThan(120, abs(time() - $nachRegistrierung->getTimestamp()), 'Registrierung: jetzt');
+        $this->assertTrue(KontoWriter::passwortStimmt($this->personId, self::PASSWORT));
+        $this->assertFalse(KontoWriter::passwortStimmt($this->personId, 'falsch'));
+
+        // Als wäre das Konto alt: beide Stempel weit zurück.
+        DB::table('rec_persons')->where('id', $this->personId)->update(['registered_at' => '2026-01-01 00:00:00', 'sitzungen_ungueltig_ab' => null]);
+        $this->assertSame('2026-01-01', KontoWriter::passwortGiltSeit($this->personId)->format('Y-m-d'));
+
+        // Passwort neu gesetzt („Passwort vergessen“)
+        KontoWriter::setzePasswort($this->personId, 'ein-neues-geheimnis');
+        $this->assertLessThan(120, abs(time() - KontoWriter::passwortGiltSeit($this->personId)->getTimestamp()), 'neues Passwort: jetzt');
+
+        // Vom Büro zurückgesetzt: kein Passwort mehr, also nichts zu bestätigen …
+        DB::table('rec_persons')->where('id', $this->personId)->update(['registered_at' => '2026-01-01 00:00:00', 'sitzungen_ungueltig_ab' => null]);
+        KontoWriter::setzeKontoZurueckDurchHr($this->personId);
+        $this->assertNull(KontoWriter::passwortGiltSeit($this->personId));
+        $this->assertFalse(KontoWriter::passwortStimmt($this->personId, 'ein-neues-geheimnis'));
+
+        // … und die neue Registrierung über den (dem Büro angezeigten) Einladungslink ist wieder frisch.
+        $this->kontoEinrichten();
+        $this->assertLessThan(120, abs(time() - KontoWriter::passwortGiltSeit($this->personId)->getTimestamp()), 'nach Zurücksetzen neu registriert: jetzt');
+    }
+
     public function test_ein_zu_kurzes_passwort_wird_abgewiesen(): void
     {
         $this->kontoEinrichten();

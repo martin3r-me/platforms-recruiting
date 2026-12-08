@@ -104,7 +104,16 @@ class Index extends Component
     /** Hinweis zur IBAN und merken, welche IBAN gerade angezeigt wird. */
     private function ibanHinweis(\Platform\Recruiting\Services\Vorschuss\IbanWache $wache, RecVorschuss $v): ?string
     {
-        $b = $wache->beobachte($v->employee, now());
+        // Je Zeile fangen (Review 08.12.2026): ein Datenbankfehler an einer Akte darf nicht die ganze Liste reißen.
+        // „Nicht prüfbar“ ist kein Freibrief: gesehen = 0, die Freigabe prüft die IBAN ohnehin selbst noch einmal.
+        try {
+            $b = $wache->beobachte($v->employee, now());
+        } catch (\Throwable $ex) {
+            report($ex);
+            $this->ibanGesehen[(int) $v->id] = 0;
+
+            return 'IBAN gerade nicht prüfbar';
+        }
         $this->ibanGesehen[(int) $v->id] = $b?->id === null ? 0 : (int) $b->id;
 
         return $wache->hinweis($b, now());

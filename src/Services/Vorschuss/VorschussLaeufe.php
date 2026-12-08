@@ -81,6 +81,11 @@ class VorschussLaeufe
                     $probleme[] = 'Hinweis: Vorschuss ' . SepaUeberweisung::betrag($v->zaehltCent()) . ' € für ' . trim((string) $emp->personnel_number)
                         . ' geht auf eine neue IBAN (' . $beob->iban_maske . '), freigegeben von ' . ($v->entschieden_von ?: 'unbekannt') . '.';
                 }
+                if ($beob !== null && $wache->nurSelbstBestaetigt($beob, $jetzt)) {
+                    // Vom Mitarbeiter mit Passwort bestätigt: zahlt ohne Frist — steht deshalb auch in der Mail.
+                    $probleme[] = 'Hinweis: Vorschuss ' . SepaUeberweisung::betrag($v->zaehltCent()) . ' € für ' . trim((string) $emp->personnel_number)
+                        . ' geht auf eine neue IBAN (' . $beob->iban_maske . '), vom Mitarbeiter im Portal mit Passwort bestätigt.';
+                }
                 $posten[] = [
                     'id'    => 'V' . $v->id,
                     'name'  => $name,
