@@ -172,8 +172,11 @@ und der Übernahme. Die Übernahme stößt das Büro (Clara) an — es gibt kein
 
 Dazu setzt ZAS bei der Neuanlage feste Startwerte, unabhängig von unserer Datei (u. a.
 Personengruppe 110, Beitragsgruppe 0000, `NebenAG = -1`, `StdMax = 34`, Tätigkeit
-„Servicekraft"). Ob unser Wert für Haupt-/Nebenarbeitgeber danach noch übernommen wird, ist
-bei Olaf angefragt (07.12.).
+„Servicekraft").
+
+**Haupt-/Nebenarbeitgeber wird NIE aus unserer Datei übernommen** (Olaf 08.12.2026: „Wird
+nicht mehr geändert. Das sollte im ZAS verbleiben."). Jeder neue Mitarbeiter startet in ZAS
+als Nebenarbeitgeber = ja; die Angabe aus unserem Portal muss das Büro in ZAS von Hand setzen.
 
 ### Bei JEDER Übernahme, auch für bestehende Mitarbeiter
 
@@ -192,10 +195,14 @@ Dokumente der Nachweise, Geschlecht.
 - **Zwei Akten, eine Person:** Ändert man Stammdaten in ZAS, zieht ZAS den zweiten Datensatz
   derselben Steuer-ID automatisch mit (Olaf 07.12.). Eine neu angelegte MA-Akte kann so auch
   die RG-Akte überschreiben (Fall Konde, 02.12.) — deshalb halten wir beide Akten gleich.
-- **Geschlecht — offen:** ZAS kennt nur 0 = männlich, 1 = weiblich; wir schicken Text
-  (Männlich/Weiblich/Divers). Am 04.12. kam nach dem Abholen jeweils das andere Geschlecht
-  zurück (82 Akten). Wie ZAS unseren Text umsetzt, ist bei Olaf angefragt. Bis dahin trägt
-  unser Eingang das Geschlecht nur in leere Felder nach (`ZasInboundEmployeeImporter::NUR_NACHTRAG`).
+- **Geschlecht — teils geklärt:** ZAS kennt nur 0 = männlich, 1 = weiblich; wir schicken das
+  Lookup-Label als Text. Olafs Einlese-Regel (Code, 08.12.2026): steht in der Zelle genau
+  „männlich" (Groß/Klein egal), wird 0 gesetzt — **bei allem anderen 1 = weiblich**. Also
+  werden auch „Divers", eine **leere Zelle** und ein „Männlich" mit kaputtem Umlaut in ZAS
+  zu weiblich. Nicht erklärt ist damit, warum am 04.12. auf ein geschicktes „Weiblich" ein
+  „Männlich" zurückkam (82 Akten) — die Gegenrichtung (wie ZAS das Geschlecht in seine
+  Lieferung schreibt) ist bei Olaf angefragt. Bis dahin trägt unser Eingang das Geschlecht
+  nur in leere Felder nach (`ZasInboundEmployeeImporter::NUR_NACHTRAG`).
 
 ### Selbst nachprüfen
 
