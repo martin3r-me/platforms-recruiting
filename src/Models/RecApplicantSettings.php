@@ -19,6 +19,27 @@ class RecApplicantSettings extends Model
         'settings' => 'array',
     ];
 
+    /**
+     * Verlauf der Einstellungen (Sebastian 09.12.2026): jede Änderung wird mit altem und neuem Wert, Nutzer und
+     * Zeitpunkt festgehalten — hier am Modell, damit keine Seite daran vorbeikommt. Siehe EinstellungsVerlauf.
+     */
+    protected static function booted(): void
+    {
+        static::updated(function (self $s) {
+            if (!$s->wasChanged('settings')) {
+                return;
+            }
+            $roh = $s->getOriginal('settings');
+            $alt = is_array($roh) ? $roh : (is_string($roh) ? (json_decode($roh, true) ?: []) : []);
+            $nutzer = null;
+            try {
+                $nutzer = \Illuminate\Support\Facades\Auth::user();
+            } catch (\Throwable) {
+            }
+            \Platform\Recruiting\Support\EinstellungsVerlauf::schreibe((int) $s->team_id, $alt, (array) ($s->settings ?? []), $nutzer, $s->getConnectionName());
+        });
+    }
+
     const DEFAULT_SETTINGS = [
         'use_informal_address' => false,
         'default_status_id' => null,
