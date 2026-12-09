@@ -134,6 +134,13 @@ class DispoSettingsVersandwegTest extends TestCase
         $c->escalationTime1 = '14:00';
         $c->escalationTime2 = '15:00';
         $c->escalationTime3 = '16:00';
+        // Wie mount(): das Feld zeigt den gespeicherten Eintrag, und die Seite merkt sich diesen Stand
+        // (freigeberGeladen) — erst danach kommen die Eingaben des Tests.
+        $gespeichert = RecApplicantSettings::where('team_id', self::TEAM)->first();
+        if ($gespeichert !== null) {
+            $c->freigeberEmail = (string) ($gespeichert->getSetting(DispoJobVersandweg::SETTING_FREIGEBER) ?? '');
+            $c->freigeberGeladen = (string) (DispoJobVersandweg::freigeberEmail($gespeichert) ?? '');
+        }
         foreach ($props as $k => $v) {
             $c->{$k} = $v;
         }
@@ -423,6 +430,57 @@ class DispoSettingsVersandwegTest extends TestCase
         $this->assertFalse(self::komponente('clara@rg.de')->versandwegGesperrt());
         $this->assertFalse(self::komponente('markus@rg.de')->versandwegGesperrt());
         $this->assertTrue(self::komponente('anna@rg.de')->versandwegGesperrt());
+    }
+
+    /**
+     * Review 09.12.2026: zwei Freigeber, zwei offene Fenster. Wer in einem ALTEN Fenster etwas anderes speichert,
+     * dreht die inzwischen geänderte Freigeber-Liste nicht zurück.
+     */
+    public function test_altes_fenster_ueberschreibt_die_inzwischen_geaenderte_liste_nicht(): void
+    {
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de, clara@rg.de']);
+        $clara = self::komponente('clara@rg.de');           // Claras Fenster zeigt „markus, clara“
+        $markus = self::komponente('markus@rg.de');
+        $markus->freigeberEmail = 'markus@rg.de, clara@rg.de, dora@rg.de';
+        $markus->save();                                    // Markus trägt Dora dazu
+        $this->mails->gesendet = [];
+
+        $clara->escalationTime1 = '13:30';                  // Clara ändert nur etwas anderes
+        $clara->save();
+
+        $s = self::frisch();
+        $this->assertSame('markus@rg.de, clara@rg.de, dora@rg.de', $s->getSetting(DispoJobVersandweg::SETTING_FREIGEBER), 'Dora bleibt drin');
+        $this->assertSame('13:30', $s->getSetting('dispo_escalation_time_1'), 'Claras eigentliche Änderung ist gespeichert');
+        $this->assertSame([], $this->mails->gesendet, 'kein Wechsel, keine Meldung');
+    }
+
+    public function test_altes_fenster_mit_eigener_listen_aenderung_wird_abgewiesen(): void
+    {
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de, clara@rg.de']);
+        $clara = self::komponente('clara@rg.de');
+        $markus = self::komponente('markus@rg.de');
+        $markus->freigeberEmail = 'markus@rg.de, clara@rg.de, dora@rg.de';
+        $markus->save();
+
+        $clara->freigeberEmail = 'clara@rg.de';             // Clara will Markus austragen — auf altem Stand
+        $clara->save();
+
+        $this->assertTrue($clara->getErrorBag()->has('freigeberEmail'));
+        $this->assertStringContainsString('inzwischen von jemand anderem geändert', $clara->getErrorBag()->first('freigeberEmail'));
+        $this->assertSame('markus@rg.de, clara@rg.de, dora@rg.de', self::frisch()->getSetting(DispoJobVersandweg::SETTING_FREIGEBER));
+    }
+
+    public function test_die_fehlermeldung_nennt_die_falsche_adresse(): void
+    {
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de']);
+        $c = self::komponente('markus@rg.de', ['freigeberEmail' => 'markus@rg.de, clara-ohne-at'], ['markus@rg.de']);
+        $c->save();
+        $this->assertStringContainsString('clara-ohne-at', $c->getErrorBag()->first('freigeberEmail'));
+
+        $c = self::komponente('markus@rg.de', ['freigeberEmail' => 'markus@rg.de, fremd@rg.de'], ['markus@rg.de']);
+        $c->save();
+        $this->assertStringContainsString('fremd@rg.de', $c->getErrorBag()->first('freigeberEmail'));
+        $this->assertSame('markus@rg.de', self::frisch()->getSetting(DispoJobVersandweg::SETTING_FREIGEBER));
     }
 
     public function test_eine_ungueltige_adresse_in_der_liste_speichert_gar_nichts(): void

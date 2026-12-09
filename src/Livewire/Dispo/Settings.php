@@ -55,6 +55,14 @@ class Settings extends Component
     /** Beim Ausschalten noch nicht abgeholte Austragungen — die muss das Büro jetzt in ZAS von Hand austragen. */
     public int $austragenOffenBeimAus = 0;
     public string $freigeberEmail = '';
+
+    /**
+     * Der Freigeber-Eintrag, wie er beim Laden der Seite gespeichert war (Review 09.12.2026). Seit es mehrere
+     * Freigeber gibt, können zwei gleichzeitig speichern: ein altes Fenster darf die Liste nicht still auf seinen
+     * alten Stand zurückdrehen. Gesperrt — der Browser kann den Vergleichsstand nicht setzen.
+     */
+    #[\Livewire\Attributes\Locked]
+    public string $freigeberGeladen = '';
     /** Alarm ans Diensthandy bei moeglicher Absage (Spec 2026-10-08). */
     public string $declineAlarmTemplateId = '';
 
@@ -125,6 +133,7 @@ class Settings extends Component
         $this->versandwegAktiv       = DispoJobVersandweg::aktiv($settings) ? '1' : '';
         $this->zasAustragenAktiv     = ZasAustragenSchalter::lesen($settings->getSetting(ZasAustragenSchalter::SETTING_AB)) !== null ? '1' : '';
         $this->freigeberEmail        = (string) ($settings->getSetting(DispoJobVersandweg::SETTING_FREIGEBER) ?? '');
+        $this->freigeberGeladen      = (string) (DispoJobVersandweg::freigeberEmail($settings) ?? '');
         $this->infoTemplateId        = (string) ($settings->getSetting('dispo_info_template_id') ?? '');
         $this->declineAlarmTemplateId = (string) ($settings->getSetting(DispoDeclineAlarm::SETTINGS_KEY) ?? '');
 
@@ -313,12 +322,24 @@ class Settings extends Component
         if (DispoJobVersandweg::darfEinstellungenAendern(DispoJobVersandweg::freigeberEmail($settings), $this->nutzer())) {
             // Mehrere Adressen möglich (09.12.2026), jede einzeln geprüft; gespeichert einheitlich mit „, “.
             $freigeberListe = DispoJobVersandweg::freigeberListe($this->freigeberEmail);
-            foreach ($freigeberListe as $adresse) {
-                $freigeberFehler ??= $this->freigeberFehler($adresse);
+            $eingabe = implode(', ', $freigeberListe);
+            // Die Liste wird nur angefasst, wenn sie in DIESEM Fenster geändert wurde. Hat inzwischen ein anderer
+            // Freigeber sie geändert, wird die Eingabe nicht darübergeschrieben (Review 09.12.2026).
+            $listeGeaendert = $eingabe !== $this->freigeberGeladen;
+            if ($listeGeaendert && (string) ($freigeberVorher ?? '') !== $this->freigeberGeladen) {
+                $freigeberFehler = 'Nicht gespeichert: Die Freigeber wurden inzwischen von jemand anderem geändert (jetzt: '
+                    . ($freigeberVorher ?? 'keiner') . '). Bitte die Seite neu laden. Schalter und Freigeber bleiben wie vorher.';
+            }
+            if ($listeGeaendert) {
+                foreach ($freigeberListe as $adresse) {
+                    $freigeberFehler ??= $this->freigeberFehler($adresse);
+                }
             }
             if ($freigeberFehler === null) {
                 $settings->setSetting(DispoJobVersandweg::SETTING_AKTIV, $this->versandwegAktiv !== '');
-                $settings->setSetting(DispoJobVersandweg::SETTING_FREIGEBER, $freigeberListe === [] ? null : implode(', ', $freigeberListe));
+                if ($listeGeaendert) {
+                    $settings->setSetting(DispoJobVersandweg::SETTING_FREIGEBER, $freigeberListe === [] ? null : $eingabe);
+                }
             }
         }
         // Austragen an ZAS: dieselbe Sperre wie der Versandweg (aendert, was ZAS loescht). Beim Einschalten
@@ -345,6 +366,7 @@ class Settings extends Component
         } else {
             $this->versandwegAktiv = DispoJobVersandweg::aktiv($settings) ? '1' : '';
             $this->freigeberEmail  = (string) ($settings->getSetting(DispoJobVersandweg::SETTING_FREIGEBER) ?? '');
+            $this->freigeberGeladen = (string) (DispoJobVersandweg::freigeberEmail($settings) ?? '');
         }
 
         $settings->save();
@@ -368,9 +390,9 @@ class Settings extends Component
         $wer = (string) ($this->nutzer()?->email ?? 'unbekannt');
         \Illuminate\Support\Facades\Log::notice('recruiting.freigeber_geaendert', ['von' => $wer, 'vorher' => $vorher, 'nachher' => $nachher]);
         $empf = (array) ($settings->getSetting(\Platform\Recruiting\Services\Vorschuss\VorschussEinstellungen::SETTING_MAIL) ?? []);
-        $text = "Hallo,\n\nim HCM wurde der Freigeber geändert:\n- vorher: " . ($vorher === '' ? '(keiner)' : $vorher) . "\n- jetzt: " . ($nachher === '' ? '(keiner)' : $nachher)
+        $text = "Hallo,\n\nim HCM wurden die Freigeber geändert:\n- vorher: " . ($vorher === '' ? '(keiner)' : $vorher) . "\n- jetzt: " . ($nachher === '' ? '(keiner)' : $nachher)
             . "\n\nGeändert von: {$wer}, " . now()->setTimezone('Europe/Berlin')->format('d.m.Y H:i') . " Uhr.\n"
-            . "Der Freigeber entscheidet über Versandweg, Zeiterfassung, das zahlende Konto und Vorschüsse auf neue Bankverbindungen. War das nicht abgesprochen, bitte sofort prüfen.\n";
+            . "Jeder Freigeber entscheidet allein über Versandweg, Zeiterfassung, das zahlende Konto und Vorschüsse auf neue Bankverbindungen. War das nicht abgesprochen, bitte sofort prüfen.\n";
         // Jede Adresse einzeln: alle bisherigen und alle neuen Freigeber erfahren es.
         $beteiligte = [...DispoJobVersandweg::freigeberListe($vorher), ...DispoJobVersandweg::freigeberListe($nachher)];
         app(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class)->senden((int) $settings->team_id, [...$beteiligte, ...$empf], 'Freigeber geändert', $text, 'freigeber-wechsel');
@@ -383,10 +405,10 @@ class Settings extends Component
             return null;
         }
         if (mb_strlen($email) > 190 || filter_var($email, FILTER_VALIDATE_EMAIL) === false) {
-            return 'Nicht gespeichert: bitte eine gültige E-Mail-Adresse eintragen. Schalter und Freigeber bleiben wie vorher.';
+            return 'Nicht gespeichert: „' . mb_substr($email, 0, 80) . '“ ist keine gültige E-Mail-Adresse. Mehrere Adressen bitte mit Komma trennen. Schalter und Freigeber bleiben wie vorher.';
         }
         if (!$this->istPlattformNutzer($email)) {
-            return 'Nicht gespeichert: Kein Nutzer der Plattform hat diese E-Mail-Adresse. Schalter und Freigeber bleiben wie vorher.';
+            return 'Nicht gespeichert: Kein Nutzer der Plattform hat die E-Mail-Adresse „' . $email . '“. Schalter und Freigeber bleiben wie vorher.';
         }
 
         return null;

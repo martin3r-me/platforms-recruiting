@@ -277,7 +277,7 @@ class Index extends Component
             'ungueltig' => 'Bitte die Eingaben prüfen (Betrag mindestens 1 €, beim Kürzen höchstens der angeforderte Betrag, beim Anlegen und Zurückziehen mit Notiz).',
             'gesperrt' => 'In der Akte ist „kein Vorschuss“ gesetzt (z. B. Pfändung) – bitte ablehnen oder erst in der Akte klären.',
             'keine_iban' => 'In der Akte steht keine gültige IBAN – erst in der Akte klären.',
-            'neue_iban' => 'Die IBAN ist neu (unter der Frist). Freigeben kann das nur der Freigeber – vorher beim Mitarbeiter nachfragen, ob die Bankverbindung stimmt.',
+            'neue_iban' => 'Die IBAN ist neu (unter der Frist). Freigeben kann das nur ein Freigeber – vorher beim Mitarbeiter nachfragen, ob die Bankverbindung stimmt.',
             'iban_geaendert' => 'Die IBAN hat sich seit dem Anzeigen geändert – bitte die Liste neu ansehen.',
             'schon_entschieden' => 'Darüber wurde schon entschieden.',
             'im_lauf' => 'Steckt schon in einer SEPA-Datei.',

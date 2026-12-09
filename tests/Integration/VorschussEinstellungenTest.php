@@ -332,6 +332,34 @@ class VorschussEinstellungenTest extends TestCase
         $this->assertContains('clara@rg.de', $an);
     }
 
+    /**
+     * Review 09.12.2026: die ECHTE Prüfung, die im VorschussDienst über Freigabe und Büro-Anlage auf eine neue
+     * Bankverbindung entscheidet — bisher lief dort in allen Tests nur eine Attrappe.
+     */
+    public function test_vorschuss_freigeber_pruefung_mit_mehreren_adressen(): void
+    {
+        $echt = new class extends VorschussEinstellungen {
+            public function teamId(): int { return 7; }
+        };
+
+        self::einstellungen();
+        $this->assertFalse($echt->istFreigeber('markus@rg.de'), 'kein Freigeber eingetragen: niemand');
+
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => ' Markus@RG.de , clara@rg.de']);
+        $this->assertTrue($echt->istFreigeber('markus@rg.de'));
+        $this->assertTrue($echt->istFreigeber(' CLARA@rg.de '), 'zweite Adresse, Schreibweise egal');
+        $this->assertFalse($echt->istFreigeber('anna@rg.de'));
+        $this->assertFalse($echt->istFreigeber('lara@rg.de'), 'kein Teilstring-Treffer');
+        $this->assertFalse($echt->istFreigeber('markus@rg.de, clara@rg.de'), 'der ganze Eintrag ist keine Adresse');
+        $this->assertFalse($echt->istFreigeber(''));
+        $this->assertFalse($echt->istFreigeber(null));
+
+        // Alter Einzel-Eintrag gilt unverändert.
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'Markus@rg.de']);
+        $this->assertTrue($echt->istFreigeber('markus@rg.de'));
+        $this->assertFalse($echt->istFreigeber('clara@rg.de'));
+    }
+
     public function test_firmenkonto_nur_durch_den_freigeber(): void
     {
         $konto = ['RG' => ['inhaber' => 'RheinGedeck GmbH', 'iban' => 'DE89370400440532013000', 'bic' => '']];

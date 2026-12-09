@@ -100,9 +100,9 @@
         @endforeach
         @error('vorschussKonten') <p class="text-sm text-red-600">{{ $message }}</p> @enderror
         @if ($gesperrt)
-            <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
+            <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
         @else
-            <p class="text-xs text-gray-500">Die Konten kann nur der Freigeber ändern (Einstellungen → Zugriffe). Jede Änderung geht per Mail an die Hinweis-Empfänger und den Freigeber.</p>
+            <p class="text-xs text-gray-500">Die Konten kann nur ein Freigeber ändern (Einstellungen → Zugriffe). Jede Änderung geht per Mail an die Hinweis-Empfänger und den Freigeber.</p>
         @endif
     </div>
 

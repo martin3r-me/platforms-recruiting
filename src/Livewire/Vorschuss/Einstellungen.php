@@ -88,7 +88,7 @@ class Einstellungen extends Component
         $settings = RecApplicantSettings::getOrCreateForTeam($this->teamId());
         if ($this->gesperrt()) {
             $this->vorschussUndWaescheLaden($settings);
-            $this->addError('gesperrt', 'Nur der Freigeber kann das ändern.');
+            $this->addError('gesperrt', 'Nur ein Freigeber kann das ändern.');
 
             return;
         }
@@ -204,7 +204,7 @@ class Einstellungen extends Component
         if (self::ibanListe($kontenVorher) !== self::ibanListe($konten)) {
             // Ohne eingetragenen Freigeber niemand (anders als bei den Schaltern) — istFreigeber verlangt einen Treffer.
             if (!DispoJobVersandweg::istFreigeber($settings, $this->nutzer())) {
-                $this->addError('vorschussKonten', 'Das zahlende Konto kann nur der Freigeber ändern. Bitte zuerst unter Einstellungen → Zugriffe einen Freigeber eintragen.');
+                $this->addError('vorschussKonten', 'Das zahlende Konto kann nur ein Freigeber ändern. Bitte zuerst unter Einstellungen → Zugriffe einen Freigeber eintragen.');
 
                 return null;
             }

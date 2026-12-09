@@ -214,7 +214,7 @@
 
     @php
         $versandwegGesperrt = $this->versandwegGesperrt;
-        $versandwegOhneFreigeber = $versandwegAktiv !== '' && trim($freigeberEmail) === '';
+        $versandwegOhneFreigeber = $versandwegAktiv !== '' && \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobVersandweg::freigeberListe($freigeberEmail) === [];
         $ohneNeuesPortal = in_array($bereich, ['alle', 'disposition'], true) ? $this->ohneNeuesPortal : 0;
     @endphp
     @if (in_array($bereich, ['alle', 'disposition'], true))
@@ -226,7 +226,7 @@
             <span class="text-gray-700">Versandweg-Auswahl und WhatsApp-Freigabe für Monats- und Wochenübersichten</span>
         </label>
         @if ($versandwegGesperrt)
-            <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
+            <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
         @else
             <p class="text-xs text-gray-500">Wird mit „Speichern“ (oben oder ganz unten) übernommen. Schalter aus: jede Anfrage geht sofort per WhatsApp raus, ohne Freigabe.</p>
         @endif
@@ -252,7 +252,7 @@
             </span>
         </label>
         @if ($versandwegGesperrt)
-            <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
+            <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
         @else
             <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen.</p>
         @endif
@@ -276,7 +276,7 @@
             @error('freigeberEmail') <span class="mt-1 block text-sm text-red-600">{{ $message }}</span> @enderror
         </label>
         @if ($versandwegGesperrt)
-            <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
+            <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
         @endif
     </div>
     @endif
@@ -312,7 +312,7 @@
             </span>
         </label>
         @if ($zeitGesperrt)
-            <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
+            <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
         @else
             <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen.</p>
         @endif
@@ -329,7 +329,7 @@
             <span class="mt-1 block text-xs text-gray-500">Eine Adresse pro Zeile. Leer heißt: jeder mit eigener Anmeldung. Der Eventzugang darf es nie.</span>
         </label>
         @if ($zeitGesperrt)
-            <p class="text-xs text-gray-500">Nur der Freigeber kann das ändern.</p>
+            <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
         @endif
     </div>
     @endif
