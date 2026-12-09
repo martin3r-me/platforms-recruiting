@@ -227,7 +227,7 @@ class DispoSettingsVersandwegTest extends TestCase
             'Jobs anbieten: Versandweg' => ['alle', 'disposition'],
             'CRM-Zuordnung offen' => ['alle', 'disposition'],
             'Stempeln im Mitarbeiter-Portal (Test)' => ['alle', 'mitarbeiter'],
-            'E-Mail-Adresse des Freigebers' => ['alle', 'zugriffe'],
+            'E-Mail-Adressen der Freigeber' => ['alle', 'zugriffe'],
             'Zugriff „Nur Veranstaltungen"' => ['alle', 'zugriffe'],
             'Zugriff „Schulungsbewertung"' => ['alle', 'zugriffe'],
             'Erledigte Zeiten wieder öffnen: auf diese Adressen' => ['alle', 'zugriffe'],
@@ -396,6 +396,44 @@ class DispoSettingsVersandwegTest extends TestCase
         $this->assertSame('13:30', $s->getSetting('dispo_escalation_time_1'), 'uebrige Einstellungen werden gespeichert');
         $this->assertSame('1', $c->versandwegAktiv);
         $this->assertSame('markus@rg.de', $c->freigeberEmail, 'Ansicht zeigt wieder den gespeicherten Stand');
+    }
+
+    /** Sebastian 09.12.2026: Markus UND Clara als Freigeber — das Feld nimmt mehrere Adressen. */
+    public function test_mehrere_freigeber_werden_gespeichert_und_beide_duerfen_aendern(): void
+    {
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'sebastian@bhg.de']);
+        $c = self::komponente('sebastian@bhg.de', ['freigeberEmail' => ' Markus@rg.de ;  CLARA@rg.de, markus@rg.de']);
+        $c->save();
+
+        $s = self::frisch();
+        $this->assertSame('markus@rg.de, clara@rg.de', $s->getSetting(DispoJobVersandweg::SETTING_FREIGEBER), 'einheitlich gespeichert, ohne Doppelte');
+        $this->assertTrue(DispoJobVersandweg::istFreigeber($s, (object) ['email' => 'clara@rg.de']));
+        $this->assertTrue(DispoJobVersandweg::istFreigeber($s, (object) ['email' => 'MARKUS@rg.de']));
+        $this->assertFalse(DispoJobVersandweg::istFreigeber($s, (object) ['email' => 'sebastian@bhg.de']), 'wer sich austrägt, ist raus');
+
+        // Die Meldung geht an JEDE beteiligte Adresse einzeln — auch an den, der gerade ausgetragen wurde.
+        $this->assertCount(1, $this->mails->gesendet);
+        $an = $this->mails->gesendet[0]['an'];
+        foreach (['sebastian@bhg.de', 'markus@rg.de', 'clara@rg.de'] as $adresse) {
+            $this->assertContains($adresse, $an);
+        }
+        $this->assertNotContains('markus@rg.de, clara@rg.de', $an, 'nie der ganze Text als eine Adresse');
+
+        // Clara ändert etwas, Anna nicht.
+        $this->assertFalse(self::komponente('clara@rg.de')->versandwegGesperrt());
+        $this->assertFalse(self::komponente('markus@rg.de')->versandwegGesperrt());
+        $this->assertTrue(self::komponente('anna@rg.de')->versandwegGesperrt());
+    }
+
+    public function test_eine_ungueltige_adresse_in_der_liste_speichert_gar_nichts(): void
+    {
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de']);
+        $c = self::komponente('markus@rg.de', ['freigeberEmail' => 'markus@rg.de, tippfehler@rg.de'], ['markus@rg.de', 'clara@rg.de']);
+        $c->save();
+
+        $this->assertTrue($c->getErrorBag()->has('freigeberEmail'));
+        $this->assertSame('markus@rg.de', self::frisch()->getSetting(DispoJobVersandweg::SETTING_FREIGEBER), 'unbekannter Nutzer: Liste bleibt wie vorher');
+        $this->assertSame([], $this->mails->gesendet);
     }
 
     public function test_freigeber_aendert_beides(): void

@@ -310,6 +310,28 @@ class VorschussEinstellungenTest extends TestCase
         Facade::clearResolvedInstance('log');
     }
 
+    /** Mehrere Freigeber (09.12.2026): jeder Eingetragene darf das Firmenkonto ändern und gilt beim Vorschuss als Freigeber. */
+    public function test_bei_mehreren_freigebern_darf_jeder_das_firmenkonto_aendern(): void
+    {
+        $konto = ['RG' => ['inhaber' => 'RheinGedeck GmbH', 'iban' => 'DE89370400440532013000', 'bic' => '']];
+        self::einstellungen([VorschussEinstellungen::SETTING_KONTEN => $konto, DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de, clara@rg.de']);
+
+        $c = self::komponente('anna@rg.de');
+        $c->vorschussKonten['RG']['iban'] = 'AT611904300234573201';
+        $c->save();
+        $this->assertFalse($c->saved, 'nicht eingetragen: gesperrt');
+        $this->assertSame($konto, self::frisch()->getSetting(VorschussEinstellungen::SETTING_KONTEN));
+
+        $c = self::komponente('Clara@rg.de');
+        $c->vorschussKonten['RG']['iban'] = 'AT611904300234573201';
+        $c->save();
+        $this->assertTrue($c->saved, 'die zweite Freigeberin darf');
+        $this->assertSame('AT611904300234573201', self::frisch()->getSetting(VorschussEinstellungen::SETTING_KONTEN)['RG']['iban']);
+        $an = $this->mails->gesendet[0]['an'];
+        $this->assertContains('markus@rg.de', $an, 'der andere Freigeber erfährt die Kontoänderung');
+        $this->assertContains('clara@rg.de', $an);
+    }
+
     public function test_firmenkonto_nur_durch_den_freigeber(): void
     {
         $konto = ['RG' => ['inhaber' => 'RheinGedeck GmbH', 'iban' => 'DE89370400440532013000', 'bic' => '']];

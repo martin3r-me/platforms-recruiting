@@ -55,7 +55,7 @@ class EinstellungenSeiteTest extends TestCase
             $letzteBedingung = substr($davor, strrpos($davor, 'in_array($bereich'));
             $this->assertStringContainsString($bereich, strtok($letzteBedingung, "\n"), "{$text} gehört zu {$bereich}");
         }
-        $this->assertSame(1, substr_count($dispo, 'E-Mail-Adresse des Freigebers'), 'Freigeber nur einmal');
+        $this->assertSame(1, substr_count($dispo, 'E-Mail-Adressen der Freigeber'), 'Freigeber nur einmal');
     }
 
     public function test_hilfe_zur_disposition_ist_auf_der_seite_erreichbar(): void

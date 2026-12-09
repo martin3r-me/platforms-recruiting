@@ -400,7 +400,7 @@ class IbanWacheTest extends TestCase
         $this->assertSame(0, $code);
         $this->assertSame([1], $this->sender->an, 'Mitarbeiter benachrichtigt (offene Nachricht im Lauf)');
         $this->assertCount(1, $mails->gesendet);
-        $this->assertSame(['buero@rg.de', null], $mails->gesendet[0]['an'], 'Büro + Freigeber (hier keiner)');
+        $this->assertSame(['buero@rg.de'], $mails->gesendet[0]['an'], 'Büro + Freigeber (hier keiner; seit 09.12.2026 je Adresse einzeln, ohne Leer-Eintrag)');
         $this->assertStringContainsString('RG1: neue IBAN AT61 •••• •••• 3201', $mails->gesendet[0]['text']);
         $this->assertStringContainsString('Mitarbeiter benachrichtigt', $mails->gesendet[0]['text']);
         $this->assertStringNotContainsString('1904300234', $mails->gesendet[0]['text']);

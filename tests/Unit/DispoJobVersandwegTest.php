@@ -8,6 +8,37 @@ use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobVersandweg;
 
 class DispoJobVersandwegTest extends TestCase
 {
+    /** Mehrere Freigeber (Sebastian 09.12.2026: Markus und Clara) — jede Adresse steht für sich. */
+    public function test_freigeber_liste_trennt_normalisiert_und_entdoppelt(): void
+    {
+        $this->assertSame([], DispoJobVersandweg::freigeberListe(null));
+        $this->assertSame([], DispoJobVersandweg::freigeberListe('  ,; '));
+        $this->assertSame(['markus@rg.de'], DispoJobVersandweg::freigeberListe(' Markus@RG.de '), 'ein alter Einzel-Eintrag bleibt gültig');
+        $this->assertSame(
+            ['markus@rg.de', 'clara@rg.de'],
+            DispoJobVersandweg::freigeberListe("Markus@rg.de, CLARA@rg.de;markus@rg.de\n"),
+            'Komma, Semikolon, Zeilenumbruch; ohne Doppelte, Reihenfolge bleibt',
+        );
+        $this->assertSame(['a@rg.de', 'b@rg.de'], DispoJobVersandweg::freigeberListe(['A@rg.de', 'b@rg.de']));
+    }
+
+    public function test_jeder_eingetragene_darf_die_einstellungen_aendern_sonst_keiner(): void
+    {
+        $markus = (object) ['email' => 'Markus@rg.de'];
+        $clara = (object) ['email' => 'clara@rg.de'];
+        $anna = (object) ['email' => 'anna@rg.de'];
+        $eintrag = 'markus@rg.de, clara@rg.de';
+
+        $this->assertTrue(DispoJobVersandweg::darfEinstellungenAendern($eintrag, $markus));
+        $this->assertTrue(DispoJobVersandweg::darfEinstellungenAendern($eintrag, $clara));
+        $this->assertFalse(DispoJobVersandweg::darfEinstellungenAendern($eintrag, $anna));
+        $this->assertFalse(DispoJobVersandweg::darfEinstellungenAendern($eintrag, null), 'ohne Anmeldung nie');
+        $this->assertFalse(DispoJobVersandweg::darfEinstellungenAendern($eintrag, (object) ['email' => 'markus@rg.de, clara@rg.de']), 'der ganze Text ist keine Adresse');
+        $this->assertFalse(DispoJobVersandweg::darfEinstellungenAendern($eintrag, (object) ['email' => 'lara@rg.de']), 'kein Teilstring-Treffer (c-lara)');
+        $this->assertTrue(DispoJobVersandweg::darfEinstellungenAendern(null, $anna), 'ohne Freigeber darf jeder (Ersteintrag)');
+        $this->assertTrue(DispoJobVersandweg::darfEinstellungenAendern(' , ', $anna), 'nur Trennzeichen = kein Freigeber');
+    }
+
     public function test_waehlbar_nur_bei_schalter_an_und_monats_oder_wochenanlass(): void
     {
         $this->assertTrue(DispoJobVersandweg::waehlbar(true, 'vier_wochen'));

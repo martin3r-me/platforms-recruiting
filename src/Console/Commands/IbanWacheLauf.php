@@ -113,7 +113,7 @@ class IbanWacheLauf extends Command
         $this->line(implode("\n", $zeilen));
         $text = "Hallo,\n\nseit der letzten Meldung wurden diese Bankverbindungen geändert:\n" . implode("\n", array_map(fn ($z) => '- ' . $z, $zeilen))
             . "\n\nVorschüsse auf eine neue IBAN gehen erst nach der Frist automatisch raus – außer der Mitarbeiter hat sie im Portal mit seinem Passwort bestätigt (steht dann in der Zeile). War eine Änderung nicht abgesprochen, bitte sofort beim Mitarbeiter nachfragen – die IBAN geht auch an ZAS und damit in den Lohn.\n";
-        $ok = app(SicherheitsMail::class)->senden($team, [...$einst->mailEmpfaenger(), DispoJobVersandweg::freigeberEmail($settings)], 'Geänderte Bankverbindungen', $text, 'iban-wechsel');
+        $ok = app(SicherheitsMail::class)->senden($team, [...$einst->mailEmpfaenger(), ...DispoJobVersandweg::freigeberListe(DispoJobVersandweg::freigeberEmail($settings))], 'Geänderte Bankverbindungen', $text, 'iban-wechsel');
         if ($ok === 0) {
             $this->warn('Nicht gemeldet (keine Empfänger, kein E-Mail-Kanal oder Versandfehler) – beim nächsten Lauf erneut.');
 

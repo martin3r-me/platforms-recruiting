@@ -267,10 +267,11 @@
     @if (in_array($bereich, ['alle', 'zugriffe'], true))
     <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
         <h2 class="text-base font-semibold">Freigeber</h2>
-        <p class="text-sm text-gray-600">Ist hier jemand eingetragen, darf nur diese Person den Versandweg, die Zeiterfassung, den Vorschuss und die Zahlkonten ändern.</p>
+        <p class="text-sm text-gray-600">Ist hier jemand eingetragen, dürfen nur die Eingetragenen den Versandweg, die Zeiterfassung, den Vorschuss und die Zahlkonten ändern und Vorschüsse auf neu geänderte Bankverbindungen freigeben. Jeder Eingetragene darf das allein.</p>
         <label class="block text-sm">
-            <span class="mb-1 block font-medium text-gray-700">E-Mail-Adresse des Freigebers</span>
-            <input type="text" wire:model="freigeberEmail" placeholder="markus@rheingedeck.de" {{ $versandwegGesperrt ? 'disabled' : '' }}
+            <span class="mb-1 block font-medium text-gray-700">E-Mail-Adressen der Freigeber</span>
+            <span class="mb-1 block text-xs text-gray-500">Mehrere Adressen mit Komma trennen.</span>
+            <input type="text" wire:model="freigeberEmail" placeholder="markus@rheingedeck.de, clara@rheingedeck.de" {{ $versandwegGesperrt ? 'disabled' : '' }}
                    class="w-full rounded-lg border border-gray-300 px-3 py-2 text-sm focus:border-blue-500 focus:ring-blue-500 disabled:bg-gray-100 disabled:text-gray-500">
             @error('freigeberEmail') <span class="mt-1 block text-sm text-red-600">{{ $message }}</span> @enderror
         </label>

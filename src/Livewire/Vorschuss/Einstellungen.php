@@ -202,9 +202,8 @@ class Einstellungen extends Component
         // Das zahlende Konto ist der wertvollste Hebel (IBAN-Schutz 30.11.2026): ändern nur, wenn ein Freigeber
         // eingetragen ist, und nur durch ihn — sonst könnte jeder Büro-Nutzer die Abbuchung umlenken.
         if (self::ibanListe($kontenVorher) !== self::ibanListe($konten)) {
-            $freigeber = DispoJobVersandweg::freigeberEmail($settings);
-            $nutzerMail = (string) ($this->nutzer()?->email ?? '');
-            if ($freigeber === null || trim((string) $freigeber) === '' || mb_strtolower(trim((string) $freigeber)) !== mb_strtolower(trim($nutzerMail))) {
+            // Ohne eingetragenen Freigeber niemand (anders als bei den Schaltern) — istFreigeber verlangt einen Treffer.
+            if (!DispoJobVersandweg::istFreigeber($settings, $this->nutzer())) {
                 $this->addError('vorschussKonten', 'Das zahlende Konto kann nur der Freigeber ändern. Bitte zuerst unter Einstellungen → Zugriffe einen Freigeber eintragen.');
 
                 return null;
@@ -271,10 +270,10 @@ class Einstellungen extends Component
         }
         $wer = (string) ($this->nutzer()?->email ?? 'unbekannt');
         \Illuminate\Support\Facades\Log::notice('recruiting.vorschuss.firmenkonto_geaendert', ['von' => $wer, 'aenderungen' => $zeilen]);
-        $freigeber = DispoJobVersandweg::freigeberEmail(RecApplicantSettings::getOrCreateForTeam($this->teamId()));
+        $freigeber = DispoJobVersandweg::freigeberListe(DispoJobVersandweg::freigeberEmail(RecApplicantSettings::getOrCreateForTeam($this->teamId())));
         $text = "Hallo,\n\nim HCM wurden Vorschuss-Einstellungen geändert:\n" . implode("\n", array_map(fn ($z) => '- ' . $z, $zeilen))
             . "\n\nGeändert von: {$wer}, " . now()->setTimezone('Europe/Berlin')->format('d.m.Y H:i') . " Uhr.\nWar das nicht abgesprochen, bitte sofort prüfen.\n";
-        app(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class)->senden($this->teamId(), [...$empfaenger, $freigeber], 'Vorschuss: Konto oder Empfänger geändert', $text, 'vorschuss-konto');
+        app(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class)->senden($this->teamId(), [...$empfaenger, ...$freigeber], 'Vorschuss: Konto oder Empfänger geändert', $text, 'vorschuss-konto');
     }
 
     /** „25,00“ / „25“ / „25.5“ → Cent; null bei ungültig oder über 1.000 €. */

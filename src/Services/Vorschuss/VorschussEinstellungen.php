@@ -84,10 +84,11 @@ class VorschussEinstellungen
      */
     public function istFreigeber(?string $email): bool
     {
-        $freigeber = mb_strtolower(trim((string) ($this->wert(\Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobVersandweg::SETTING_FREIGEBER) ?? '')));
+        $V = \Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobVersandweg::class;
         $email = mb_strtolower(trim((string) $email));
 
-        return $freigeber !== '' && $email !== '' && hash_equals($freigeber, $email);
+        // Mehrere Freigeber möglich (09.12.2026): jeder Eingetragene zählt.
+        return $email !== '' && in_array($email, $V::freigeberListe($this->wert($V::SETTING_FREIGEBER)), true);
     }
 
     /** Ganzzahlige Einstellung mit Standard und Grenzen; Unsinn heißt Standard. */

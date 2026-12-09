@@ -29,31 +29,55 @@ final class DispoJobVersandweg
         return (bool) $s->getSetting(self::SETTING_AKTIV);
     }
 
+    /**
+     * Der gespeicherte Freigeber-Eintrag in einheitlicher Schreibweise — seit 09.12.2026 können es MEHRERE
+     * Adressen sein (Sebastian: Markus und Clara), dann mit „, “ getrennt. null = keiner eingetragen.
+     * Zum Vergleichen immer freigeberListe() nehmen, nie diesen Text.
+     */
     public static function freigeberEmail(RecApplicantSettings $s): ?string
     {
-        return self::normalisiert($s->getSetting(self::SETTING_FREIGEBER));
+        $liste = self::freigeberListe($s->getSetting(self::SETTING_FREIGEBER));
+
+        return $liste === [] ? null : implode(', ', $liste);
+    }
+
+    /**
+     * Adressen aus dem Freigeber-Eintrag: getrennt durch Komma, Semikolon, Leerraum oder Zeilenumbruch;
+     * kleingeschrieben, ohne Doppelte, in der eingetragenen Reihenfolge. Jede Adresse steht für sich —
+     * JEDER Eingetragene darf allein alles, was ein Freigeber darf (kein Vier-Augen-Prinzip).
+     *
+     * @return list<string>
+     */
+    public static function freigeberListe(mixed $eintrag): array
+    {
+        if (is_array($eintrag)) {
+            $eintrag = implode(',', array_map(fn ($e) => is_scalar($e) ? (string) $e : '', $eintrag));
+        }
+        $teile = preg_split('/[,;\s]+/u', mb_strtolower((string) ($eintrag ?? ''))) ?: [];
+
+        return array_values(array_unique(array_filter($teile, fn ($t) => $t !== '')));
     }
 
     public static function istFreigeber(RecApplicantSettings $s, mixed $user): bool
     {
-        $freigeber = self::freigeberEmail($s);
         $email = self::normalisiert($user?->email ?? null);
 
-        return $freigeber !== null && $email !== null && $freigeber === $email;
+        return $email !== null && in_array($email, self::freigeberListe($s->getSetting(self::SETTING_FREIGEBER)), true);
     }
 
     /**
      * Sebastian 13.11.2026: ohne Freigeber darf jeder (Ersteintrag beim Rollout),
-     * danach nur noch der Freigeber — sonst trägt sich ein Disponent selbst ein.
+     * danach nur noch ein Freigeber — sonst trägt sich ein Disponent selbst ein.
      */
     public static function darfEinstellungenAendern(?string $freigeberEmail, mixed $user): bool
     {
-        $freigeber = self::normalisiert($freigeberEmail);
-        if ($freigeber === null) {
+        $liste = self::freigeberListe($freigeberEmail);
+        if ($liste === []) {
             return true;
         }
+        $email = self::normalisiert($user?->email ?? null);
 
-        return $freigeber === self::normalisiert($user?->email ?? null);
+        return $email !== null && in_array($email, $liste, true);
     }
 
     public static function waehlbar(bool $aktiv, string $anlass): bool

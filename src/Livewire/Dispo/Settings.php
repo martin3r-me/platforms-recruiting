@@ -311,11 +311,14 @@ class Settings extends Component
         $freigeberFehler = null;
         $freigeberVorher = DispoJobVersandweg::freigeberEmail($settings);
         if (DispoJobVersandweg::darfEinstellungenAendern(DispoJobVersandweg::freigeberEmail($settings), $this->nutzer())) {
-            $freigeber = mb_strtolower(trim($this->freigeberEmail));
-            $freigeberFehler = $this->freigeberFehler($freigeber);
+            // Mehrere Adressen möglich (09.12.2026), jede einzeln geprüft; gespeichert einheitlich mit „, “.
+            $freigeberListe = DispoJobVersandweg::freigeberListe($this->freigeberEmail);
+            foreach ($freigeberListe as $adresse) {
+                $freigeberFehler ??= $this->freigeberFehler($adresse);
+            }
             if ($freigeberFehler === null) {
                 $settings->setSetting(DispoJobVersandweg::SETTING_AKTIV, $this->versandwegAktiv !== '');
-                $settings->setSetting(DispoJobVersandweg::SETTING_FREIGEBER, $freigeber ?: null);
+                $settings->setSetting(DispoJobVersandweg::SETTING_FREIGEBER, $freigeberListe === [] ? null : implode(', ', $freigeberListe));
             }
         }
         // Austragen an ZAS: dieselbe Sperre wie der Versandweg (aendert, was ZAS loescht). Beim Einschalten
@@ -368,7 +371,9 @@ class Settings extends Component
         $text = "Hallo,\n\nim HCM wurde der Freigeber geändert:\n- vorher: " . ($vorher === '' ? '(keiner)' : $vorher) . "\n- jetzt: " . ($nachher === '' ? '(keiner)' : $nachher)
             . "\n\nGeändert von: {$wer}, " . now()->setTimezone('Europe/Berlin')->format('d.m.Y H:i') . " Uhr.\n"
             . "Der Freigeber entscheidet über Versandweg, Zeiterfassung, das zahlende Konto und Vorschüsse auf neue Bankverbindungen. War das nicht abgesprochen, bitte sofort prüfen.\n";
-        app(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class)->senden((int) $settings->team_id, [$vorher, $nachher, ...$empf], 'Freigeber geändert', $text, 'freigeber-wechsel');
+        // Jede Adresse einzeln: alle bisherigen und alle neuen Freigeber erfahren es.
+        $beteiligte = [...DispoJobVersandweg::freigeberListe($vorher), ...DispoJobVersandweg::freigeberListe($nachher)];
+        app(\Platform\Recruiting\Services\Vorschuss\SicherheitsMail::class)->senden((int) $settings->team_id, [...$beteiligte, ...$empf], 'Freigeber geändert', $text, 'freigeber-wechsel');
     }
 
     /** Fehlertext fuer die (normalisierte) Freigeber-Adresse oder null; leer = kein Freigeber, erlaubt. */
