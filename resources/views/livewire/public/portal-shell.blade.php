@@ -1333,10 +1333,10 @@
                         </div>
                         <p class="upload-sub">{{ $blattEinleitung }}</p>
 
-                        <a href="{{ $dokumentBlatt['download_url'] }}" target="_blank" rel="noopener" class="btn">PDF öffnen</a>
+                        <a href="{{ $dokumentBlatt['download_url'] }}" target="_blank" rel="noopener" class="btn" data-datei-titel="{{ $dokumentBlatt['title'] }}">PDF öffnen</a>
 
                         @if (!$dokumentBlatt['erledigt'])
-                            <label class="feld">
+                            <label class="haken-zeile">
                                 <input type="checkbox" wire:model="dokumentGelesen"> <span class="n">{{ $blattHaken }}</span>
                             </label>
 

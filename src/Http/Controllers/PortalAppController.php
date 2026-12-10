@@ -28,6 +28,14 @@ class PortalAppController
 
     public const GROESSEN = ['192', '512'];
 
+    /**
+     * Skripte der Datei-Ansicht (Sebastian 10.12.2026): In der iPhone-App oeffnete „PDF öffnen“ die Datei
+     * ohne Rueckweg. datei-ansicht.js zeigt sie im Portal; pdf.min.js / pdf.worker.min.js sind die
+     * unveraenderte Bibliothek pdf.js 3.11.174 (Mozilla, Apache 2.0 — resources/pwa/PDFJS-LICENSE.txt)
+     * und werden erst beim Oeffnen einer PDF geladen.
+     */
+    public const SKRIPTE = ['datei-ansicht.js', 'pdf.min.js', 'pdf.worker.min.js'];
+
     public function manifest(string $token): Response
     {
         if ($token === '' || !RecEmployee::query()->where('portal_token', $token)->exists()) {
@@ -92,6 +100,20 @@ class PortalAppController
         return new Response((string) file_get_contents(self::pwaPfad('icon-' . $size . '.png')), 200, [
             'Content-Type' => 'image/png',
             'Cache-Control' => 'no-store',
+        ]);
+    }
+
+    public function skript(string $name): Response
+    {
+        // Feste Liste statt Pfad aus der Anfrage — die Route prueft es auch.
+        if (!in_array($name, self::SKRIPTE, true)) {
+            throw new NotFoundHttpException();
+        }
+
+        return new Response((string) file_get_contents(self::pwaPfad($name)), 200, [
+            'Content-Type' => 'application/javascript; charset=utf-8',
+            'Cache-Control' => 'no-store',
+            'X-Content-Type-Options' => 'nosniff',
         ]);
     }
 

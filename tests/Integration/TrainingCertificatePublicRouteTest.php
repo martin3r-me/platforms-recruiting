@@ -110,6 +110,7 @@ class TrainingCertificatePublicRouteTest extends TestCase
         'recruiting.public.konto-anlegen-code',
         'recruiting.public.portal-app.icon',
         'recruiting.public.portal-app.manifest',
+        'recruiting.public.portal-app.skript',
         'recruiting.public.portal-app.sw',
         'recruiting.public.portal-mockup',
         'recruiting.public.portal-shell',

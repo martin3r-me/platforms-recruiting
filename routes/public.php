@@ -157,6 +157,10 @@ Route::get('/portal-app/sw.js', [\Platform\Recruiting\Http\Controllers\PortalApp
 Route::get('/portal-app/icon-{size}.png', [\Platform\Recruiting\Http\Controllers\PortalAppController::class, 'icon'])
     ->where('size', '192|512')
     ->name('recruiting.public.portal-app.icon');
+// Datei-Ansicht im Portal (PDF mit eigenem „Zurück“ in der iPhone-App) — feste Liste, kein freier Pfad.
+Route::get('/portal-app/{name}', [\Platform\Recruiting\Http\Controllers\PortalAppController::class, 'skript'])
+    ->where('name', 'datei-ansicht\\.js|pdf\\.min\\.js|pdf\\.worker\\.min\\.js')
+    ->name('recruiting.public.portal-app.skript');
 
 // Design-Vorschau des Mitarbeiterportals — statische HTML-Datei hinter einem
 // Zahlencode. Nur zum Zeigen, enthaelt ausschliesslich Beispieldaten.

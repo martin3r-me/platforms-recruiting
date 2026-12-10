@@ -169,6 +169,18 @@
             display: block; padding: 11px 0 0;
         }
 
+        /* Haken mit Text daneben (z. B. „Ich habe das Dokument gelesen“). Eigene Klasse statt .feld:
+           .feld input macht aus JEDEM Eingabefeld einen breiten Kasten ohne Haken — das Kaestchen sah
+           aus wie ein leeres Textfeld und liess sich kaum treffen (Sebastian 10.12.2026). */
+        .portal-body .haken-zeile {
+            display: flex; align-items: flex-start; gap: 11px; cursor: pointer; padding: 6px 0;
+        }
+        .portal-body .haken-zeile input {
+            width: 24px; height: 24px; margin: 0; flex: none;
+            accent-color: var(--brand); cursor: pointer;
+        }
+        .portal-body .haken-zeile .n { font-size: 15px; font-weight: 600; color: var(--ink-2); line-height: 24px }
+
         /* "Auf diesem Geraet angemeldet bleiben": Kaestchen links, Text und
            Hinweis rechts daneben. Eigene Klasse statt .feld, weil .feld input
            volle Breite und appearance:none setzt. 22px Kaestchen und die
@@ -383,5 +395,7 @@
 <body class="portal-body">
     {{ $slot }}
     @livewireScripts
+    {{-- Datei-Ansicht: in der iPhone-App oeffnet „PDF öffnen“ die Datei im Portal, mit eigenem „Zurück“. --}}
+    <script src="/recruiting/portal-app/datei-ansicht.js" defer></script>
 </body>
 </html>
