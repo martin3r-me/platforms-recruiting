@@ -220,10 +220,14 @@ class VorschussLaeufe
         // Benachrichtigung im Portal (Sebastian 10.12.2026): das Portal zeigt ab jetzt „überwiesen“. Nach der
         // Transaktion, nur beim ersten Mal ('ok'), ein Auftrag fuer alle, ohne Betrag; wirft nie.
         if ($ergebnis === 'ok') {
-            \Platform\Recruiting\Services\Push\PortalPushHinweis::fuerViele(
-                RecVorschuss::query()->where('rec_vorschuss_lauf_id', $lauf->getKey())->pluck('rec_employee_id')->map(fn ($id) => (int) $id)->all(),
-                \Platform\Recruiting\Jobs\SendPortalPush::ART_VORSCHUSS_UEBERWIESEN
-            );
+            try {
+                \Platform\Recruiting\Services\Push\PortalPushHinweis::fuerViele(
+                    RecVorschuss::query()->where('rec_vorschuss_lauf_id', $lauf->getKey())->pluck('rec_employee_id')->map(fn ($id) => (int) $id)->all(),
+                    \Platform\Recruiting\Jobs\SendPortalPush::ART_VORSCHUSS_UEBERWIESEN
+                );
+            } catch (\Throwable) {
+                // Der Lauf gilt schon als bezahlt — an der Benachrichtigung darf das Herunterladen nie scheitern.
+            }
         }
 
         return $ergebnis;

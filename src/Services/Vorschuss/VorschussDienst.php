@@ -121,9 +121,9 @@ class VorschussDienst
      * Benachrichtigung im Portal zur Entscheidung (Sebastian 10.12.2026) — NACH der Transaktion und nur bei
      * 'ok'. Ohne Betrag. Wirft nie; an der Entscheidung selbst aendert sie nichts.
      */
-    private static function melde(RecVorschuss $v, string $art, string $ergebnis): string
+    private static function melde(RecVorschuss $v, ?string $art, string $ergebnis): string
     {
-        if ($ergebnis === 'ok') {
+        if ($ergebnis === 'ok' && $art !== null) {
             \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $v->rec_employee_id, $art);
         }
 
@@ -158,8 +158,13 @@ class VorschussDienst
             return 'ungueltig';
         }
 
-        // Der Mitarbeiter hat „freigegeben“ schon gehoert — dann muss er auch das Zurueckziehen erfahren.
-        return self::melde($v, \Platform\Recruiting\Jobs\SendPortalPush::ART_VORSCHUSS_ABGELEHNT, DB::connection($v->getConnectionName())->transaction(function () use ($v, $notiz, $wer) {
+        // Benachrichtigt wird nur bei einem Vorschuss, den der Mitarbeiter SELBST angefordert hat: er hat
+        // „freigegeben“ gehoert oder gesehen und muss dann auch das Zurueckziehen erfahren. Einen vom Buero
+        // angelegten Vorschuss (Hauptfall des Zurueckziehens: Tippfehler) kennt er gar nicht — „abgelehnt“
+        // waere dort irrefuehrend (Review 10.12.).
+        $selbst = (string) $v->quelle === RecVorschuss::QUELLE_PORTAL;
+
+        return self::melde($v, $selbst ? \Platform\Recruiting\Jobs\SendPortalPush::ART_VORSCHUSS_ABGELEHNT : null, DB::connection($v->getConnectionName())->transaction(function () use ($v, $notiz, $wer) {
             $frisch = RecVorschuss::query()->whereKey($v->getKey())->lockForUpdate()->first();
             if ($frisch === null) {
                 return 'ungueltig';

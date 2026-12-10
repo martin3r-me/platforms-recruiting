@@ -65,9 +65,13 @@ final class DokumentWhatsAppHakenTest extends TestCase
             /** @var list<int> */
             public array $angeschrieben = [];
 
+            /** @var list<?string> Art der Benachrichtigung, wie sie BEIM Senden gesetzt war */
+            public array $artBeimSenden = [];
+
             public function sende(RecEmployee $employee): string
             {
                 $this->angeschrieben[] = (int) $employee->id;
+                $this->artBeimSenden[] = $this->pushArtDokument;
 
                 return self::STATUS_SENT;
             }
@@ -244,10 +248,12 @@ final class DokumentWhatsAppHakenTest extends TestCase
             $nach = $this->service()->empfaengerNachtragen($mitInfo['dokument'], [(int) $c3->id], 7);
             $this->assertTrue($nach['versand_noetig']);
             $this->assertSame([], $push->hinweise);
+            $this->sender->artBeimSenden = [];
             $this->service()->hinweiseVersenden($mitInfo['dokument']);
-            $this->assertSame('info', $this->sender->pushArtDokument);
+            $this->assertSame(['info', 'info'], $this->sender->artBeimSenden, 'gesetzt VOR dem Senden');
+            $this->sender->artBeimSenden = [];
             $this->service()->hinweiseVersenden($mit['dokument']);
-            $this->assertSame('dokument', $this->sender->pushArtDokument);
+            $this->assertSame(['dokument', 'dokument'], $this->sender->artBeimSenden);
             $push->hinweise = [];
 
             // Fällt der Push-Dienst aus, steht das Dokument trotzdem bereit.

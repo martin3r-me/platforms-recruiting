@@ -1105,6 +1105,11 @@ class Show extends Component
         $this->contractLinkUrl = route('recruiting.public.contract-signing', [
             'token' => $new->getOrCreatePublicFormLink()->token,
         ]);
+        // Haengt der Vertrag schon an einer Anstellung, liegt er auch im Mitarbeiter-Portal zur Unterschrift —
+        // dann wie in der Akte die Benachrichtigung (Review 10.12.). Reine Bewerber haben kein Portal. Wirft nie.
+        if ((int) ($new->rec_employee_id ?? 0) > 0 && (string) $new->status === 'sent') {
+            \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $new->rec_employee_id, \Platform\Recruiting\Jobs\SendPortalPush::ART_VERTRAG);
+        }
 
         $this->closeReissueModal();
         $this->applicant->refresh();

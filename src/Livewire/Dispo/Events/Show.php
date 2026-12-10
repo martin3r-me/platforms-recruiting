@@ -321,7 +321,7 @@ class Show extends Component
         $this->notes[$employeeId] = $value;
 
         // Stand VOR dem Speichern: benachrichtigt wird nur, wenn sich der Text wirklich geaendert hat —
-        // das Feld speichert auch beim blossen Verlassen.
+        // „Speichern“ ohne Aenderung soll niemanden anstupsen.
         $vorher = RecDispoAssignment::query()
             ->where('rec_dispo_event_id', $this->eventId)
             ->where('rec_employee_id', $employeeId)
@@ -362,13 +362,11 @@ class Show extends Component
             if ($employeeIds === []) {
                 return;
             }
-            $sichtbar = RecDispoAssignment::query()
-                ->where('rec_dispo_event_id', $this->eventId)
-                ->whereIn('rec_employee_id', $employeeIds)
-                ->where('status_id', RecDispoAssignment::STATUS_AUFTRAG)
-                ->whereNull('missing_since')->whereNull('deletion_marked_at')->whereNull('declined_at')
-                ->whereDate('datum', '>=', now()->toDateString())
-                ->where(fn ($q) => $q->whereNotNull('reminder_sent_at')->orWhereNotNull('confirmed_at'))
+            // Genau die Regel der Einsatz-Seite: auch die noch laufende Nachtschicht von gestern zaehlt,
+            // die heute schon beendete Schicht nicht mehr.
+            $jetzt = now();
+            $sichtbar = \Platform\Recruiting\Livewire\Public\EmployeeAssignments::sichtbareEinsaetze($employeeIds, $jetzt)
+                ->filter(fn ($a) => (int) $a->rec_dispo_event_id === (int) $this->eventId)
                 ->pluck('rec_employee_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
 
             $ziel = [];

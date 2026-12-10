@@ -422,13 +422,33 @@ class VorschussTest extends ZeitTestCase
                 [[901], 'vorschuss_abgelehnt'],
             ], $push->hinweise);
 
-            // Überwiesen: beim Herunterladen der Datei, EIN Auftrag für alle im Lauf, kein zweites Mal.
+            // Vom Büro angelegt und wegen Tippfehler zurückgezogen: der Mitarbeiter kennt ihn gar nicht — nichts.
             $push->hinweise = [];
+            $buero = RecVorschuss::create(['rec_employee_id' => 902, 'firma' => 'RG', 'monat' => '2026-11', 'quelle' => 'buero',
+                'status' => 'freigegeben', 'angefordert_cent' => 5000, 'betrag_cent' => 5000, 'angefordert_von' => 'Clara']);
+            $this->assertSame('ok', $d->zurueckziehen($buero, 'Tippfehler', 'Clara'));
+            $this->assertSame(RecVorschuss::ABGELEHNT, $buero->fresh()->status);
+            $this->assertSame([], $push->hinweise);
+
+            // Überwiesen: beim Herunterladen der Datei, EIN Auftrag für alle im Lauf, kein zweites Mal.
+            $this->ma(904, 'RG904');
+            Capsule::table('rec_employees')->where('id', 904)->update(['iban' => 'DE89370400440532013000', 'account_holder' => 'Bert Muster']);
+            $this->freigegeben(904, 'RG', 3000);
             $l = $this->laeufe();
             $lauf = $l->erzeugen(now())['laeufe'][0];
             $this->assertSame('ok', $l->bezahlt($lauf, 'Markus'));
             $this->assertSame('schon', $l->bezahlt($lauf->fresh(), 'Markus'));
-            $this->assertSame([[[901], 'vorschuss_ueberwiesen']], $push->hinweise);
+            $this->assertCount(1, $push->hinweise);
+            sort($push->hinweise[0][0]);
+            $this->assertSame([[[901, 904], 'vorschuss_ueberwiesen']], $push->hinweise);
+
+            // Push-Dienst fällt beim Herunterladen aus: der Lauf gilt trotzdem als bezahlt.
+            $push->wirft = true;
+            $this->freigegeben(904, 'RG', 2000);
+            $zweiter = $l->erzeugen(now()->addMinute())['laeufe'][0];
+            $this->assertSame('ok', $l->bezahlt($zweiter, 'Markus'));
+            $this->assertNotNull($zweiter->fresh()->bezahlt_at);
+            $push->wirft = false;
 
             // Push-Dienst fällt aus: die Entscheidung steht trotzdem.
             $push->wirft = true;

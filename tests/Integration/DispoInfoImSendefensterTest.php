@@ -349,6 +349,26 @@ class DispoInfoImSendefensterTest extends DressTestCase
             }
             $this->assertCount(2, $push->hinweise);
 
+            // Jede Regel der Einsatz-Seite einzeln: was das Portal nicht zeigt, wird nicht gemeldet.
+            Carbon::setTestNow('2026-09-30 10:00:00');
+            $faelle = [
+                'falscher Status' => ['reminder_sent_at' => now(), 'status_id' => 999],
+                'aus der Lieferung gefallen' => ['reminder_sent_at' => now(), 'missing_since' => now()],
+                'zur Löschung gemeldet' => ['reminder_sent_at' => now(), 'deletion_marked_at' => now()],
+                'Schicht längst vorbei' => ['reminder_sent_at' => now(), 'datum' => '2026-09-20'],
+            ];
+            foreach ($faelle as $name => $felder) {
+                $a = $this->assignment($event, $felder);
+                $c->notes[(int) $a->rec_employee_id] = 'Hinweis';
+                $c->saveNote((int) $a->rec_employee_id);
+                $this->assertCount(2, $push->hinweise, $name);
+            }
+            // Gegenprobe im selben Aufbau: ein sichtbarer Einsatz wird gemeldet.
+            $ok = $this->assignment($event, ['confirmed_at' => now()]);
+            $c->notes[(int) $ok->rec_employee_id] = 'Hinweis';
+            $c->saveNote((int) $ok->rec_employee_id);
+            $this->assertSame([[(int) $ok->rec_employee_id], 'einsatz_info'], $push->hinweise[2] ?? null);
+
             // Anhang direkt an der Person und bearbeitete Hinweis-Fassung nutzen denselben Weg (an der Quelle).
             $src = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Livewire/Dispo/Events/Show.php');
             $this->assertMatchesRegularExpression('/->putUpload\(\$this->eventId, \$this->attachmentEmployeeId, \$file, auth\(\)->id\(\)\);\s+\}\s+\$this->einsatzInfoHinweis\(\[\(int\) \$this->attachmentEmployeeId\]\);/', $src);
