@@ -104,6 +104,7 @@ class TrainingCertificatePublicRouteTest extends TestCase
         'recruiting.public.dokument',
         'recruiting.public.employee-assignments',
         'recruiting.public.employee-assignments.attachment',
+        'recruiting.public.employee-assignments.kalender',
         'recruiting.public.job-offers',
         'recruiting.public.konto',
         'recruiting.public.konto-anlegen',

@@ -144,6 +144,11 @@ Route::get('/einsaetze/{token}/anhang/{uuid}', \Platform\Recruiting\Http\Control
     ->name('recruiting.public.employee-assignments.attachment')
     ->where('uuid', '[0-9a-fA-F-]{36}');
 
+// „In meinen Kalender legen“: die Tage eines Einsatzes als Kalender-Datei (token-only wie die Seite).
+Route::get('/einsaetze/{token}/kalender/{eventId}.ics', \Platform\Recruiting\Http\Controllers\EinsatzKalenderController::class)
+    ->name('recruiting.public.employee-assignments.kalender')
+    ->where('eventId', '[0-9]{1,18}');
+
 // Portal als App (Spec Jobs anbieten 6.6/6.7, Markus 13.11.2026): Manifest,
 // Service Worker und Symbole ueber Modul-Routen statt publizierter Dateien.
 // Das Manifest traegt den Portal-Token im Pfad (Startadresse = Token-Adresse,

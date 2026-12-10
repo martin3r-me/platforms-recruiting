@@ -70,7 +70,7 @@ final class EinsatzKarteStempelRenderTest extends TestCase
         $komponente->stempel = $stempel;
 
         $vars = [
-            '__env' => $env, 'eingebettet' => $eingebettet, 'firstName' => 'Erika', 'tokenInvalid' => false,
+            '__env' => $env, 'eingebettet' => $eingebettet, 'firstName' => 'Erika', 'token' => 'tok-test', 'tokenInvalid' => false,
             'portalLocked' => false, 'showPast' => false, 'stempelMeldung' => $meldung, 'stempelMeldungFuer' => $meldungFuer,
         ];
         $php = self::uebersetzt('employee-assignments');
@@ -150,6 +150,10 @@ final class EinsatzKarteStempelRenderTest extends TestCase
         $k78 = strpos($html, 'id="einsatz-78"');
         $knopf = strpos($html, 'stempelKommen(5)');
         $this->assertTrue($k77 < $knopf && $knopf < $k78);
+        // Jede Karte trägt ihren eigenen Kalender-Knopf (Sebastian 10.12.2026).
+        $this->assertSame(1, substr_count($html, 'href="/recruiting/einsaetze/tok-test/kalender/77.ics"'));
+        $this->assertSame(1, substr_count($html, 'href="/recruiting/einsaetze/tok-test/kalender/78.ics"'));
+        $this->assertSame(2, substr_count($html, 'In meinen Kalender legen'));
         $this->assertTrue(strpos($html, 'Messe Düsseldorf') < $knopf);
     }
 

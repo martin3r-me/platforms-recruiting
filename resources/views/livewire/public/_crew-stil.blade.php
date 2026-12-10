@@ -84,6 +84,7 @@
 
 .rg-crew .evfoot{padding:14px 16px 16px}
 .rg-crew .btn-confirm{width:100%; border:none; border-radius:var(--r); padding:14px; background:var(--brand); color:#fff; font-family:var(--display); font-size:17px; letter-spacing:.01em; cursor:pointer; transition:filter .12s, transform .12s}
+.rg-crew .btn-kalender{display:flex; align-items:center; justify-content:center; gap:8px; width:100%; box-sizing:border-box; border:1px solid var(--line-2); border-radius:var(--r); padding:12px; background:var(--surface); color:var(--ink); font-size:15px; font-weight:600; text-decoration:none; cursor:pointer}
 .rg-crew .btn-confirm:hover{filter:brightness(1.05)} .rg-crew .btn-confirm:active{transform:scale(.99)}
 .rg-crew .btn-done{width:100%; text-align:center; border-radius:var(--r); padding:13px; background:var(--ok-bg); color:var(--ok); font-family:var(--display); font-size:16px; letter-spacing:.01em}
 .rg-crew .evcontact{font-size:12.5px; color:var(--ink-2); text-align:center; margin-top:11px}
