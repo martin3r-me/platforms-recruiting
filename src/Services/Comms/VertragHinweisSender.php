@@ -25,7 +25,7 @@ class VertragHinweisSender extends DokumentHinweisSender
         return ((int) $eigene) > 0 ? self::SETTINGS_KEY : parent::SETTINGS_KEY;
     }
 
-    protected function pushArt(): string
+    protected function pushArt(): ?string
     {
         return \Platform\Recruiting\Jobs\SendPortalPush::ART_VERTRAG;
     }

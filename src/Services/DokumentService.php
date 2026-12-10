@@ -58,6 +58,22 @@ class DokumentService
     }
 
     /**
+     * Geht KEINE WhatsApp raus (Haken „WhatsApp-Hinweis senden“ aus, oder das Dokument braucht keine), bekommt
+     * der Mitarbeiter wenigstens die Benachrichtigung im Portal (Sebastian 10.12.2026) — sie kostet nichts und
+     * kommt nur bei denen an, die sie eingeschaltet haben. MIT WhatsApp kommt sie ueber den Hinweis-Sender
+     * (erst wenn die WhatsApp raus ist), hier also nicht noch einmal. Wirft nie.
+     *
+     * @param list<int> $employeeIds
+     */
+    private static function pushOhneWhatsApp(bool $versandNoetig, array $employeeIds, string $art): void
+    {
+        if ($versandNoetig || $employeeIds === []) {
+            return;
+        }
+        \Platform\Recruiting\Services\Push\PortalPushHinweis::fuerViele($employeeIds, $art);
+    }
+
+    /**
      * Die EINE Pruefung "bekommt dieses Dokument die Portal-WhatsApp?":
      * Kategorie-Regel UND Haken. Service, Job, Akte-Zeilen und Ueberblick
      * fragen hier — sonst schriebe einer der Wege trotz "ohne WhatsApp" an.
@@ -179,10 +195,13 @@ class DokumentService
             'einstieg'              => self::einstieg($daten),
         ]);
 
+        $versandNoetig = DokumentKategorie::brauchtHandlung($aktion) && $notifyMode === self::NOTIFY_WHATSAPP;
+        self::pushOhneWhatsApp($versandNoetig, $empfaengerIds, \Platform\Recruiting\Jobs\SendPortalPush::ART_DOKUMENT);
+
         return [
             'dokument'      => $dokument->fresh(),
             'empfaenger'    => count($empfaengerIds),
-            'versand_noetig' => DokumentKategorie::brauchtHandlung($aktion) && $notifyMode === self::NOTIFY_WHATSAPP,
+            'versand_noetig' => $versandNoetig,
         ];
     }
 
@@ -253,10 +272,13 @@ class DokumentService
 
         // Mit Empfaengern geht die Portal-WhatsApp raus wie bei einer PDF (Spec §1.3, §7);
         // ohne (nur Automatik) gibt es niemanden anzuschreiben, ohne Haken soll niemand.
+        $versandNoetig = $aufgeloest['ids'] !== [] && $notifyMode === self::NOTIFY_WHATSAPP;
+        self::pushOhneWhatsApp($versandNoetig, $aufgeloest['ids'], \Platform\Recruiting\Jobs\SendPortalPush::ART_INFO);
+
         return [
             'dokument'       => $dokument->fresh(),
             'empfaenger'     => count($aufgeloest['ids']),
-            'versand_noetig' => $aufgeloest['ids'] !== [] && $notifyMode === self::NOTIFY_WHATSAPP,
+            'versand_noetig' => $versandNoetig,
         ];
     }
 

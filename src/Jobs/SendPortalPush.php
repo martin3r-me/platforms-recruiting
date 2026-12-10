@@ -30,13 +30,14 @@ class SendPortalPush implements ShouldQueue
     public const ART_EINSATZ = 'einsatz';
     public const ART_EINSATZ_INFO = 'einsatz_info';
     public const ART_DOKUMENT = 'dokument';
+    public const ART_INFO = 'info';
     public const ART_VERTRAG = 'vertrag';
     public const ART_NACHWEIS = 'nachweis';
     public const ART_AUFGABEN = 'aufgaben';
 
     /** Arten, die PortalPush::hinweis() annimmt. */
     public const HINWEIS_ARTEN = [
-        self::ART_EINSATZ, self::ART_EINSATZ_INFO, self::ART_DOKUMENT, self::ART_VERTRAG, self::ART_NACHWEIS, self::ART_AUFGABEN,
+        self::ART_EINSATZ, self::ART_EINSATZ_INFO, self::ART_DOKUMENT, self::ART_INFO, self::ART_VERTRAG, self::ART_NACHWEIS, self::ART_AUFGABEN,
     ];
 
     private const TEXTE = [
@@ -45,14 +46,16 @@ class SendPortalPush implements ShouldQueue
         self::ART_EINSATZ => ['title' => 'Dein Einsatz wartet auf dich', 'body' => 'Bitte schau ins Portal und bestätige ihn.'],
         self::ART_EINSATZ_INFO => ['title' => 'Neue Infos zu deinem Einsatz', 'body' => 'Schau ins Portal.'],
         self::ART_DOKUMENT => ['title' => 'Neues Dokument für dich', 'body' => 'Es liegt im Portal für dich bereit.'],
+        self::ART_INFO => ['title' => 'Neue Info für dich', 'body' => 'Schau ins Portal.'],
         self::ART_VERTRAG => ['title' => 'Ein Dokument wartet auf deine Unterschrift', 'body' => 'Du findest es im Portal.'],
         self::ART_NACHWEIS => ['title' => 'Bitte aktualisiere deine Unterlagen', 'body' => 'Im Portal ist etwas für dich offen.'],
-        self::ART_AUFGABEN => ['title' => 'Im Portal ist etwas für dich offen', 'body' => 'Bitte ergänze deine Angaben.'],
+        self::ART_AUFGABEN => ['title' => 'Im Portal ist etwas für dich offen', 'body' => 'Bitte schau kurz rein.'],
     ];
 
     /** Reiter, in dem der Tipp auf die Benachrichtigung landet (PortalShell::REITER); sonst „Einsätze“. */
     private const REITER = [
         self::ART_DOKUMENT => 'docs',
+        self::ART_INFO => 'docs',
         self::ART_VERTRAG => 'docs',
         self::ART_NACHWEIS => 'docs',
         self::ART_AUFGABEN => 'start',
@@ -94,7 +97,13 @@ class SendPortalPush implements ShouldQueue
             return;
         }
         // Link auf den Datensatz, an dem das Abo haengt — dessen Portal hat das Geraet eingeschaltet.
-        $tokens = RecEmployee::query()->whereIn('id', $abos->pluck('rec_employee_id')->unique()->all())->pluck('portal_token', 'id');
+        // Ist DIESER Datensatz deaktiviert oder sein Portal gesperrt, geht an sein Geraet nichts (Review 10.12.):
+        // der Tipp fuehrte nur auf den Sperrbildschirm.
+        $tokens = RecEmployee::query()
+            ->whereIn('id', $abos->pluck('rec_employee_id')->unique()->all())
+            ->where('is_active', true)
+            ->whereNull('portal_locked_at')
+            ->pluck('portal_token', 'id');
 
         $zaehler = ['ok' => 0, 'erloschen' => 0, 'fehler' => 0];
         foreach ($abos as $abo) {

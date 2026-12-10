@@ -217,6 +217,14 @@ final class DokumentHinweisSenderTest extends TestCase
             $this->assertSame(DokumentHinweisSender::STATUS_SENT, (new \Platform\Recruiting\Services\Comms\VertragHinweisSender())->sende($ma));
             $this->assertSame([[[(int) $ma->id], 'vertrag']], $push->hinweise);
 
+            // IBAN-Hinweis („Bankverbindung geändert“): gleicher Versandweg, aber KEINE Benachrichtigung.
+            $push->hinweise = [];
+            $einstellung = \Platform\Recruiting\Models\RecApplicantSettings::getOrCreateForTeam((int) $ma->team_id);
+            $einstellung->setSetting(\Platform\Recruiting\Services\Vorschuss\IbanHinweisSender::SETTINGS_KEY, $einstellung->getSetting(DokumentHinweisSender::SETTINGS_KEY));
+            $einstellung->save();
+            $this->assertSame(DokumentHinweisSender::STATUS_SENT, (new \Platform\Recruiting\Services\Vorschuss\IbanHinweisSender())->sende($ma));
+            $this->assertSame([], $push->hinweise);
+
             // Push-Dienst wirft: die WhatsApp ist raus, der Versand bleibt „gesendet“.
             $push->hinweise = [];
             $push->wirft = true;

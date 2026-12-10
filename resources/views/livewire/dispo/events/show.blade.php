@@ -1197,6 +1197,7 @@
                         <input type="checkbox" wire:model="dokWhatsApp">
                         WhatsApp-Hinweis senden
                     </label>
+                    <p class="text-xs text-gray-500">Ohne Haken geht keine WhatsApp raus. Wer im Portal Benachrichtigungen eingeschaltet hat, bekommt dort trotzdem einen kurzen Hinweis.</p>
                 </div>
                 <div class="shrink-0 border-t border-gray-100 px-6 py-4">
                     <div class="flex justify-end gap-3">

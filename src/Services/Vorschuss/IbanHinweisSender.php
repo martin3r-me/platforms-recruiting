@@ -17,4 +17,10 @@ class IbanHinweisSender extends DokumentHinweisSender
     {
         return self::SETTINGS_KEY;
     }
+
+    /** Sicherheitshinweis, kein Dokument: keine Portal-Benachrichtigung (der Dokument-Text waere falsch). */
+    protected function pushArt(): ?string
+    {
+        return null;
+    }
 }

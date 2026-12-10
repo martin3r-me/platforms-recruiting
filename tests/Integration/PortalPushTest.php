@@ -378,6 +378,7 @@ class PortalPushTest extends TestCase
             [$own, 'database/migrations/2026_05_20_000001_create_rec_employees_table.php'],
             [$own, 'database/migrations/2026_10_21_000001_add_is_test_to_rec_employees.php'],
             [$own, 'database/migrations/2026_05_22_000001_add_personnel_number_to_rec_employees.php'],
+            [$own, 'database/migrations/2026_08_24_000004_add_portal_lock_to_rec_employees.php'],
             [$own, 'database/migrations/2026_11_13_000002_create_rec_push_abos_table.php'],
             [$crm, 'database/migrations/2024_01_01_000020_create_crm_contact_links_table.php'],
         ];
@@ -412,9 +413,10 @@ class PortalPushTest extends TestCase
             'einsatz' => ['Dein Einsatz wartet auf dich', 'Bitte schau ins Portal und bestätige ihn.', 'jobs'],
             'einsatz_info' => ['Neue Infos zu deinem Einsatz', 'Schau ins Portal.', 'jobs'],
             'dokument' => ['Neues Dokument für dich', 'Es liegt im Portal für dich bereit.', 'docs'],
+            'info' => ['Neue Info für dich', 'Schau ins Portal.', 'docs'],
             'vertrag' => ['Ein Dokument wartet auf deine Unterschrift', 'Du findest es im Portal.', 'docs'],
             'nachweis' => ['Bitte aktualisiere deine Unterlagen', 'Im Portal ist etwas für dich offen.', 'docs'],
-            'aufgaben' => ['Im Portal ist etwas für dich offen', 'Bitte ergänze deine Angaben.', 'start'],
+            'aufgaben' => ['Im Portal ist etwas für dich offen', 'Bitte schau kurz rein.', 'start'],
         ];
         $this->assertSame(array_keys($erwartet), SendPortalPush::HINWEIS_ARTEN);
 
@@ -426,6 +428,23 @@ class PortalPushTest extends TestCase
             ]], array_column($t->sendungen, 'payload'), $art);
             $this->assertContains($reiter, \Platform\Recruiting\Livewire\Public\PortalShell::REITER);
         }
+    }
+
+    public function test_gesperrtes_oder_deaktiviertes_portal_bekommt_nichts(): void
+    {
+        $gesperrt = $this->employee('RG42');
+        $inaktiv = $this->employee('RG43');
+        $ok = $this->employee('RG44');
+        foreach ([$gesperrt, $inaktiv, $ok] as $id) {
+            $this->abo($id, 'handy-' . $id);
+        }
+        Capsule::table('rec_employees')->where('id', $gesperrt)->update(['portal_locked_at' => '2026-12-01 10:00:00']);
+        Capsule::table('rec_employees')->where('id', $inaktiv)->update(['is_active' => false]);
+        $t = $this->transport('ok');
+
+        $this->laufen(new SendPortalPush([$gesperrt, $inaktiv, $ok], 'dokument'), $t);
+
+        $this->assertSame(['/recruiting/mitarbeiter/neu/tok-RG44?tab=docs'], array_map(fn ($s) => $s['payload']['url'], $t->sendungen));
     }
 
     public function test_unbekannte_art_sendet_nichts(): void
@@ -505,7 +524,9 @@ class PortalPushTest extends TestCase
             $c->instance(PortalPush::class, $push);
             PortalPushHinweis::fuer(7, 'dokument');
             PortalPushHinweis::fuer(0, 'dokument');
-            $this->assertSame([[[7], 'dokument']], $push->hinweise);
+            PortalPushHinweis::fuerViele([], 'dokument');
+            PortalPushHinweis::fuerViele([3, 3, 0, 4], 'info');
+            $this->assertSame([[[7], 'dokument'], [[3, 4], 'info']], $push->hinweise, 'viele Empfänger: EIN Auftrag');
 
             // Die WhatsApp ist an der Aufrufstelle schon raus — ein Fehler hier darf den Versand nicht kippen.
             $kaputt = $this->hinweisAttrappe(true);
@@ -529,7 +550,7 @@ class PortalPushTest extends TestCase
         foreach ([
             'Zas/Dispo/DispoConfirmationSender.php' => ["(int) \$recipient['employee_id'], \\Platform\\Recruiting\\Jobs\\SendPortalPush::ART_EINSATZ)", "=== 'failed'"],
             'Zas/Dispo/DispoInfoSender.php' => ["(int) \$recipient['employee_id'], \\Platform\\Recruiting\\Jobs\\SendPortalPush::ART_EINSATZ_INFO)", "=== 'failed'"],
-            'Comms/DokumentHinweisSender.php' => ['(int) $employee->id, $this->pushArt())', "=== 'failed'"],
+            'Comms/DokumentHinweisSender.php' => ['(int) $employee->id, $pushArt)', "=== 'failed'"],
             'ProofReminderSender.php' => ['(int) $ma->id, \\Platform\\Recruiting\\Jobs\\SendPortalPush::ART_NACHWEIS)', "=== 'failed'"],
             'Comms/AufgabenSender.php' => ['(int) $employee->id, \\Platform\\Recruiting\\Jobs\\SendPortalPush::ART_AUFGABEN)', "=== 'failed'"],
         ] as $datei => [$argumente, $statusBlick]) {
@@ -542,6 +563,16 @@ class PortalPushTest extends TestCase
         }
         $dok = new \ReflectionMethod(\Platform\Recruiting\Services\Comms\DokumentHinweisSender::class, 'pushArt');
         $this->assertSame('dokument', $dok->invoke(new \Platform\Recruiting\Services\Comms\DokumentHinweisSender()));
+        // Der IBAN-Hinweis erbt den Versandweg, ist aber kein Dokument: keine Benachrichtigung.
+        $iban = new \ReflectionMethod(\Platform\Recruiting\Services\Vorschuss\IbanHinweisSender::class, 'pushArt');
+        $this->assertNull($iban->invoke(new \Platform\Recruiting\Services\Vorschuss\IbanHinweisSender()));
+        // Jede Unterklasse des Dokument-Hinweises muss ihre Art selbst festlegen (sonst erbt sie still „Dokument“).
+        foreach (glob(dirname(__DIR__, 2) . '/src/Services/{,*/,*/*/}*.php', GLOB_BRACE) as $datei) {
+            $q = (string) file_get_contents($datei);
+            if (str_contains($q, 'extends DokumentHinweisSender')) {
+                $this->assertStringContainsString('function pushArt(): ?string', $q, basename($datei));
+            }
+        }
         $vertrag = new \ReflectionMethod(\Platform\Recruiting\Services\Comms\VertragHinweisSender::class, 'pushArt');
         $this->assertSame('vertrag', $vertrag->invoke(new \Platform\Recruiting\Services\Comms\VertragHinweisSender()));
     }

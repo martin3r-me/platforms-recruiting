@@ -182,6 +182,59 @@ final class DokumentWhatsAppHakenTest extends TestCase
         $this->assertSame(0, $this->notifiedCount((int) $r['dokument']->id));
     }
 
+    /**
+     * Sebastian 10.12.2026: Haken „WhatsApp-Hinweis senden“ aus → trotzdem die Benachrichtigung im Portal,
+     * EIN Auftrag für alle Empfänger. Mit Haken kommt sie erst über den Hinweis-Sender (wenn die WhatsApp
+     * raus ist) — beim Bereitstellen also nicht, sonst käme sie doppelt.
+     */
+    public function test_ohne_whatsapp_kommt_die_benachrichtigung_im_portal(): void
+    {
+        $push = new class implements \Platform\Recruiting\Services\Push\PortalPush {
+            public array $hinweise = [];
+            public bool $wirft = false;
+            public function aktiv(): bool { return true; }
+            public function neueAngebote(array $employeeIds): void {}
+            public function hinweis(array $employeeIds, string $art): void
+            {
+                $this->hinweise[] = [$employeeIds, $art];
+                if ($this->wirft) {
+                    throw new \RuntimeException('Push-Dienst weg');
+                }
+            }
+            public function probe(int $employeeId): void {}
+        };
+        $c = Container::getInstance();
+        $c->instance(\Platform\Recruiting\Services\Push\PortalPush::class, $push);
+        try {
+            $a = $this->anstellung(['phone' => '+491701111111']);
+            $b = $this->anstellung(['phone' => '+491702222222']);
+            $ids = [(int) $a->id, (int) $b->id];
+            $pdfDaten = ['title' => 'Belehrung', 'category' => 'instruction', 'action' => 'acknowledge'];
+
+            $this->service()->bereitstellen(3, $pdfDaten + ['notify_mode' => 'none'], self::PDF, 'b.pdf', $ids, null, 7);
+            $this->service()->bereitstellenText(3, ['title' => 'News', 'notify_mode' => 'none'], 'Text', $ids, 7);
+            $sortiert = array_map(function (array $h) { sort($h[0]); return $h; }, $push->hinweise);
+            sort($ids);
+            $this->assertSame([[$ids, 'dokument'], [$ids, 'info']], $sortiert);
+
+            // Mit Haken: hier nichts — die Benachrichtigung hängt dann an der WhatsApp.
+            $push->hinweise = [];
+            $mit = $this->service()->bereitstellen(3, $pdfDaten, self::PDF, 'c.pdf', $ids, null, 7);
+            $this->service()->bereitstellenText(3, ['title' => 'N2'], 'Text', $ids, 7);
+            $this->assertTrue($mit['versand_noetig']);
+            $this->assertSame([], $push->hinweise);
+
+            // Fällt der Push-Dienst aus, steht das Dokument trotzdem bereit.
+            $push->wirft = true;
+            $r = $this->service()->bereitstellen(3, $pdfDaten + ['notify_mode' => 'none'], self::PDF, 'd.pdf', $ids, null, 7);
+            $this->assertSame(2, $r['empfaenger']);
+            $this->assertCount(1, $push->hinweise);
+        } finally {
+            $c->forgetInstance(\Platform\Recruiting\Services\Push\PortalPush::class);
+            unset($c[\Platform\Recruiting\Services\Push\PortalPush::class]);
+        }
+    }
+
     public function test_default_bleibt_whatsapp(): void
     {
         $ma = $this->anstellung(['phone' => '+491701111111']);

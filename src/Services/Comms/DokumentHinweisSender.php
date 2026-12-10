@@ -149,13 +149,20 @@ class DokumentHinweisSender
         }
 
         // Zusaetzlich zur WhatsApp eine Benachrichtigung ins Portal (wirft nie).
-        \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $employee->id, $this->pushArt());
+        $pushArt = $this->pushArt();
+        if ($pushArt !== null) {
+            \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $employee->id, $pushArt);
+        }
 
         return self::STATUS_SENT;
     }
 
-    /** Art der Portal-Benachrichtigung zu diesem Hinweis (VertragHinweisSender: Vertrag). */
-    protected function pushArt(): string
+    /**
+     * Art der Portal-Benachrichtigung zu diesem Hinweis (VertragHinweisSender: Vertrag); null = keine.
+     * Jede Unterklasse, die etwas anderes als ein Dokument meldet, MUSS das ueberschreiben — sonst stuende
+     * „Neues Dokument für dich“ unter einer ganz anderen Nachricht (Review 10.12.: IbanHinweisSender).
+     */
+    protected function pushArt(): ?string
     {
         return \Platform\Recruiting\Jobs\SendPortalPush::ART_DOKUMENT;
     }
