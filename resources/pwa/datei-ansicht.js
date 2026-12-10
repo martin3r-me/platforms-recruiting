@@ -13,8 +13,8 @@
     'use strict';
 
     var BASIS = '/recruiting/';
-    var BIBLIOTHEK = '/recruiting/portal-app/pdf.min.js';
-    var HELFER = '/recruiting/portal-app/pdf.worker.min.js';
+    var BIBLIOTHEK = '/recruiting/portal-app/pdf.min.mjs';
+    var HELFER = '/recruiting/portal-app/pdf.worker.min.mjs';
     var STUFEN = [1, 1.6, 2.3];
     var MAX_BREITE = 2600; // Pixel je Seite — iPhones verweigern sehr grosse Zeichenflaechen.
 
@@ -105,21 +105,19 @@
         offen.inhalt.appendChild(m);
     }
 
+    var geladen = null;
+
     function bibliothek() {
-        if (window.pdfjsLib) {
-            return Promise.resolve(window.pdfjsLib);
+        if (!geladen) {
+            geladen = import(BIBLIOTHEK).then(function (lib) {
+                if (!lib || typeof lib.getDocument !== 'function') { throw new Error('Bibliothek unvollstaendig'); }
+                lib.GlobalWorkerOptions.workerSrc = HELFER;
+                return lib;
+            });
+            // Ein Fehlschlag (z. B. kurz kein Netz) darf den naechsten Versuch nicht blockieren.
+            geladen.catch(function () { geladen = null; });
         }
-        return new Promise(function (ja, nein) {
-            var s = document.createElement('script');
-            s.src = BIBLIOTHEK;
-            s.onload = function () {
-                if (!window.pdfjsLib) { nein(new Error('pdfjsLib fehlt')); return; }
-                window.pdfjsLib.GlobalWorkerOptions.workerSrc = HELFER;
-                ja(window.pdfjsLib);
-            };
-            s.onerror = function () { nein(new Error('Bibliothek nicht ladbar')); };
-            document.head.appendChild(s);
-        });
+        return geladen;
     }
 
     function zeichne(o, eintrag) {
@@ -170,7 +168,10 @@
 
     function zeigePdf(o, daten) {
         return bibliothek().then(function (lib) {
-            return lib.getDocument({ data: daten }).promise;
+            // isEvalSupported:false — die PDF darf NIE Programmcode im Portal ausfuehren (CVE-2024-4367, in aelteren
+            // pdf.js-Fassungen ueber praeparierte Schriften moeglich; Review 10.12.). Die mitgelieferte Fassung
+            // 4.10.38 ist bereinigt, der Schalter bleibt als zweite Sicherung.
+            return lib.getDocument({ data: daten, isEvalSupported: false, enableXfa: false }).promise;
         }).then(function (pdf) {
             if (offen !== o) { pdf.destroy(); return; }
             o.pdf = pdf;
@@ -250,6 +251,14 @@
 
         return fetch(adresse, { credentials: 'same-origin' }).then(function (antwort) {
             var art = String(antwort.headers.get('Content-Type') || '').toLowerCase();
+            if (offen !== o) {
+                return; // inzwischen „Zurück“ getippt oder etwas anderes geoeffnet: nichts mehr tun
+            }
+            if (antwort.status === 401 || antwort.status === 403 || antwort.status === 419) {
+                // Sitzung abgelaufen: „Trotzdem öffnen“ fuehrte nur auf eine Fehlerseite ohne Rueckweg.
+                meldung('Deine Anmeldung ist abgelaufen. Bitte geh zurück und melde dich neu an.', null);
+                return;
+            }
             if (!antwort.ok) {
                 throw new Error('Status ' + antwort.status);
             }

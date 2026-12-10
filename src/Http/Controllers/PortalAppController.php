@@ -30,11 +30,13 @@ class PortalAppController
 
     /**
      * Skripte der Datei-Ansicht (Sebastian 10.12.2026): In der iPhone-App oeffnete „PDF öffnen“ die Datei
-     * ohne Rueckweg. datei-ansicht.js zeigt sie im Portal; pdf.min.js / pdf.worker.min.js sind die
-     * unveraenderte Bibliothek pdf.js 3.11.174 (Mozilla, Apache 2.0 — resources/pwa/PDFJS-LICENSE.txt)
-     * und werden erst beim Oeffnen einer PDF geladen.
+     * ohne Rueckweg. datei-ansicht.js zeigt sie im Portal; pdf.min.mjs / pdf.worker.min.mjs sind die
+     * unveraenderte Bibliothek pdf.js 4.10.38, legacy-Fassung (Mozilla, Apache 2.0 —
+     * resources/pwa/PDFJS-LICENSE.txt) und werden erst beim Oeffnen einer PDF geladen.
+     * NICHT unter 4.2.67 zurueckgehen: aeltere Fassungen fuehren Code aus praeparierten PDFs aus
+     * (CVE-2024-4367, Review 10.12.). Pruefsummen stehen im Test.
      */
-    public const SKRIPTE = ['datei-ansicht.js', 'pdf.min.js', 'pdf.worker.min.js'];
+    public const SKRIPTE = ['datei-ansicht.js', 'pdf.min.mjs', 'pdf.worker.min.mjs'];
 
     public function manifest(string $token): Response
     {

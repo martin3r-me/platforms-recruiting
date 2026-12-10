@@ -76,8 +76,8 @@ final class PortalDateiAnsichtTest extends TestCase
             $this->assertSame('nosniff', $antwort->headers->get('X-Content-Type-Options'));
             $this->assertGreaterThan(1000, strlen((string) $antwort->getContent()), $name);
         }
-        $this->assertSame(['datei-ansicht.js', 'pdf.min.js', 'pdf.worker.min.js'], PortalAppController::SKRIPTE);
-        foreach (['sw.js', '../../composer.json', 'icon-192.png', 'PDFJS-LICENSE.txt', ''] as $fremd) {
+        $this->assertSame(['datei-ansicht.js', 'pdf.min.mjs', 'pdf.worker.min.mjs'], PortalAppController::SKRIPTE);
+        foreach (['sw.js', '../../composer.json', 'icon-192.png', 'PDFJS-LICENSE.txt', 'pdf.min.js', ''] as $fremd) {
             try {
                 (new PortalAppController())->skript($fremd);
                 $this->fail('ausgeliefert: ' . $fremd);
@@ -87,11 +87,15 @@ final class PortalDateiAnsichtTest extends TestCase
         }
         // Die Route lässt dieselben drei Namen durch — und sw.js behält seine eigene Route davor.
         $routen = (string) file_get_contents(self::wurzel() . '/routes/public.php');
-        $this->assertStringContainsString("->where('name', 'datei-ansicht\\\\.js|pdf\\\\.min\\\\.js|pdf\\\\.worker\\\\.min\\\\.js')", $routen);
+        $this->assertStringContainsString("->where('name', 'datei-ansicht\\\\.js|pdf\\\\.min\\\\.mjs|pdf\\\\.worker\\\\.min\\\\.mjs')", $routen);
         $this->assertLessThan(strpos($routen, "'/portal-app/{name}'"), strpos($routen, "'/portal-app/sw.js'"));
         // Bibliothek unverändert und mit Lizenz.
         $this->assertStringContainsString('Apache License', (string) file_get_contents(self::wurzel() . '/resources/pwa/PDFJS-LICENSE.txt'));
-        $this->assertStringContainsString('Mozilla Foundation', substr((string) file_get_contents(self::wurzel() . '/resources/pwa/pdf.min.js'), 0, 400));
+        // Genau die geprüfte Fassung 4.10.38 (legacy) — Prüfsummen der Dateien aus dem npm-Paket pdfjs-dist.
+        // Ältere Fassungen (< 4.2.67) führen Code aus präparierten PDFs aus (CVE-2024-4367).
+        $this->assertSame('44ec6f011027ee77791386b66c14876a5fc29e20bf0433c07c6726fff7212b72', hash_file('sha256', self::wurzel() . '/resources/pwa/pdf.min.mjs'));
+        $this->assertSame('bd88805178a26c729db8c0107a5b630cb900ec070f4d8c7529a3e45530afd41d', hash_file('sha256', self::wurzel() . '/resources/pwa/pdf.worker.min.mjs'));
+        $this->assertFileDoesNotExist(self::wurzel() . '/resources/pwa/pdf.min.js');
     }
 
     public function test_ansicht_hat_immer_einen_rueckweg_und_faellt_auf_das_alte_verhalten_zurueck(): void
@@ -103,6 +107,9 @@ final class PortalDateiAnsichtTest extends TestCase
         $this->assertStringContainsString('window.navigator.standalone === true', $js, 'nur in der iPhone-App');
         $this->assertStringContainsString("'Trotzdem öffnen'", $js, 'Fehler: nie eine Sackgasse');
         $this->assertStringContainsString("credentials: 'same-origin'", $js, 'Datei mit der Portal-Sitzung holen');
+        $this->assertStringContainsString('isEvalSupported: false', $js, 'eine PDF darf nie Code im Portal ausführen');
+        $this->assertSame(1, substr_count($js, 'getDocument('), 'nur EIN Weg, eine PDF zu öffnen — der abgesicherte');
+        $this->assertStringContainsString("meldung('Deine Anmeldung ist abgelaufen. Bitte geh zurück und melde dich neu an.', null)", $js);
         $this->assertStringNotContainsString('http://', str_replace('http://www.apache.org', '', $js));
         $this->assertStringNotContainsString('cdn', strtolower($js), 'nichts von fremden Servern');
     }
