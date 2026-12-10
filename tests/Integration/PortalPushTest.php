@@ -417,7 +417,7 @@ class PortalPushTest extends TestCase
             'vertrag' => ['Ein Dokument wartet auf deine Unterschrift', 'Du findest es im Portal.', 'docs'],
             // Vorschuss (Sebastian 10.12.2026): die Phase im Titel, nie ein Betrag; der Tipp landet auf der Startseite.
             'vorschuss_freigegeben' => ['Dein Vorschuss wurde freigegeben', 'Er wird jetzt überwiesen. Mehr im Portal.', 'start'],
-            'vorschuss_ueberwiesen' => ['Dein Vorschuss wurde überwiesen', 'Mehr im Portal.', 'start'],
+            'vorschuss_ueberwiesen' => ['Dein Vorschuss ist unterwegs', 'Die Überweisung ist in Arbeit.', 'start'],
             'vorschuss_abgelehnt' => ['Dein Vorschuss wurde abgelehnt', 'Mehr im Portal.', 'start'],
             'nachweis' => ['Bitte aktualisiere deine Unterlagen', 'Im Portal ist etwas für dich offen.', 'docs'],
             'aufgaben' => ['Im Portal ist etwas für dich offen', 'Bitte schau kurz rein.', 'start'],

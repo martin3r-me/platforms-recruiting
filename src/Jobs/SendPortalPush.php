@@ -53,7 +53,9 @@ class SendPortalPush implements ShouldQueue
         self::ART_INFO => ['title' => 'Neue Info für dich', 'body' => 'Schau ins Portal.'],
         // Vorschuss (Sebastian 10.12.2026): die Phase steht im Titel, NIE ein Betrag.
         self::ART_VORSCHUSS_FREIGEGEBEN => ['title' => 'Dein Vorschuss wurde freigegeben', 'body' => 'Er wird jetzt überwiesen. Mehr im Portal.'],
-        self::ART_VORSCHUSS_UEBERWIESEN => ['title' => 'Dein Vorschuss wurde überwiesen', 'body' => 'Mehr im Portal.'],
+        // Bewusst NICHT „wurde überwiesen“ (Sebastian 10.12.2026): gemeldet wird beim Herunterladen der Datei —
+        // das Geld ist dann noch nicht bei der Bank, und eine verworfene Datei meldet mit der naechsten noch einmal.
+        self::ART_VORSCHUSS_UEBERWIESEN => ['title' => 'Dein Vorschuss ist unterwegs', 'body' => 'Die Überweisung ist in Arbeit.'],
         self::ART_VORSCHUSS_ABGELEHNT => ['title' => 'Dein Vorschuss wurde abgelehnt', 'body' => 'Mehr im Portal.'],
         self::ART_VERTRAG => ['title' => 'Ein Dokument wartet auf deine Unterschrift', 'body' => 'Du findest es im Portal.'],
         self::ART_NACHWEIS => ['title' => 'Bitte aktualisiere deine Unterlagen', 'body' => 'Im Portal ist etwas für dich offen.'],
