@@ -318,4 +318,20 @@ class DispoTestVaCommandTest extends TestCase
             }
         }
     }
+
+    /** --bestaetigt: das Portal zeigt einen Einsatz erst, wenn er angeschrieben oder bestaetigt ist (Kunde 01.09.). */
+    public function test_bestaetigt_schreibt_dieselben_felder_wie_der_klick(): void
+    {
+        $this->command()->createTestVa(42, 'RG42', 1, 'TEST-VA');
+        $this->assertNull(RecDispoAssignment::first()->confirmed_at, 'Vorflug: ohne den Zusatz bleibt die Einbuchung offen');
+
+        $heute = now()->toDateString();
+        $this->command()->createTestVa(42, 'RG42', 1, 'TEST-VA', 'Service', '14:00', '18:00', $heute, true);
+
+        $a = RecDispoAssignment::first();
+        $this->assertNotNull($a->confirmed_at);
+        $this->assertSame($heute, \Illuminate\Support\Carbon::parse($a->confirmed_datum)->toDateString());
+        $this->assertSame(['14:00', '18:00'], [$a->confirmed_von, $a->confirmed_bis]);
+        $this->assertNull($a->reconfirm_required_at);
+    }
 }

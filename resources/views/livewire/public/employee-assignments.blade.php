@@ -54,6 +54,18 @@
     @else
         @php
             $groups = $this->eventGroups;
+            // Ein-/Auschecken in der Karte — nur im Portal eingebettet gefuellt (EmployeeAssignments::stempel).
+            $stempel = $this->stempel;
+            $stempelInKarten = [];
+            foreach ($groups as $g) {
+                foreach ($g['days'] as $d) {
+                    $stempelInKarten[(int) $d['assignment_id']] = true;
+                }
+            }
+            // Offener Stempel ohne sichtbare Karte (Einsatz inzwischen aus der Liste): bleibt bedienbar, eigene Karte oben.
+            $stempelOhneKarte = array_diff_key($stempel, $stempelInKarten);
+            // Meldung zu einer Einbuchung, die keine Zeile mehr hat (Fenster zwischen Seite und Klick abgelaufen).
+            $stempelMeldungFrei = ($stempelMeldung !== null && !isset($stempel[(int) $stempelMeldungFuer])) ? $stempelMeldung : null;
             $offen = 0;
             foreach ($groups as $g) {
                 if (empty($g['all_confirmed'])) {
@@ -78,6 +90,29 @@
                 @endif
             </p>
         </div>
+
+        @if ($stempelMeldungFrei !== null)
+            <div class="stempel-hinweis">{{ $stempelMeldungFrei }}</div>
+        @endif
+        @foreach ($stempelOhneKarte as $ohneKarte)
+            <article class="evcard" wire:key="stempel-ohne-karte-{{ (int) $ohneKarte['assignment_id'] }}">
+                <header class="evhead">
+                    <div class="evhead-top">
+                        <div>
+                            <div class="kicker">Dein Einsatz</div>
+                            <h3>{{ $ohneKarte['name'] }}</h3>
+                        </div>
+                    </div>
+                </header>
+                <div class="evfoot">
+                    @include('recruiting::livewire.public._einsatz-stempel', [
+                        'zeile' => $ohneKarte,
+                        'mitTag' => true,
+                        'meldung' => (int) $stempelMeldungFuer === (int) $ohneKarte['assignment_id'] ? $stempelMeldung : null,
+                    ])
+                </div>
+            </article>
+        @endforeach
 
         @forelse ($groups as $group)
             @php
@@ -136,7 +171,8 @@
                 }
             @endphp
 
-            <article class="evcard">
+            {{-- id: Sprungziel der Kachel „Dein Einsatz heute“ auf der Portal-Startseite (_stempel-kachel). --}}
+            <article class="evcard" id="einsatz-{{ (int) $group['event_id'] }}">
                 <header class="evhead">
                     <div class="evhead-top">
                         <div>
@@ -266,6 +302,18 @@
                 </div>
 
                 <div class="evfoot">
+                    @foreach ($days as $day)
+                        @php
+                            $tagStempel = $stempel[(int) $day['assignment_id']] ?? null;
+                        @endphp
+                        @if ($tagStempel !== null)
+                            @include('recruiting::livewire.public._einsatz-stempel', [
+                                'zeile' => $tagStempel,
+                                'mitTag' => $dayCount > 1,
+                                'meldung' => (int) $stempelMeldungFuer === (int) $day['assignment_id'] ? $stempelMeldung : null,
+                            ])
+                        @endif
+                    @endforeach
                     @if ($isConfirmed)
                         <div class="btn-done">✓ Bestätigt — danke!</div>
                     @else

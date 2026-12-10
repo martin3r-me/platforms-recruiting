@@ -559,9 +559,9 @@
                     Filter, eingebettet ohne eigenen Kopf. Oben im Reiter statt
                     eigenem Navigationspunkt (Entscheidung Plan). lazy wie unten.
                 --}}
-                {{-- Ein-/Auschecken auch hier (08.12.2026): wer ueber "Einsaetze" kommt, soll nicht erst
-                     zur Startseite zurueck muessen. Dieselbe Kachel, dieselben Aktionen; ohne Zeilen nichts. --}}
-                @include('recruiting::livewire.public._stempel-kachel', ['stempelZeilen' => $stempelZeilen, 'stempelMeldung' => $stempelMeldung, 'duzen' => $duzen])
+                {{-- Ein-/Auschecken steht hier seit 10.12.2026 direkt IN der Einsatz-Karte (employee-assignments,
+                     _einsatz-stempel) — neben Ort, Anfahrt, Kleidung und Dokumenten. Die Kachel der Startseite
+                     springt dorthin. Die Aktionen bleiben die des Portals (stempelKommen/stempelGehen). --}}
 
                 <div class="sec-label">Freie Einsätze</div>
                 <livewire:recruiting.public.job-offers :token="$token" :eingebettet="true" lazy wire:key="angebote-im-portal" />

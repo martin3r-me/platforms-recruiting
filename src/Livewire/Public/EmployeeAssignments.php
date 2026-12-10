@@ -4,6 +4,7 @@ namespace Platform\Recruiting\Livewire\Public;
 
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
+use Livewire\Attributes\On;
 use Livewire\Component;
 use Platform\Recruiting\Models\RecDispoAssignment;
 use Platform\Recruiting\Models\RecDispoAttachment;
@@ -72,6 +73,15 @@ class EmployeeAssignments extends Component
      */
     #[Locked]
     public bool $eingebettet = false;
+
+    /**
+     * Meldung des letzten Ein-/Auscheckens und die Einbuchung, zu der sie gehoert — kommt per Ereignis
+     * `stempel-geaendert` vom Portal (PortalShell::stempelAusfuehren). Nur Anzeige.
+     */
+    #[Locked]
+    public ?string $stempelMeldung = null;
+    #[Locked]
+    public ?int $stempelMeldungFuer = null;
 
     public function mount(string $token, bool $eingebettet = false): void
     {
@@ -440,6 +450,55 @@ class EmployeeAssignments extends Component
             ->get()
             ->filter(fn ($a) => DispoEinsatzAktuell::istAktuell($a->datum->format('Y-m-d'), $a->von, $a->bis, $jetzt))
             ->values();
+    }
+
+    /**
+     * Ein-/Auschecken in der Einsatz-Karte (Sebastian 10.12.2026) — Stand je Einbuchung, Schluessel = Einbuchungs-ID.
+     *
+     * NUR im Portal eingebettet: die Seite hinter dem WhatsApp-Link ist ohne Anmeldung erreichbar und bekommt
+     * nie Ein-/Auschecken (Spec 2026-11-16). Hier wird nur ANGEZEIGT; gebucht wird ausschliesslich ueber
+     * PortalShell::stempelKommen/stempelGehen, die die Sitzung pruefen. Ein Fehler kostet nur diesen Block.
+     *
+     * @return array<int, array<string, mixed>>
+     */
+    #[Computed]
+    public function stempel(): array
+    {
+        if (!$this->eingebettet || $this->employeeId === null || $this->portalLocked) {
+            return [];
+        }
+        try {
+            $employee = RecEmployee::query()->find($this->employeeId);
+            if ($employee === null) {
+                return [];
+            }
+            $aus = [];
+            foreach (app(\Platform\Recruiting\Services\Zeit\PortalStempeln::class)->zeilen($employee, now()) as $zeile) {
+                $aus[(int) $zeile['assignment_id']] = $zeile;
+            }
+
+            return $aus;
+        } catch (\Throwable $e) {
+            try {
+                \Illuminate\Support\Facades\Log::warning('recruiting.einsaetze.stempel_anzeige_fehlgeschlagen', ['employee_id' => $this->employeeId, 'exception' => $e]);
+            } catch (\Throwable) {
+            }
+
+            return [];
+        }
+    }
+
+    /** Das Portal hat ein- oder ausgecheckt: Stand neu lesen, Meldung an die betroffene Karte. */
+    #[On('stempel-geaendert')]
+    public function stempelGeaendert(?string $meldung = null, ?int $assignmentId = null): void
+    {
+        if (!$this->eingebettet) {
+            return;
+        }
+        $meldung = $meldung === null ? null : mb_substr(trim($meldung), 0, 300);
+        $this->stempelMeldung = $meldung === '' ? null : $meldung;
+        $this->stempelMeldungFuer = $assignmentId;
+        unset($this->stempel);
     }
 
     public function render()

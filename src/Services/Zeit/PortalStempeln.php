@@ -41,7 +41,7 @@ class PortalStempeln
     }
 
     /**
-     * @return list<array{assignment_id:int,name:string,tag:string,soll:string,zustand:string,kommen:?string,gehen:?string,pause:?int,arbeitszeit:?string,kann_kommen:bool,kann_gehen:bool,fenster_vorbei:bool,heute:bool,nur_teamleiter:bool,ende_vorbei:bool}>
+     * @return list<array{assignment_id:int,name:string,tag:string,soll:string,zustand:string,kommen:?string,gehen:?string,pause:?int,arbeitszeit:?string,kann_kommen:bool,kann_gehen:bool,fenster_vorbei:bool,heute:bool,nur_teamleiter:bool,ende_vorbei:bool,event_id:?int}>
      */
     public function zeilen(RecEmployee $angemeldet, \DateTimeInterface $jetzt): array
     {
@@ -273,7 +273,8 @@ class PortalStempeln
                 continue;
             }
             $aus[(int) $a->id] = [
-                'zeile' => $this->zeile((int) $a->id, $a->event?->name, $bezug, $e, $spaet, $jetzt, true, (bool) $a->event?->zeit_nur_teamleiter),
+                'zeile' => $this->zeile((int) $a->id, $a->event?->name, $bezug, $e, $spaet, $jetzt, true, (bool) $a->event?->zeit_nur_teamleiter)
+                    + ['event_id' => $a->rec_dispo_event_id !== null ? (int) $a->rec_dispo_event_id : null],
                 'bezug' => $bezug,
                 'akteur' => new ZeitAkteur('rec_employee', $akteurId, $name),
                 'weg1' => true,
@@ -307,7 +308,8 @@ class PortalStempeln
             }
             $spaet = $this->regeln->spaetestesStempeln($bezug);
             $aus[$id] = [
-                'zeile' => $this->zeile($id, $a?->event?->name, $bezug, $e, $spaet, $jetzt, false, (bool) $a?->event?->zeit_nur_teamleiter),
+                'zeile' => $this->zeile($id, $a?->event?->name, $bezug, $e, $spaet, $jetzt, false, (bool) $a?->event?->zeit_nur_teamleiter)
+                    + ['event_id' => $a?->rec_dispo_event_id !== null ? (int) $a->rec_dispo_event_id : null],
                 'bezug' => $bezug,
                 'akteur' => new ZeitAkteur('rec_employee', (int) $e->person_id, $name),
                 'weg1' => false,

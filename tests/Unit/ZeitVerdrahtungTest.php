@@ -28,13 +28,39 @@ class ZeitVerdrahtungTest extends TestCase
         return substr($shell, $ab, ($naechster === false ? strlen($shell) : $naechster) - $ab);
     }
 
-    /** Seit 08.12.2026 auch im Reiter „Einsätze“: wer dort landet, muss zum Ein-/Auschecken nicht zurück zum Start. */
-    public function test_portal_bindet_die_stempel_kachel_in_start_und_einsaetze_ein(): void
+    /**
+     * Seit 10.12.2026 (Sebastian): die Kachel steht nur noch auf der Startseite. Im Reiter „Einsätze“ steht
+     * Ein-/Auschecken direkt in der Einsatz-Karte — neben Ort, Anfahrt, Kleidung und Dokumenten.
+     */
+    public function test_portal_bindet_die_stempel_kachel_nur_auf_der_startseite_ein(): void
     {
         $einbindung = "@include('recruiting::livewire.public._stempel-kachel', ['stempelZeilen' => \$stempelZeilen, 'stempelMeldung' => \$stempelMeldung, 'duzen' => \$duzen])";
         $this->assertStringContainsString($einbindung, $this->reiter('start'));
-        $this->assertStringContainsString($einbindung, $this->reiter('jobs'));
-        $this->assertSame(2, substr_count(self::blade('public/portal-shell.blade.php'), '_stempel-kachel\''));
+        $this->assertStringNotContainsString('_stempel-kachel', $this->reiter('jobs'));
+        $this->assertSame(1, substr_count(self::blade('public/portal-shell.blade.php'), '_stempel-kachel\''));
+    }
+
+    public function test_einsatz_karte_traegt_ein_und_auschecken_und_ist_sprungziel(): void
+    {
+        $karte = self::blade('public/employee-assignments.blade.php');
+        $this->assertStringContainsString('<article class="evcard" id="einsatz-{{ (int) $group[\'event_id\'] }}">', $karte);
+        $this->assertSame(2, substr_count($karte, "@include('recruiting::livewire.public._einsatz-stempel'"), 'in der Karte und für einen Stempel ohne Karte');
+        // Gebucht wird nur über das Portal (PortalShell prüft die Sitzung) — die Karte hat keine eigene Aktion.
+        $block = self::blade('public/_einsatz-stempel.blade.php');
+        $this->assertStringContainsString('wire:click="$parent.stempelKommen({{ $stempelId }})"', $block);
+        $this->assertStringContainsString('wire:click="$parent.stempelGehen({{ $stempelId }})"', $block);
+        $this->assertSame(2, substr_count($block, 'wire:click='));
+        $this->assertStringNotContainsString('wire:click="stempel', $karte);
+    }
+
+    public function test_kachel_der_startseite_springt_zur_einsatz_karte(): void
+    {
+        $kachel = self::blade('public/_stempel-kachel.blade.php');
+        $this->assertStringContainsString("tab = 'jobs'", $kachel);
+        $this->assertStringContainsString("document.getElementById('einsatz-\" . \$zeileEvent . \"')", $kachel);
+        $this->assertStringContainsString('@click="{{ $zeileSprung }}"', $kachel);
+        // Die Knöpfe lösen den Sprung nicht aus — sonst wechselt ein Tipp auf „Einchecken“ den Reiter.
+        $this->assertSame(2, substr_count($kachel, '@click.stop wire:loading.attr="disabled"'));
     }
 
     /** Seit 08.12.2026 auf der Startseite statt unten im Reiter „Einsätze“ (nicht so versteckt). */

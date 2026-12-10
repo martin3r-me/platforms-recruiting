@@ -1296,6 +1296,9 @@ class PortalShell extends Component
             }
             $this->stempelMeldung = 'Das geht gerade nicht.';
         }
+        // Die Einsatz-Karte im Reiter „Einsätze“ ist eine eigene Komponente (EmployeeAssignments, eingebettet):
+        // sie zeigt den Stempel-Stand und die Meldung zu genau diesem Einsatz (Sebastian 10.12.2026).
+        $this->dispatch('stempel-geaendert', meldung: $this->stempelMeldung, assignmentId: $assignmentId);
     }
 
     /** Whitelist fuer `?tab=` — unbekannt oder kein String: Startseite. */

@@ -29,6 +29,11 @@
     @foreach ($stempelZeilen as $zeile)
         @php
             $zeileId = (int) $zeile['assignment_id'];
+            // Antippen der Kachel: Reiter „Einsätze“ und zur Karte dieses Einsatzes (id="einsatz-<VA>" in
+            // employee-assignments). Die Karte lädt nach (lazy) — deshalb bis zu 4 s nach ihr suchen.
+            $zeileEvent = (int) ($zeile['event_id'] ?? 0);
+            $zeileSprung = "tab = 'jobs'; \$nextTick(() => { let n = 0; const t = setInterval(() => { const el = document.getElementById('einsatz-" . $zeileEvent . "'); if (el || ++n > 40) { clearInterval(t); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } } }, 100); })";
+            $zeileMehr = $duzen ? 'Alle Infos zu deinem Einsatz' : 'Alle Infos zu Ihrem Einsatz';
             $zeileSoll = $zeile['soll'] !== '' ? ' · ' . $zeile['soll'] : '';
             $zeileZusammen = '';
             if ($zeile['zustand'] === 'ausgecheckt') {
@@ -36,7 +41,8 @@
                     . ', Pause ' . (int) $zeile['pause'] . ' Min, Arbeitszeit ' . $zeile['arbeitszeit'] . ' Std';
             }
         @endphp
-        <div class="card kachel" style="margin-top:11px">
+        <div class="card kachel" style="margin-top:11px; cursor:pointer" role="link" tabindex="0"
+             @click="{{ $zeileSprung }}" @keydown.enter.self="{{ $zeileSprung }}">
             <div class="t">{{ $zeile['name'] }}</div>
             <p class="klein">{{ $zeile['tag'] }}{{ $zeileSoll }}</p>
             @if ($zeile['zustand'] === 'eingecheckt')
@@ -52,13 +58,14 @@
                 <p class="klein">{{ $stempelNurTeamleiter }}</p>
             @endif
             @if ($zeile['kann_kommen'])
-                <button type="button" class="btn primary" wire:click="stempelKommen({{ $zeileId }})" wire:loading.attr="disabled">Einchecken</button>
+                <button type="button" class="btn primary" wire:click="stempelKommen({{ $zeileId }})" @click.stop wire:loading.attr="disabled">Einchecken</button>
             @endif
             @if ($zeile['kann_gehen'])
-                <button type="button" class="btn primary" wire:click="stempelGehen({{ $zeileId }})" wire:loading.attr="disabled">Auschecken</button>
+                <button type="button" class="btn primary" wire:click="stempelGehen({{ $zeileId }})" @click.stop wire:loading.attr="disabled">Auschecken</button>
             @elseif ($zeile['fenster_vorbei'])
                 <p class="klein">{{ $stempelVorbei }}</p>
             @endif
+            <p class="klein" style="margin-top:10px; font-weight:600">{{ $zeileMehr }} ›</p>
         </div>
     @endforeach
     @if (!empty($stempelMeldung))

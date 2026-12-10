@@ -87,6 +87,14 @@
 .rg-crew .btn-confirm:hover{filter:brightness(1.05)} .rg-crew .btn-confirm:active{transform:scale(.99)}
 .rg-crew .btn-done{width:100%; text-align:center; border-radius:var(--r); padding:13px; background:var(--ok-bg); color:var(--ok); font-family:var(--display); font-size:16px; letter-spacing:.01em}
 .rg-crew .evcontact{font-size:12.5px; color:var(--ink-2); text-align:center; margin-top:11px}
+/* Ein-/Auschecken in der Einsatz-Karte (nur im Portal eingebettet, _einsatz-stempel) */
+.rg-crew .stempel{margin-bottom:12px; padding-bottom:12px; border-bottom:1px solid var(--line)}
+.rg-crew .stempel .st-tag{font-size:12.5px; font-weight:600; color:var(--ink-2); margin-bottom:6px}
+.rg-crew .stempel .st-stand{font-size:14.5px; font-weight:600; color:var(--ink); margin-bottom:8px}
+.rg-crew .stempel .st-klein{font-size:12.5px; color:var(--ink-2); margin-bottom:8px; line-height:1.4}
+.rg-crew .stempel .st-warn{font-size:13.5px; font-weight:600; color:var(--crit, #b42318); margin-bottom:8px}
+.rg-crew .stempel .st-meldung{font-size:13px; color:var(--ink); margin-top:9px; text-align:center}
+.rg-crew .stempel-hinweis{margin:0 0 12px; background:var(--warn-bg); color:var(--warn); border-radius:var(--r); padding:11px 13px; font-size:13.5px}
 .rg-crew .evcontact b{color:var(--ink); font-weight:600}
 
 .rg-crew .chip{display:inline-flex; align-items:center; gap:5px; font-size:11.5px; font-weight:700; padding:3px 10px; border-radius:999px; white-space:nowrap; flex:none}

@@ -65,6 +65,7 @@ class PortalShellStempelnTest extends ZeitTestCase
         $container = Container::getInstance();
         $container->forgetInstance(ZeitSchalter::class);
         unset($container[ZeitSchalter::class]);
+        unset($container[\Livewire\Mechanisms\DataStore::class]);
         $container->forgetInstance('session');
         unset($container['session']);
         Facade::clearResolvedInstance('session');
@@ -162,19 +163,135 @@ class PortalShellStempelnTest extends ZeitTestCase
         $this->assertSame('Das geht gerade nicht.', $shell->stempelMeldung);
     }
 
-    public function test_einsatz_seite_bleibt_ohne_stempeln(): void
+    /**
+     * Die Einsatz-Seite hinter dem WhatsApp-Link ist ohne Anmeldung erreichbar und bekommt NIE Ein-/Auschecken
+     * (Spec 2026-11-16). Seit 10.12.2026 ZEIGT dieselbe Komponente den Stempel-Stand, aber nur im Portal
+     * eingebettet — und sie bucht nie selbst: keine Aktion, kein Zugriff auf Stempeluhr oder Zeitdatensatz.
+     */
+    public function test_einsatz_seite_bucht_nie_selbst(): void
     {
         $root = dirname(__DIR__, 2);
-        foreach ([
-            $root . '/src/Livewire/Public/EmployeeAssignments.php',
-            $root . '/resources/views/livewire/public/employee-assignments.blade.php',
-        ] as $datei) {
-            $inhalt = strtolower((string) file_get_contents($datei));
-            // „stempel“ allein steht schon in Altcode („Zeitstempel“, „dann stempeln“): die Zeit-Bausteine beim Namen.
-            foreach (['stempeluhr', 'portalstempeln', 'stempelkommen', 'stempelgehen', 'stempel-kachel', 'services\\zeit', 'zeiteintrag'] as $wort) {
-                $this->assertStringNotContainsString($wort, $inhalt, "{$datei}: {$wort}");
-            }
+        $klasse = strtolower((string) file_get_contents($root . '/src/Livewire/Public/EmployeeAssignments.php'));
+        foreach (['stempeluhr', 'zeiteintrag', '->kommen(', '->gehen(', 'function stempelkommen', 'function stempelgehen'] as $wort) {
+            $this->assertStringNotContainsString($wort, $klasse, $wort);
         }
+        $this->assertSame(1, substr_count($klasse, 'portalstempeln::class'), 'genau ein Zugriff: die Anzeige in stempel()');
+        $this->assertStringContainsString('portalstempeln::class)->zeilen(', $klasse);
+    }
+
+    private function einsatzSeite(bool $eingebettet): \Platform\Recruiting\Livewire\Public\EmployeeAssignments
+    {
+        $c = new \Platform\Recruiting\Livewire\Public\EmployeeAssignments();
+        $c->employeeId = 901;
+        $c->employeeIds = [901];
+        $c->eingebettet = $eingebettet;
+
+        return $c;
+    }
+
+    public function test_einsatz_seite_hinter_dem_link_zeigt_keinen_stempel_stand(): void
+    {
+        $this->ma();
+        $id = $this->einsatz();
+
+        $this->assertSame([], $this->einsatzSeite(false)->stempel(), 'hinter dem WhatsApp-Link: nichts');
+
+        $imPortal = $this->einsatzSeite(true)->stempel();
+        $this->assertSame([$id], array_keys($imPortal), 'Gegenprobe: im Portal eingebettet steht die Zeile da');
+        $this->assertTrue($imPortal[$id]['kann_kommen']);
+        $this->assertSame((int) Capsule::table('rec_dispo_assignments')->where('id', $id)->value('rec_dispo_event_id'), $imPortal[$id]['event_id']);
+    }
+
+    public function test_einsatz_seite_gesperrt_zeigt_keinen_stempel_stand(): void
+    {
+        $this->ma();
+        $this->einsatz();
+        $c = $this->einsatzSeite(true);
+        $c->portalLocked = true;
+
+        $this->assertSame([], $c->stempel());
+    }
+
+    public function test_meldung_kommt_nur_eingebettet_an_und_ist_gekuerzt(): void
+    {
+        $link = $this->einsatzSeite(false);
+        $link->stempelGeaendert('Das geht gerade nicht.', 5);
+        $this->assertNull($link->stempelMeldung);
+        $this->assertNull($link->stempelMeldungFuer);
+
+        $portal = $this->einsatzSeite(true);
+        $portal->stempelGeaendert('  ' . str_repeat('x', 400) . '  ', 5);
+        $this->assertSame(300, mb_strlen((string) $portal->stempelMeldung));
+        $this->assertSame(5, $portal->stempelMeldungFuer);
+
+        $portal->stempelGeaendert(null, 5);
+        $this->assertNull($portal->stempelMeldung);
+    }
+
+    /** Nach dem Buchen sagt das Portal der Einsatz-Karte Bescheid — sonst zeigte sie weiter „Einchecken“. */
+    public function test_portal_meldet_das_stempeln_an_die_einsatz_karte(): void
+    {
+        $ma = $this->ma();
+        $id = $this->einsatz();
+        TestPortalSitzung::oeffne(901);
+        // Livewire merkt sich Ereignisse im DataStore; ohne Bindung gaebe der nackte Container je Aufruf einen neuen.
+        Container::getInstance()->singleton(\Livewire\Mechanisms\DataStore::class);
+        $shell = $this->shell($ma);
+
+        $shell->stempelKommen($id);
+
+        $ereignisse = array_map(fn ($e) => $e->serialize(), \Livewire\store($shell)->get('dispatched', []));
+        $this->assertCount(1, $ereignisse);
+        $this->assertSame('stempel-geaendert', $ereignisse[0]['name']);
+        $this->assertSame(['meldung' => null, 'assignmentId' => $id], $ereignisse[0]['params']);
+
+        // Ohne Sitzung: nichts gebucht, also auch nichts zu melden.
+        TestPortalSitzung::aufraeumen();
+        $ohne = $this->shell($ma);
+        $ohne->stempelGehen($id);
+        $this->assertSame([], \Livewire\store($ohne)->get('dispatched', []));
+    }
+
+    /** Der Block in der Einsatz-Karte, ohne View-Fabrik gerendert (reine Variablen-Vorlage). */
+    private function einsatzBlock(array $zeile, bool $mitTag = false, ?string $meldung = null): string
+    {
+        $compiler = new \Illuminate\View\Compilers\BladeCompiler(new \Illuminate\Filesystem\Filesystem(), sys_get_temp_dir());
+        $php = $compiler->compileString((string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/public/_einsatz-stempel.blade.php'));
+        ob_start();
+        try {
+            eval('?>' . $php);
+        } finally {
+            $html = ob_get_clean();
+        }
+
+        return $html;
+    }
+
+    public function test_block_in_der_einsatz_karte(): void
+    {
+        $offen = $this->einsatzBlock($this->zeile(['zustand' => 'offen', 'kommen' => null, 'kann_kommen' => true]));
+        $this->assertStringContainsString('wire:click="$parent.stempelKommen(5)"', $offen);
+        $this->assertStringContainsString('>Einchecken</button>', $offen);
+        $this->assertStringNotContainsString('Auschecken', $offen);
+        $this->assertStringNotContainsString('01.10.2026', $offen, 'ein Tag: das Datum steht schon in der Karte');
+
+        $drin = $this->einsatzBlock($this->zeile(['kann_gehen' => true]), true, 'Hat geklappt.');
+        $this->assertStringContainsString('Eingecheckt um 13:52', $drin);
+        $this->assertStringContainsString('wire:click="$parent.stempelGehen(5)"', $drin);
+        $this->assertStringContainsString('01.10.2026 · 14:00–22:00 Uhr', $drin, 'mehrere Tage: Tag und Schicht davor');
+        $this->assertStringContainsString('Hat geklappt.', $drin);
+
+        $fertig = $this->einsatzBlock($this->zeile(['zustand' => 'ausgecheckt', 'gehen' => '22:00', 'pause' => 45, 'arbeitszeit' => '7,25']));
+        $this->assertStringContainsString('13:52 – 22:00, Pause 45 Min, Arbeitszeit 7,25 Std', $fertig);
+        $this->assertStringNotContainsString('<button', $fertig);
+
+        $tl = $this->einsatzBlock($this->zeile(['nur_teamleiter' => true]));
+        $this->assertStringContainsString('erfasst bei diesem Einsatz die Teamleitung', $tl);
+        $this->assertStringNotContainsString('<button', $tl);
+
+        $vorbei = $this->einsatzBlock($this->zeile(['fenster_vorbei' => true]));
+        $this->assertStringContainsString('Zeitfenster vorbei – bitte melde dich bei der Disposition.', $vorbei);
+        $this->assertStringNotContainsString('<button', $vorbei);
     }
 
     /** Das Partial ohne View-Fabrik uebersetzen und rendern (reine Variablen-Vorlage). */

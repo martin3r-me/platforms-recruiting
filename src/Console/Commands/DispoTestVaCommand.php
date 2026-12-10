@@ -39,7 +39,8 @@ class DispoTestVaCommand extends Command
         {--lead : Buchung(en) mit der Taetigkeit Teamleitung anlegen (Ansprechpartner-Vorbelegung testen)}
         {--von= : Schichtbeginn HH:MM fuer Tag 1 (Zeit aendern -> Rebestaetigung testen)}
         {--bis= : Schichtende HH:MM fuer Tag 1}
-        {--datum= : Erster Einsatztag als JJJJ-MM-TT oder "heute" (Standard: morgen)}';
+        {--datum= : Erster Einsatztag als JJJJ-MM-TT oder "heute" (Standard: morgen)}
+        {--bestaetigt : Einbuchung(en) gleich als bestaetigt anlegen — dann stehen sie sofort im Portal (sonst erst nach Senden + Bestaetigen)}';
 
     protected $description = 'Legt eine Test-Veranstaltung an und bucht einen MA hinein (Bestaetigungs-Flow end-to-end pruefen)';
 
@@ -137,7 +138,8 @@ class DispoTestVaCommand extends Command
             $this->option('lead') ? $leadTaetigkeit : 'Service',
             $vonOverride,
             $bisOverride,
-            $datum
+            $datum,
+            (bool) $this->option('bestaetigt')
         );
 
         $link = rtrim((string) config('app.url'), '/') . '/recruiting/einsaetze/' . $employee->portal_token;
@@ -175,7 +177,7 @@ class DispoTestVaCommand extends Command
      *
      * @return array{event_id: int, assignment_ids: list<int>, days: int, reconfirm_marked: int}
      */
-    public function createTestVa(int $employeeId, string $personnelNumber, int $days, string $ref, string $taetigkeit = 'Service', ?string $vonOverride = null, ?string $bisOverride = null, ?string $startDatum = null): array
+    public function createTestVa(int $employeeId, string $personnelNumber, int $days, string $ref, string $taetigkeit = 'Service', ?string $vonOverride = null, ?string $bisOverride = null, ?string $startDatum = null, bool $bestaetigt = false): array
     {
         if ($this->istEchteVeranstaltung($ref)) {
             throw new \InvalidArgumentException('kein einsatz_ref fuer eine Test-VA: ' . $ref);
@@ -246,6 +248,18 @@ class DispoTestVaCommand extends Command
         foreach ($attrsByRef as $dsRef => $attrs) {
             $a = RecDispoAssignment::updateOrCreate(['ds_ref' => $dsRef], array_merge($attrs, $reconfirm['overrides'][$dsRef] ?? []));
             $assignmentIds[] = (int) $a->id;
+            // --bestaetigt: dieselben Felder, die der Klick auf „Bestätigen“ schreibt (EmployeeAssignments::confirm).
+            // Das Portal zeigt einen Einsatz erst, wenn er angeschrieben oder bestaetigt ist (Kunde 01.09.).
+            if ($bestaetigt && ($a->confirmed_at === null || $a->reconfirm_required_at !== null)) {
+                $a->forceFill([
+                    'confirmed_at'          => now(),
+                    'confirmed_datum'       => $a->datum,
+                    'confirmed_von'         => $a->von,
+                    'confirmed_bis'         => $a->bis,
+                    'reconfirm_required_at' => null,
+                    'reconfirm_previous'    => null,
+                ])->save();
+            }
         }
 
         // Idempotenz bei kleinerem --days: ueberzaehlige Test-Buchungen dieses MA in dieser VA weg.
