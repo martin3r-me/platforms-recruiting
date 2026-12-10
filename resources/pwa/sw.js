@@ -8,12 +8,24 @@
 
 var PORTAL = '/recruiting/';
 
-// Nur Ziele im Portal dieser Seite; alles andere faellt auf den Portal-Anfang.
+// Anmeldeseite der Mitarbeiter. NICHT der nackte Portal-Anfang: der gehoert der Plattform und fuehrt
+// zur Microsoft-Anmeldung des Bueros (Sebastian 10.12.2026).
+var ANMELDUNG = '/recruiting/konto';
+
+// Nur Ziele im Portal dieser Seite; alles andere faellt auf die Anmeldeseite der Mitarbeiter.
+// Nimmt Pfade UND volle Adressen: beim Anzeigen wird das Ziel als volle Adresse an die Benachrichtigung
+// gehaengt, beim Antippen laeuft genau diese volle Adresse noch einmal hier durch. Vorher galt nur ein
+// Pfad als Portal-Ziel — jeder Tipp auf eine Benachrichtigung landete deshalb auf dem Portal-Anfang.
 function ziel(url) {
-    if (typeof url === 'string' && url.indexOf(PORTAL) === 0) {
-        return new URL(url, self.location.origin).href;
-    }
-    return new URL(PORTAL, self.location.origin).href;
+    try {
+        if (typeof url === 'string' && url !== '') {
+            var u = new URL(url, self.location.origin);
+            if (u.origin === self.location.origin && u.pathname.indexOf(PORTAL) === 0 && u.pathname.length > PORTAL.length) {
+                return u.href;
+            }
+        }
+    } catch (e) {}
+    return new URL(ANMELDUNG, self.location.origin).href;
 }
 
 self.addEventListener('push', function (event) {
