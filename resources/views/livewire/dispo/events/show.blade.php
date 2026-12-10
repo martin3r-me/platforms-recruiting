@@ -1303,7 +1303,7 @@
                                 <div class="text-gray-500">{{ $infoSelNoPhone }} × ohne Handynummer (bekommen Anhang/Hinweis, aber keine WhatsApp)</div>
                             @endif
                         @else
-                            <div>Wird <strong>{{ $infoSelected->count() }}</strong> von {{ count($infoPrev['persons']) }} Mitarbeitern zugewiesen — <span class="font-medium">ohne WhatsApp</span>. Die Infos stehen auf der Einsatz-Seite, sobald der Link rausgeht (z. B. mit der Bestätigung).</div>
+                            <div>Wird <strong>{{ $infoSelected->count() }}</strong> von {{ count($infoPrev['persons']) }} Mitarbeitern zugewiesen — <span class="font-medium">ohne WhatsApp</span>. Die Infos stehen auf der Einsatz-Seite, sobald der Link rausgeht (z. B. mit der Bestätigung). Wer den Einsatz schon sieht und im Portal Benachrichtigungen eingeschaltet hat, bekommt dort einen kurzen Hinweis.</div>
                         @endif
                     </div>
                 @else

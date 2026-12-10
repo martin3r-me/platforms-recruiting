@@ -2856,6 +2856,9 @@ class Show extends Component
             // offenen Tag hat, gehoert nicht in eine Info an die Zugesagten.
             $byCanon[$c]['all_confirmed'] = ($byCanon[$c]['all_confirmed'] ?? true) && $a->confirmed_at !== null;
             $byCanon[$c]['any_confirmed'] = ($byCanon[$c]['any_confirmed'] ?? false) || $a->confirmed_at !== null;
+            // Sieht die Person den Einsatz schon auf ihrer Einsatz-Seite? Dieselbe Regel wie dort
+            // (EmployeeAssignments::sichtbareEinsaetze): angeschrieben oder bestaetigt.
+            $byCanon[$c]['sichtbar'] = ($byCanon[$c]['sichtbar'] ?? false) || $a->reminder_sent_at !== null || $a->confirmed_at !== null;
         }
         if ($byCanon === []) {
             return ['persons' => [], 'no_phone' => 0];
@@ -2932,6 +2935,7 @@ class Show extends Component
                 'first_name'     => $firstName,
                 'assignment_ids' => $data['assignment_ids'],
                 'has_note'       => (bool) $data['has_note'],
+                'sichtbar'       => (bool) ($data['sichtbar'] ?? false),
                 'selected'       => $this->infoNur !== null
                     ? in_array((int) $c, $this->infoNur, true)
                     : !in_array((int) $c, $this->infoExcluded, true),
@@ -2939,6 +2943,22 @@ class Show extends Component
         }
 
         return ['persons' => $persons, 'no_phone' => $noPhone];
+    }
+
+    /**
+     * „Info an Crew“ OHNE WhatsApp: trotzdem die Benachrichtigung im Portal (Sebastian 10.12.2026, wie beim
+     * Dokument ohne WhatsApp-Haken) — aber NUR an die, die den Einsatz schon sehen. Vor dem
+     * Bestaetigungs-Versand zeigt die Einsatz-Seite ihn noch nicht; „Neue Infos zu deinem Einsatz“ fuehrte
+     * dann ins Leere. Ein Auftrag fuer alle; wirft nie. MIT WhatsApp kommt sie ueber den DispoInfoSender.
+     *
+     * @param list<array<string, mixed>> $persons die Angehakten aus infoPreview
+     */
+    private function infoPortalHinweis(array $persons): void
+    {
+        \Platform\Recruiting\Services\Push\PortalPushHinweis::fuerViele(
+            array_values(array_map(fn ($p) => (int) $p['canonical'], array_filter($persons, fn ($p) => !empty($p['sichtbar'])))),
+            \Platform\Recruiting\Jobs\SendPortalPush::ART_EINSATZ_INFO
+        );
     }
 
     /** Anhang speichern + Hinweis setzen + Info-WhatsApp an die gefilterte Auswahl. */
@@ -2991,6 +3011,7 @@ class Show extends Component
             //    (aus = reine Zuweisung, z. B. Erstbefuellung vor dem Bestaetigungs-
             //    Versand: die Infos haengen dann schon dran, wenn der Link rausgeht).
             if (!$sendWhatsApp) {
+                $this->infoPortalHinweis($persons);
                 $this->infoResult = [
                     'sent'     => 0,
                     'failed'   => [],

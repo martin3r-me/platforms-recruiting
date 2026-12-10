@@ -223,6 +223,66 @@ class DispoInfoImSendefensterTest extends DressTestCase
         $this->assertSame(0, $nochmal['noted']);
     }
 
+    /**
+     * Sebastian 10.12.2026: „Info an Crew“ OHNE WhatsApp erzeugte keine Benachrichtigung im Portal. Jetzt
+     * kommt sie — aber nur bei denen, die den Einsatz schon sehen (angeschrieben oder bestätigt).
+     */
+    public function test_info_ohne_whatsapp_benachrichtigt_im_portal_nur_wer_den_einsatz_schon_sieht(): void
+    {
+        $push = new class implements \Platform\Recruiting\Services\Push\PortalPush {
+            public array $hinweise = [];
+            public function aktiv(): bool { return true; }
+            public function neueAngebote(array $employeeIds): void {}
+            public function hinweis(array $employeeIds, string $art): void { $this->hinweise[] = [$employeeIds, $art]; }
+            public function probe(int $employeeId): void {}
+        };
+        Container::getInstance()->instance(\Platform\Recruiting\Services\Push\PortalPush::class, $push);
+        try {
+            $event = $this->event();
+            $angeschrieben = $this->assignment($event, ['reminder_sent_at' => now()]);
+            $bestaetigt = $this->assignment($event, ['confirmed_at' => now()]);
+            $unsichtbar = $this->assignment($event);                                   // noch nicht versendet
+            $abgewaehlt = $this->assignment($event, ['reminder_sent_at' => now()]);
+
+            $c = $this->dispoComponent($event->id);
+            $c->openInfoModal();
+            $c->toggleInfoPerson((int) $abgewaehlt->rec_employee_id);
+            $personen = array_values(array_filter($c->infoPreview['persons'], fn ($p) => $p['selected']));
+            $this->assertCount(3, $personen);
+            $this->callPrivate($c, 'infoPortalHinweis', [$personen]);
+
+            $this->assertCount(1, $push->hinweise, 'EIN Auftrag');
+            [$ids, $art] = $push->hinweise[0];
+            sort($ids);
+            $erwartet = [(int) $angeschrieben->rec_employee_id, (int) $bestaetigt->rec_employee_id];
+            sort($erwartet);
+            $this->assertSame($erwartet, $ids);
+            $this->assertSame('einsatz_info', $art);
+            $this->assertNotContains((int) $unsichtbar->rec_employee_id, $ids);
+
+            // Niemand sieht den Einsatz: gar kein Auftrag.
+            $push->hinweise = [];
+            $this->callPrivate($c, 'infoPortalHinweis', [array_values(array_filter($personen, fn ($p) => empty($p['sichtbar'])))]);
+            $this->assertSame([], $push->hinweise);
+
+            // An der Quelle (der volle Versand ist in dieser Suite nicht zu booten): der Aufruf steht NUR im
+            // Zweig ohne WhatsApp, nach dem Hinterlegen — mit WhatsApp käme die Benachrichtigung sonst doppelt.
+            $src = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Livewire/Dispo/Events/Show.php');
+            $a = strpos($src, 'public function sendCrewInfo(): void');
+            $methode = substr($src, $a, strpos($src, "\n    }\n", $a) - $a);
+            $this->assertSame(1, substr_count($methode, '$this->infoPortalHinweis($persons);'));
+            $this->assertSame(2, substr_count($src, 'infoPortalHinweis('), 'nirgends sonst aufgerufen');
+            $hinterlegt = strpos($methode, '$this->infoHinterlegen($persons, $note)');
+            $ohne = strpos($methode, 'if (!$sendWhatsApp) {');
+            $hinweis = strpos($methode, '$this->infoPortalHinweis($persons);');
+            $versand = strpos($methode, 'app(DispoInfoSender::class)->send(');
+            $this->assertTrue($hinterlegt < $ohne && $ohne < $hinweis && $hinweis < $versand);
+        } finally {
+            Container::getInstance()->forgetInstance(\Platform\Recruiting\Services\Push\PortalPush::class);
+            unset(Container::getInstance()[\Platform\Recruiting\Services\Push\PortalPush::class]);
+        }
+    }
+
     public function test_info_an_crew_von_der_seite_bleibt_wie_bisher(): void
     {
         $event = $this->event();
