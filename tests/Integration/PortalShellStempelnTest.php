@@ -257,6 +257,65 @@ class PortalShellStempelnTest extends ZeitTestCase
         $this->assertSame([], \Livewire\store($ohne)->get('dispatched', []));
     }
 
+    /**
+     * Sebastian 10.12.2026: angezeigt wird die echte Uhrzeit des Eincheckens, gerundet wird im Hintergrund.
+     * Gespeichert, gerechnet und an ZAS uebergeben wird weiter die gerundete Zeit.
+     */
+    public function test_eingecheckt_zeigt_die_echte_uhrzeit_gespeichert_bleibt_gerundet(): void
+    {
+        $ma = $this->ma();
+        $id = $this->einsatz();
+        TestPortalSitzung::oeffne(901);
+        // Die echten Rheingedeck-Regeln (Viertelstunde) — die Test-Regeln der Basisklasse runden nicht.
+        Container::getInstance()->instance(\Platform\Recruiting\Zeit\ZeitRegeln::class, new \Platform\Recruiting\Services\Zeit\RheingedeckZeitRegeln());
+        Carbon::setTestNow(Carbon::parse('2026-10-01 13:37', 'Europe/Berlin'));
+        $shell = $this->shell($ma);
+        $shell->stempelKommen($id);
+
+        $dienst = Container::getInstance()->make(\Platform\Recruiting\Services\Zeit\PortalStempeln::class);
+        $zeile = $dienst->zeilen($ma, now())[0];
+        $this->assertSame('13:30', $zeile['kommen'], 'gespeichert und gerechnet: gerundet');
+        $this->assertSame('13:37', $zeile['kommen_echt'], 'angezeigt: die Uhrzeit des Tipps');
+        $this->assertSame('13:30', \Platform\Recruiting\Services\Zeit\ZeitAnzeige::uhrzeit(ZeitEintrag::query()->first()->kommen_at));
+
+        $html = $this->kachel(['stempelZeilen' => [$zeile], 'stempelMeldung' => null, 'duzen' => true]);
+        $this->assertStringContainsString('Eingecheckt um 13:37', $html);
+        $this->assertStringContainsString('wire:confirm="Jetzt auschecken? Danach kannst du dich für diesen Einsatz nicht wieder einchecken."', $html);
+        $sie = $this->kachel(['stempelZeilen' => [$zeile], 'stempelMeldung' => null, 'duzen' => false]);
+        $this->assertStringContainsString('Danach können Sie sich für diesen Einsatz nicht wieder einchecken.', $sie);
+
+        // Das Büro trägt das Kommen später von Hand nach: der alte Tipp gilt nicht mehr, gezeigt wird die gespeicherte Zeit.
+        $e = ZeitEintrag::query()->first();
+        $e->kommen_at = Carbon::parse('2026-10-01 14:00', 'Europe/Berlin')->utc();
+        $e->save();
+        \Platform\Recruiting\Zeit\ZeitVerlauf::create([
+            'rec_zeit_eintrag_id' => $e->id, 'feld' => 'kommen_at', 'alt' => 'x', 'neu' => 'y',
+            'art' => 'korrektur', 'akteur_typ' => 'user', 'akteur_id' => 1, 'akteur_name' => 'Büro', 'grund' => 'Test',
+        ]);
+        $nach = $dienst->zeilen($ma, now())[0];
+        $this->assertSame('14:00', $nach['kommen']);
+        $this->assertNull($nach['kommen_echt']);
+        $this->assertStringContainsString('Eingecheckt um 14:00', $this->kachel(['stempelZeilen' => [$nach], 'stempelMeldung' => null, 'duzen' => true]));
+    }
+
+    /** Passt die Verlaufszeile nicht zur gespeicherten Zeit, wird nichts geraten. */
+    public function test_echte_uhrzeit_nur_wenn_sie_zur_gespeicherten_passt(): void
+    {
+        $ma = $this->ma();
+        $id = $this->einsatz();
+        TestPortalSitzung::oeffne(901);
+        // Die echten Rheingedeck-Regeln (Viertelstunde) — die Test-Regeln der Basisklasse runden nicht.
+        Container::getInstance()->instance(\Platform\Recruiting\Zeit\ZeitRegeln::class, new \Platform\Recruiting\Services\Zeit\RheingedeckZeitRegeln());
+        Carbon::setTestNow(Carbon::parse('2026-10-01 13:37', 'Europe/Berlin'));
+        $this->shell($ma)->stempelKommen($id);
+        // Gespeicherte Zeit am Verlauf vorbei verändert (z. B. Umzug/Altbestand).
+        ZeitEintrag::query()->update(['kommen_at' => Carbon::parse('2026-10-01 13:45', 'Europe/Berlin')->utc()]);
+
+        $zeile = Container::getInstance()->make(\Platform\Recruiting\Services\Zeit\PortalStempeln::class)->zeilen($ma, now())[0];
+        $this->assertSame('13:45', $zeile['kommen']);
+        $this->assertNull($zeile['kommen_echt']);
+    }
+
     /** Der Block in der Einsatz-Karte, ohne View-Fabrik gerendert (reine Variablen-Vorlage). */
     private function einsatzBlock(array $zeile, bool $mitTag = false, ?string $meldung = null): string
     {
@@ -283,7 +342,11 @@ class PortalShellStempelnTest extends ZeitTestCase
 
         $drin = $this->einsatzBlock($this->zeile(['kann_gehen' => true]), true, 'Hat geklappt.');
         $this->assertStringContainsString('Eingecheckt um 13:52', $drin);
-        $this->assertStringContainsString('wire:click="$parent.stempelGehen(5)"', $drin);
+        $this->assertStringContainsString('$wire.$parent.stempelGehen(5) }"', $drin);
+        $this->assertStringContainsString("if (confirm(&#039;Jetzt auschecken?", str_replace("'", '&#039;', $drin));
+        $echt = $this->einsatzBlock($this->zeile(['kommen' => '13:30', 'kommen_echt' => '13:37']));
+        $this->assertStringContainsString('Eingecheckt um 13:37', $echt);
+        $this->assertStringNotContainsString('13:30', $echt);
         $this->assertStringContainsString('01.10.2026 · 14:00–22:00 Uhr', $drin, 'mehrere Tage: Tag und Schicht davor');
         $this->assertStringContainsString('Hat geklappt.', $drin);
 

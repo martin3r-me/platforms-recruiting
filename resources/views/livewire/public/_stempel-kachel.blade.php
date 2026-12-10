@@ -33,6 +33,10 @@
             // employee-assignments). Die Karte lädt nach (lazy) — deshalb bis zu 4 s nach ihr suchen.
             $zeileEvent = (int) ($zeile['event_id'] ?? 0);
             $zeileSprung = "tab = 'jobs'; window.Livewire && window.Livewire.dispatch('stempel-stand-neu'); \$nextTick(() => { let n = 0; const t = setInterval(() => { const el = document.getElementById('einsatz-" . $zeileEvent . "'); if (el || ++n > 40) { clearInterval(t); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } } }, 100); })";
+            // Auschecken laesst sich nicht selbst zuruecknehmen: vorher nachfragen (Sebastian 10.12.2026).
+            $zeileFrage = $duzen
+                ? 'Jetzt auschecken? Danach kannst du dich für diesen Einsatz nicht wieder einchecken.'
+                : 'Jetzt auschecken? Danach können Sie sich für diesen Einsatz nicht wieder einchecken.';
             $zeileMehr = $duzen ? 'Alle Infos zu deinem Einsatz' : 'Alle Infos zu Ihrem Einsatz';
             $zeileSoll = $zeile['soll'] !== '' ? ' · ' . $zeile['soll'] : '';
             $zeileZusammen = '';
@@ -46,7 +50,7 @@
             <div class="t">{{ $zeile['name'] }}</div>
             <p class="klein">{{ $zeile['tag'] }}{{ $zeileSoll }}</p>
             @if ($zeile['zustand'] === 'eingecheckt')
-                <p>Eingecheckt um {{ $zeile['kommen'] }}</p>
+                <p>Eingecheckt um {{ $zeile['kommen_echt'] ?? $zeile['kommen'] }}</p>
             @elseif ($zeileZusammen !== '')
                 <p>{{ $zeileZusammen }}</p>
                 <p class="klein">{{ $stempelHinweis }}</p>
@@ -61,7 +65,7 @@
                 <button type="button" class="btn primary" wire:click="stempelKommen({{ $zeileId }})" @click.stop wire:loading.attr="disabled">Einchecken</button>
             @endif
             @if ($zeile['kann_gehen'])
-                <button type="button" class="btn primary" wire:click="stempelGehen({{ $zeileId }})" @click.stop wire:loading.attr="disabled">Auschecken</button>
+                <button type="button" class="btn primary" wire:click="stempelGehen({{ $zeileId }})" wire:confirm="{{ $zeileFrage }}" @click.stop wire:loading.attr="disabled">Auschecken</button>
             @elseif ($zeile['fenster_vorbei'])
                 <p class="klein">{{ $stempelVorbei }}</p>
             @endif

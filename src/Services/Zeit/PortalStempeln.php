@@ -323,6 +323,38 @@ class PortalStempeln
      * $nurTeamleiter (Haken an der Veranstaltung): der Mitarbeiter sieht nur die erfassten Zeiten, kein Knopf.
      * ende_vorbei: eingecheckt, die geplante Schicht ist vorbei, Auschecken geht noch — die Kachel erinnert daran.
      */
+    /**
+     * Die echte Uhrzeit des Eincheckens (Sebastian 10.12.2026: angezeigt wird die echte Zeit, gerundet wird im
+     * Hintergrund). Gespeichert ist nur die gerundete Zeit; die echte ist der Zeitpunkt der Verlaufszeile des
+     * Stempels (siehe Stempeluhr). Null, wenn das Kommen zuletzt von Hand gesetzt wurde oder die Verlaufszeile
+     * nicht zur gespeicherten Zeit passt — dann zeigt das Portal die gespeicherte Zeit.
+     */
+    private function echtesKommen(?ZeitEintrag $e): ?string
+    {
+        if ($e === null || $e->kommen_at === null) {
+            return null;
+        }
+        try {
+            $v = ZeitVerlauf::query()
+                ->where('rec_zeit_eintrag_id', $e->getKey())
+                ->where('feld', 'kommen_at')
+                ->orderByDesc('id')
+                ->first();
+            if ($v === null || $v->created_at === null
+                || !in_array($v->art, [Stempeluhr::ART_SELBST, Stempeluhr::ART_STELLVERTRETEND], true)) {
+                return null;
+            }
+            // Gegenprobe: der Tipp muss gerundet genau die gespeicherte Zeit ergeben (sonst z. B. nachgetragen).
+            if ($this->regeln->runde($v->created_at)->getTimestamp() !== $e->kommen_at->getTimestamp()) {
+                return null;
+            }
+
+            return ZeitAnzeige::uhrzeit($v->created_at);
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
     private function zeile(int $id, ?string $veranstaltung, ZeitBezug $bezug, ?ZeitEintrag $e, ?CarbonImmutable $spaet, CarbonImmutable $jetzt, bool $imFenster, bool $nurTeamleiter = false): array
     {
         $zustand = $e?->zustand() ?? 'offen';
@@ -342,6 +374,8 @@ class PortalStempeln
             'soll' => $von === '' ? '' : $von . '–' . $bis,
             'zustand' => $zustand,
             'kommen' => $kommen === null ? null : ZeitAnzeige::uhrzeit($kommen),
+            // Nur fuer „Eingecheckt um …“: die Uhrzeit des Tipps. Gerechnet wird weiter mit `kommen` (gerundet).
+            'kommen_echt' => $zustand === 'eingecheckt' ? $this->echtesKommen($e) : null,
             'gehen' => $gehen === null ? null : ZeitAnzeige::uhrzeit($gehen),
             'pause' => $pause,
             'arbeitszeit' => $arbeit === null ? null : ZeitRechner::alsStunden($arbeit),

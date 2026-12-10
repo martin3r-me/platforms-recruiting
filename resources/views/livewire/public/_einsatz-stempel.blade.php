@@ -6,6 +6,8 @@
     Doppeltipp: wire:loading wirkt hier nicht (die Anfrage laeuft auf dem Portal, nicht auf dieser Komponente) —
     deshalb sperrt sich der Knopf selbst fuer 4 Sekunden. Sonst checkte ein zweiter Tipp gleich wieder aus,
     weil nach dem Einchecken an derselben Stelle „Auschecken“ steht.
+    Auschecken fragt vorher nach (laesst sich nicht selbst zuruecknehmen) — deshalb dort kein wire:click,
+    sondern Nachfrage, Sperre und Aufruf in einem Alpine-Klick.
     Texte wie in der Stempel-Kachel der Startseite (_stempel-kachel), hier immer in der Du-Form wie die ganze Seite.
 --}}
 @php
@@ -22,7 +24,7 @@
         <div class="st-tag">{{ $stempelTagZeile }}</div>
     @endif
     @if ($zeile['zustand'] === 'eingecheckt')
-        <div class="st-stand">Eingecheckt um {{ $zeile['kommen'] }}</div>
+        <div class="st-stand">Eingecheckt um {{ $zeile['kommen_echt'] ?? $zeile['kommen'] }}</div>
     @elseif ($stempelZusammen !== '')
         <div class="st-stand">{{ $stempelZusammen }}</div>
         <div class="st-klein">Stimmt etwas nicht? Sag deiner Teamleitung oder der Disposition Bescheid.</div>
@@ -37,7 +39,7 @@
         <button type="button" class="btn-confirm" wire:click="$parent.stempelKommen({{ $stempelId }})" x-data="{ gesperrt: false }" :disabled="gesperrt" @click="setTimeout(() => { gesperrt = true }, 0); setTimeout(() => { gesperrt = false }, 4000)">Einchecken</button>
     @endif
     @if ($zeile['kann_gehen'])
-        <button type="button" class="btn-confirm" wire:click="$parent.stempelGehen({{ $stempelId }})" x-data="{ gesperrt: false }" :disabled="gesperrt" @click="setTimeout(() => { gesperrt = true }, 0); setTimeout(() => { gesperrt = false }, 4000)">Auschecken</button>
+        <button type="button" class="btn-confirm" x-data="{ gesperrt: false }" :disabled="gesperrt" @click="if (confirm('Jetzt auschecken? Danach kannst du dich für diesen Einsatz nicht wieder einchecken.')) { gesperrt = true; setTimeout(() => { gesperrt = false }, 4000); $wire.$parent.stempelGehen({{ $stempelId }}) }">Auschecken</button>
     @elseif ($zeile['fenster_vorbei'])
         <div class="st-klein">Zeitfenster vorbei – bitte melde dich bei der Disposition.</div>
     @endif

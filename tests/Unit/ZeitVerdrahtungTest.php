@@ -48,8 +48,11 @@ class ZeitVerdrahtungTest extends TestCase
         // Gebucht wird nur über das Portal (PortalShell prüft die Sitzung) — die Karte hat keine eigene Aktion.
         $block = self::blade('public/_einsatz-stempel.blade.php');
         $this->assertStringContainsString('wire:click="$parent.stempelKommen({{ $stempelId }})"', $block);
-        $this->assertStringContainsString('wire:click="$parent.stempelGehen({{ $stempelId }})"', $block);
-        $this->assertSame(2, substr_count($block, 'wire:click='));
+        // Auschecken fragt vorher nach (10.12.2026): Nachfrage, Sperre und Aufruf in einem Klick, daher ohne wire:click.
+        $this->assertStringContainsString("if (confirm('Jetzt auschecken?", $block);
+        $this->assertStringContainsString('$wire.$parent.stempelGehen({{ $stempelId }}) }"', $block);
+        $this->assertSame(1, substr_count($block, 'wire:click='));
+        $this->assertSame(1, substr_count($block, 'stempelGehen('), 'kein Weg am Nachfragen vorbei');
         // wire:loading wirkt hier nicht (Anfrage läuft auf dem Portal) — die Knöpfe sperren sich selbst.
         $this->assertSame(2, substr_count($block, ':disabled="gesperrt"'));
         $this->assertStringNotContainsString('wire:loading.attr', $block);
@@ -67,6 +70,10 @@ class ZeitVerdrahtungTest extends TestCase
         $this->assertStringContainsString('@click="{{ $zeileSprung }}"', $kachel);
         // Die Knöpfe lösen den Sprung nicht aus — sonst wechselt ein Tipp auf „Einchecken“ den Reiter.
         $this->assertSame(2, substr_count($kachel, '@click.stop wire:loading.attr="disabled"'));
+        // Auschecken fragt vorher nach — auch in der Kachel, und nur dort einmal.
+        $this->assertStringContainsString('wire:click="stempelGehen({{ $zeileId }})" wire:confirm="{{ $zeileFrage }}"', $kachel);
+        $this->assertSame(1, substr_count($kachel, 'stempelGehen('));
+        $this->assertStringNotContainsString('stempelKommen({{ $zeileId }})" wire:confirm', $kachel);
     }
 
     /** Seit 08.12.2026 auf der Startseite statt unten im Reiter „Einsätze“ (nicht so versteckt). */
