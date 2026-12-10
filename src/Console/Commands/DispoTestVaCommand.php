@@ -6,6 +6,7 @@ use Illuminate\Console\Command;
 use Platform\Recruiting\Models\RecDispoAssignment;
 use Platform\Recruiting\Models\RecDispoEvent;
 use Platform\Recruiting\Models\RecEmployee;
+use Platform\Recruiting\Services\Zeit\DispoZeitBezug;
 use Platform\Recruiting\Services\Zas\Dispo\DispoReconfirmMarker;
 
 /**
@@ -48,7 +49,7 @@ class DispoTestVaCommand extends Command
 
         if ($this->option('remove')) {
             if ($this->istEchteVeranstaltung($ref)) {
-                $this->error('"' . $ref . '" ist eine echte Veranstaltung aus ZAS — nichts geloescht.');
+                $this->error('"' . $ref . '" ist keine Test-VA (--ref muss mit "TEST" beginnen) — nichts geloescht.');
 
                 return self::FAILURE;
             }
@@ -72,6 +73,27 @@ class DispoTestVaCommand extends Command
 
         $employee = $this->resolveEmployee($identifier);
         if ($employee === null) {
+            return self::FAILURE;
+        }
+
+        $bisOverride = trim((string) $this->option('bis')) ?: null;
+        if ($bisOverride !== null && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $bisOverride)) {
+            $this->error('--bis bitte als HH:MM');
+
+            return self::FAILURE;
+        }
+        $datum = trim((string) $this->option('datum')) ?: null;
+        if ($datum !== null && strtolower($datum) === 'heute') {
+            $datum = now()->setTimezone('Europe/Berlin')->toDateString();
+        }
+        if ($datum !== null && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $datum) || date('Y-m-d', (int) strtotime($datum)) !== $datum)) {
+            $this->error('--datum bitte als JJJJ-MM-TT oder "heute"');
+
+            return self::FAILURE;
+        }
+        if ($this->istEchteVeranstaltung($ref)) {
+            $this->error('"' . $ref . '" geht nicht: --ref muss mit "TEST" beginnen und darf keine echte Veranstaltung sein.');
+
             return self::FAILURE;
         }
 
@@ -103,27 +125,6 @@ class DispoTestVaCommand extends Command
         // erzeugen und die Rebestaetigungs-Pruefung verfaelschen.
         if ($vonOverride !== null && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $vonOverride)) {
             $this->error('--von bitte als HH:MM');
-
-            return self::FAILURE;
-        }
-
-        $bisOverride = trim((string) $this->option('bis')) ?: null;
-        if ($bisOverride !== null && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $bisOverride)) {
-            $this->error('--bis bitte als HH:MM');
-
-            return self::FAILURE;
-        }
-        $datum = trim((string) $this->option('datum')) ?: null;
-        if ($datum !== null && strtolower($datum) === 'heute') {
-            $datum = now()->toDateString();
-        }
-        if ($datum !== null && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $datum) || date('Y-m-d', (int) strtotime($datum)) !== $datum)) {
-            $this->error('--datum bitte als JJJJ-MM-TT oder "heute"');
-
-            return self::FAILURE;
-        }
-        if ($this->istEchteVeranstaltung($ref)) {
-            $this->error('"' . $ref . '" ist eine echte Veranstaltung aus ZAS — fuer den Test bitte eine eigene --ref waehlen.');
 
             return self::FAILURE;
         }
@@ -177,7 +178,7 @@ class DispoTestVaCommand extends Command
     public function createTestVa(int $employeeId, string $personnelNumber, int $days, string $ref, string $taetigkeit = 'Service', ?string $vonOverride = null, ?string $bisOverride = null, ?string $startDatum = null): array
     {
         if ($this->istEchteVeranstaltung($ref)) {
-            throw new \InvalidArgumentException('einsatz_ref gehoert zu einer echten Veranstaltung: ' . $ref);
+            throw new \InvalidArgumentException('kein einsatz_ref fuer eine Test-VA: ' . $ref);
         }
         $days = max(1, $days);
         $start = $startDatum !== null ? \Illuminate\Support\Carbon::parse($startDatum)->startOfDay() : now()->addDay()->startOfDay();
@@ -273,7 +274,24 @@ class DispoTestVaCommand extends Command
             return ['events' => 0, 'assignments' => 0];
         }
 
-        $assignmentCount = RecDispoAssignment::query()->whereIn('rec_dispo_event_id', $eventIds)->count();
+        $assignmentIds = RecDispoAssignment::query()->whereIn('rec_dispo_event_id', $eventIds)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        $assignmentCount = count($assignmentIds);
+        // Gestempelte Zeiten und Waesche der Test-Einbuchungen mit abraeumen: ohne ihre Einbuchung waeren sie
+        // verwaist (bezug_id ohne Ziel) und nirgends mehr als „aus einem Test“ erkennbar (Review 10.12.2026).
+        $schema = \Illuminate\Support\Facades\Schema::getFacadeRoot();
+        if ($assignmentIds !== [] && $schema->hasTable('rec_zeit_eintraege')) {
+            $zeitIds = \Illuminate\Support\Facades\DB::table('rec_zeit_eintraege')
+                ->where('bezug_typ', DispoZeitBezug::BEZUG_TYP)->whereIn('bezug_id', $assignmentIds)->pluck('id')->all();
+            if ($zeitIds !== []) {
+                if ($schema->hasTable('rec_zeit_verlauf')) {
+                    \Illuminate\Support\Facades\DB::table('rec_zeit_verlauf')->whereIn('rec_zeit_eintrag_id', $zeitIds)->delete();
+                }
+                \Illuminate\Support\Facades\DB::table('rec_zeit_eintraege')->whereIn('id', $zeitIds)->delete();
+            }
+        }
+        if ($assignmentIds !== [] && $schema->hasTable('rec_zeit_waesche')) {
+            \Illuminate\Support\Facades\DB::table('rec_zeit_waesche')->whereIn('rec_dispo_assignment_id', $assignmentIds)->delete();
+        }
         RecDispoAssignment::query()->whereIn('rec_dispo_event_id', $eventIds)->delete();
         $eventCount = RecDispoEvent::query()->whereIn('id', $eventIds)->count();
         RecDispoEvent::query()->whereIn('id', $eventIds)->delete();
@@ -281,18 +299,27 @@ class DispoTestVaCommand extends Command
         return ['events' => $eventCount, 'assignments' => $assignmentCount];
     }
 
+    /** Jede Test-VA traegt diesen Anfang im einsatz_ref — ZAS vergibt solche Nummern nicht (RG…/MA…). */
+    public const REF_ANFANG = 'TEST';
+
     /**
-     * Gibt es unter diesem einsatz_ref schon eine Veranstaltung, die NICHT aus diesem Befehl stammt?
-     * Test-VAs tragen `ist_test`; aeltere (vor dem Kennzeichen angelegt) erkennt man am Namen „TEST — …“.
-     * Eine echte Veranstaltung darf weder zur Test-VA werden (der Import liesse sie dann in Ruhe) noch
-     * von --remove geloescht werden.
+     * Darf dieser einsatz_ref NICHT als Test-VA angelegt oder geloescht werden?
+     *  - Er beginnt nicht mit „TEST“: ZAS koennte genau diese Nummer liefern (heute oder spaeter) — die echte
+     *    Veranstaltung truege dann das Test-Kennzeichen, der Import liesse sie in Ruhe und nichts ginge an ZAS.
+     *  - Es gibt unter ihm schon eine Veranstaltung, die nicht aus diesem Befehl stammt. Test-VAs tragen
+     *    `ist_test`; aeltere (vor dem Kennzeichen angelegt) erkennt man am Namen „TEST — …“. Ein leerer Name
+     *    (Platzhalter aus dem Import) gilt als echt.
      */
     public function istEchteVeranstaltung(string $ref): bool
     {
+        if (!str_starts_with($ref, self::REF_ANFANG)) {
+            return true;
+        }
+
         return RecDispoEvent::query()
             ->where('einsatz_ref', $ref)
             ->where('ist_test', false)
-            ->where('name', 'not like', 'TEST —%')
+            ->where(fn ($q) => $q->whereNull('name')->orWhere('name', 'not like', 'TEST —%'))
             ->exists();
     }
 

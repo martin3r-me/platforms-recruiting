@@ -818,4 +818,20 @@ class VorschussTest extends ZeitTestCase
         $this->assertSame(300, $this->rechner()->rechne($echt, now())['minuten'], 'echte Person: nur die echte Veranstaltung');
         $this->assertSame(300, $this->rechner()->rechne($testperson, now())['minuten'], 'Testperson: die Test-Veranstaltung zählt');
     }
+
+    /**
+     * Zeit ohne Einbuchung (Einbuchung gelöscht, z. B. Test-VA per --remove): ZAS bekommt sie nie, also trägt sie
+     * auch keinen Vorschuss (Review 10.12.2026 — sonst zählten Test-Stunden nach dem Aufräumen plötzlich wieder).
+     */
+    public function test_zeit_ohne_einbuchung_traegt_keinen_vorschuss(): void
+    {
+        $e = $this->ma();
+        $this->schicht(901, '2026-11-05', 300);
+        $weg = $this->schicht(901, '2026-11-06', 300);
+        $this->assertSame(600, $this->rechner()->rechne($e, now())['minuten'], 'Vorflug: beide Schichten zählen');
+
+        Capsule::table('rec_dispo_assignments')->where('id', $weg)->delete();
+
+        $this->assertSame(300, $this->rechner()->rechne($e, now())['minuten']);
+    }
 }

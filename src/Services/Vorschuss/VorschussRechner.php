@@ -126,16 +126,21 @@ class VorschussRechner
             ->whereDate('tag', '>=', $start)->whereDate('tag', '<=', $ende)
             ->get();
 
-        // Stunden aus einer Test-Veranstaltung (recruiting:dispo-test-va) tragen nur bei einer Testperson einen
-        // Vorschuss — bei einer echten Person wäre es echtes Geld auf Stunden, die es nicht gibt (Sebastian 10.12.2026).
-        if (!(bool) $e->is_test && $eintraege->isNotEmpty()) {
-            $test = RecDispoAssignment::query()
-                ->whereIn('id', $eintraege->pluck('bezug_id')->map(fn ($id) => (int) $id)->unique()->values()->all())
+        // Zwei Sorten Stunden tragen keinen Vorschuss (Sebastian 10.12.2026):
+        //  - Die Einbuchung gibt es nicht mehr: ZAS bekommt diese Zeit nie (ZasZeitenExport überspringt sie),
+        //    es gibt also auch keinen Lohn, aus dem der Vorschuss zurückfließt.
+        //  - Die Einbuchung gehört zu einer Test-Veranstaltung (recruiting:dispo-test-va) und die Person ist keine
+        //    Testperson — das wäre echtes Geld auf Stunden, die es nicht gibt.
+        if ($eintraege->isNotEmpty()) {
+            $bezug = $eintraege->pluck('bezug_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+            $da = RecDispoAssignment::query()->whereIn('id', $bezug)->pluck('id')->map(fn ($id) => (int) $id)->all();
+            $test = (bool) $e->is_test ? [] : RecDispoAssignment::query()
+                ->whereIn('id', $bezug)
                 ->whereIn('rec_dispo_event_id', RecDispoEvent::testIds())
                 ->pluck('id')->map(fn ($id) => (int) $id)->all();
-            if ($test !== []) {
-                $eintraege = $eintraege->reject(fn ($z) => in_array((int) $z->bezug_id, $test, true))->values();
-            }
+            $eintraege = $eintraege
+                ->filter(fn ($z) => in_array((int) $z->bezug_id, $da, true) && !in_array((int) $z->bezug_id, $test, true))
+                ->values();
         }
 
         // Lohn je Einsatz (Olaf 02.12.2026, 15. Spalte im {Dispo}-Block → source_meta.lohn): jede Stunde zählt mit dem

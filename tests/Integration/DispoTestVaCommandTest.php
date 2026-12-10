@@ -256,4 +256,66 @@ class DispoTestVaCommandTest extends TestCase
         $this->assertSame('18:30', $a->bis);
         $this->assertSame($heute, RecDispoEvent::first()->starts_on->toDateString());
     }
+
+    // --- Review 10.12.2026 ---
+
+    /** Platzhalter aus dem Import (nur {Dispo}, kein {Dispo2}) haben keinen Namen — sie sind trotzdem echt. */
+    public function test_veranstaltung_ohne_namen_gilt_als_echt(): void
+    {
+        Capsule::table('rec_dispo_events')->insert(['id' => 6, 'uuid' => 'u-null', 'einsatz_ref' => 'TEST-ZAS', 'name' => null, 'ist_test' => 0]);
+        Capsule::table('rec_dispo_assignments')->insert(['uuid' => 'a-null', 'rec_dispo_event_id' => 6, 'ds_ref' => '778', 'pnr_raw' => 'RG1', 'datum' => now()->toDateString(), 'status_id' => 2]);
+
+        $this->assertTrue($this->command()->istEchteVeranstaltung('TEST-ZAS'));
+        $this->assertSame(['events' => 0, 'assignments' => 0], $this->command()->removeTestVa('TEST-ZAS'));
+        $this->assertSame(1, RecDispoEvent::count());
+    }
+
+    /** Eine Nummer, die ZAS vergeben koennte (heute oder spaeter), wird nie zur Test-VA — auch wenn es sie noch nicht gibt. */
+    public function test_ref_muss_mit_test_beginnen(): void
+    {
+        $this->assertTrue($this->command()->istEchteVeranstaltung('RG20999'));
+        $this->assertTrue($this->command()->istEchteVeranstaltung('test-va'), 'Gross-/Kleinschreibung zaehlt');
+        $this->assertFalse($this->command()->istEchteVeranstaltung('TEST-VA'));
+        $this->assertFalse($this->command()->istEchteVeranstaltung('TEST-2'));
+
+        try {
+            $this->command()->createTestVa(42, 'RG42', 1, 'RG20999');
+            $this->fail('fremde Nummer wurde zur Test-VA');
+        } catch (\InvalidArgumentException) {
+        }
+        $this->assertSame(0, RecDispoEvent::count());
+    }
+
+    /** --remove nimmt gestempelte Zeiten, ihren Verlauf und die Waesche der Test-Einbuchungen mit — fremde bleiben. */
+    public function test_remove_raeumt_zeiten_und_waesche_mit_ab(): void
+    {
+        $schema = Capsule::schema();
+        foreach (['rec_zeit_verlauf', 'rec_zeit_waesche', 'rec_zeit_eintraege'] as $t) {
+            $schema->dropIfExists($t);
+        }
+        $schema->create('rec_zeit_eintraege', function ($t) { $t->increments('id'); $t->string('bezug_typ'); $t->unsignedBigInteger('bezug_id'); });
+        $schema->create('rec_zeit_verlauf', function ($t) { $t->increments('id'); $t->unsignedBigInteger('rec_zeit_eintrag_id'); });
+        $schema->create('rec_zeit_waesche', function ($t) { $t->increments('id'); $t->unsignedBigInteger('rec_dispo_assignment_id'); });
+
+        $r = $this->command()->createTestVa(42, 'RG42', 1, 'TEST-VA');
+        $a = $r['assignment_ids'][0];
+        $fremd = 99999;
+        $z = Capsule::table('rec_zeit_eintraege')->insertGetId(['bezug_typ' => 'rec_dispo_assignment', 'bezug_id' => $a]);
+        $zFremd = Capsule::table('rec_zeit_eintraege')->insertGetId(['bezug_typ' => 'rec_dispo_assignment', 'bezug_id' => $fremd]);
+        $zAndererTyp = Capsule::table('rec_zeit_eintraege')->insertGetId(['bezug_typ' => 'anderes', 'bezug_id' => $a]);
+        Capsule::table('rec_zeit_verlauf')->insert([['rec_zeit_eintrag_id' => $z], ['rec_zeit_eintrag_id' => $zFremd]]);
+        Capsule::table('rec_zeit_waesche')->insert([['rec_dispo_assignment_id' => $a], ['rec_dispo_assignment_id' => $fremd]]);
+
+        try {
+            $this->command()->removeTestVa('TEST-VA');
+
+            $this->assertSame([$zFremd, $zAndererTyp], Capsule::table('rec_zeit_eintraege')->orderBy('id')->pluck('id')->map(fn ($i) => (int) $i)->all());
+            $this->assertSame([$zFremd], Capsule::table('rec_zeit_verlauf')->pluck('rec_zeit_eintrag_id')->map(fn ($i) => (int) $i)->all());
+            $this->assertSame([$fremd], Capsule::table('rec_zeit_waesche')->pluck('rec_dispo_assignment_id')->map(fn ($i) => (int) $i)->all());
+        } finally {
+            foreach (['rec_zeit_verlauf', 'rec_zeit_waesche', 'rec_zeit_eintraege'] as $t) {
+                $schema->dropIfExists($t);
+            }
+        }
+    }
 }
