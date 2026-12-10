@@ -119,6 +119,8 @@ class ZasDispoWebexportImporter
                 : RecDispoAssignment::query()
                     ->where('datum', '>=', now()->toDateString())
                     ->whereNull('missing_since')
+                    // Test-Veranstaltungen liefert ZAS nie — ihre Einbuchungen gelten deshalb nicht als verschwunden.
+                    ->whereNotIn('rec_dispo_event_id', RecDispoEvent::testIds())
                     ->pluck('ds_ref')
                     ->all();
 

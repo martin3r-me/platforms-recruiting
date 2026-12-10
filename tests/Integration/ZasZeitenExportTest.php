@@ -330,4 +330,19 @@ class ZasZeitenExportTest extends ZeitTestCase
 
         $this->assertSame('RG50', $this->export()->ermitteln()[0]['erfasstvon'], 'abgesagte Namensvetterin und Service-Kraft zählen nicht');
     }
+
+    /** Test-Veranstaltung (recruiting:dispo-test-va): nichts daraus geht an ZAS — auch nicht bei einer echten Person. */
+    public function test_test_veranstaltung_geht_nie_an_zas(): void
+    {
+        $echt = $this->va('RG20523');
+        $test = $this->va('TEST-VA');
+        Capsule::table('rec_dispo_events')->where('id', $test->id)->update(['ist_test' => true]);
+        $this->ma(1, 'RG1');
+        $this->eintrag($this->assignment($echt, ['ds_ref' => '100', 'rec_employee_id' => 1]));
+        $this->eintrag($this->assignment($test, ['ds_ref' => 'TEST-VA-1-0', 'rec_employee_id' => 1]));
+
+        $zeilen = $this->export()->ermitteln();
+
+        $this->assertSame(['RG20523'], array_column($zeilen, 'VID'), 'nur die echte Veranstaltung');
+    }
 }

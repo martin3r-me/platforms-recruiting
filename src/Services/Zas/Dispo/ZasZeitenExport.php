@@ -88,7 +88,7 @@ class ZasZeitenExport
         }
 
         $assignments = RecDispoAssignment::query()
-            ->with(['event:id,einsatz_ref', 'employee:id,personnel_number,is_test'])
+            ->with(['event:id,einsatz_ref,ist_test', 'employee:id,personnel_number,is_test'])
             ->whereIn('id', $eintraege->pluck('bezug_id')->unique()->values()->all())
             ->get()->keyBy('id');
 
@@ -105,6 +105,9 @@ class ZasZeitenExport
             }
             if ((int) $a->rec_employee_id !== (int) $e->person_id || (bool) $a->employee->is_test) {
                 continue; // Zeile gehoert inzwischen jemand anderem (Personenwechsel) bzw. Testperson
+            }
+            if ((bool) $a->event->ist_test) {
+                continue; // Test-Veranstaltung: ZAS kennt sie nicht, auch nicht bei einer echten Person
             }
             $pnr = trim((string) $a->employee->personnel_number);
             $vid = trim((string) $a->event->einsatz_ref);

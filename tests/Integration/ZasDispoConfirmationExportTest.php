@@ -104,6 +104,7 @@ class ZasDispoConfirmationExportTest extends TestCase
             'database/migrations/2026_05_20_000001_create_rec_employees_table.php',
             'database/migrations/2026_10_21_000001_add_is_test_to_rec_employees.php',
             'database/migrations/2026_08_12_000001_create_rec_dispo_events_table.php',
+            'database/migrations/2026_12_10_000001_add_ist_test_to_rec_dispo_events.php',
             'database/migrations/2026_08_12_000002_create_rec_dispo_assignments_table.php',
             'database/migrations/2026_08_14_000001_add_confirmation_fields_to_rec_dispo_assignments.php',
             'database/migrations/2026_08_20_000002_add_individual_note_to_rec_dispo_assignments.php',
@@ -124,5 +125,19 @@ class ZasDispoConfirmationExportTest extends TestCase
             }
             (require $path)->up();
         }
+    }
+
+    /** Test-Veranstaltung (recruiting:dispo-test-va): die Bestaetigung geht nie an ZAS, auch mit echter Personalnummer. */
+    public function test_test_veranstaltung_wird_nicht_bestaetigt(): void
+    {
+        $echt = RecDispoEvent::create(['einsatz_ref' => 'RG-A']);
+        $test = RecDispoEvent::create(['einsatz_ref' => 'TEST-VA', 'name' => 'TEST — Dispo-Bestaetigung']);
+        Capsule::table('rec_dispo_events')->where('id', $test->id)->update(['ist_test' => true]);
+        $this->row($echt->id, 'DS-A', now()->addDay()->toDateString(), ['confirmed_at' => now()]);
+        $this->row($test->id, 'TEST-VA-1-0', now()->addDay()->toDateString(), ['confirmed_at' => now()]);
+
+        $rows = (new ZasDispoConfirmationExport())->rows(7);
+
+        $this->assertSame(['DS-A'], array_column($rows, 'DSID'));
     }
 }

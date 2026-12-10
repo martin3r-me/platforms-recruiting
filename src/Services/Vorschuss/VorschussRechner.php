@@ -4,6 +4,7 @@ namespace Platform\Recruiting\Services\Vorschuss;
 
 use Carbon\CarbonImmutable;
 use Platform\Recruiting\Models\RecDispoAssignment;
+use Platform\Recruiting\Models\RecDispoEvent;
 use Platform\Recruiting\Models\RecEmployee;
 use Platform\Recruiting\Models\RecEmployeeHrData;
 use Platform\Recruiting\Models\RecVorschuss;
@@ -124,6 +125,18 @@ class VorschussRechner
             ->whereNotNull('kommen_at')->whereNotNull('gehen_at')
             ->whereDate('tag', '>=', $start)->whereDate('tag', '<=', $ende)
             ->get();
+
+        // Stunden aus einer Test-Veranstaltung (recruiting:dispo-test-va) tragen nur bei einer Testperson einen
+        // Vorschuss — bei einer echten Person wäre es echtes Geld auf Stunden, die es nicht gibt (Sebastian 10.12.2026).
+        if (!(bool) $e->is_test && $eintraege->isNotEmpty()) {
+            $test = RecDispoAssignment::query()
+                ->whereIn('id', $eintraege->pluck('bezug_id')->map(fn ($id) => (int) $id)->unique()->values()->all())
+                ->whereIn('rec_dispo_event_id', RecDispoEvent::testIds())
+                ->pluck('id')->map(fn ($id) => (int) $id)->all();
+            if ($test !== []) {
+                $eintraege = $eintraege->reject(fn ($z) => in_array((int) $z->bezug_id, $test, true))->values();
+            }
+        }
 
         // Lohn je Einsatz (Olaf 02.12.2026, 15. Spalte im {Dispo}-Block → source_meta.lohn): jede Stunde zählt mit dem
         // Lohn IHRES Einsatzes, wie ZAS es rechnet (Clara 20.11.: „ZAS berücksichtigt … den Lohn pro Einsatz, z. B. als

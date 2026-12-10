@@ -3,6 +3,7 @@
 namespace Platform\Recruiting\Services\Zas\Dispo;
 
 use Platform\Recruiting\Models\RecDispoAssignment;
+use Platform\Recruiting\Models\RecDispoEvent;
 use Platform\Recruiting\Models\RecEmployee;
 
 /**
@@ -37,6 +38,8 @@ class ZasDispoConfirmationExport
             // Tiefenschutz: dispo-test-va nimmt 'TEST' als PNr, wenn der MA keine hat —
             // so leckt eine Buchung auch dann nicht, wenn der Test-MA anders geloescht wurde.
             ->where('pnr_raw', '!=', 'TEST')
+            // Test-Veranstaltung: nie an ZAS, auch nicht mit einer echten Person darin.
+            ->whereNotIn('rec_dispo_event_id', RecDispoEvent::testIds())
             ->whereDate('datum', '>=', $cutoff)
             ->when($einsatzRef !== null && $einsatzRef !== '', fn ($q) => $q
                 ->whereHas('event', fn ($e) => $e->where('einsatz_ref', $einsatzRef)))

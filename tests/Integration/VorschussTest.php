@@ -795,4 +795,27 @@ class VorschussTest extends ZeitTestCase
         $this->assertCount(1, $r['laeufe'], 'vom Freigeber freigegeben: wird bezahlt');
         $this->assertStringContainsString('neue IBAN (DE89 •••• •••• 3000), freigegeben von Chef', implode(' ', $r['probleme']));
     }
+
+    /**
+     * Test-Veranstaltung (recruiting:dispo-test-va): ihre Stunden tragen nur bei einer Testperson einen Vorschuss.
+     * Bei einer echten Person wäre es echtes Geld auf Stunden, die es nicht gibt (Sebastian 10.12.2026).
+     */
+    public function test_stunden_aus_test_veranstaltung_zaehlen_nur_fuer_testpersonen(): void
+    {
+        $echt = $this->ma();
+        $testperson = $this->ma(902, 'RG902');
+        Capsule::table('rec_employees')->where('id', 902)->update(['is_test' => true]);
+        $testperson = $testperson->fresh();
+
+        $this->schicht(901, '2026-11-05', 300);                       // echte Veranstaltung: zählt
+        foreach ([[901, '2026-11-06'], [902, '2026-11-06']] as [$person, $tag]) {
+            $a = $this->schicht($person, $tag, 300);
+            Capsule::table('rec_dispo_events')
+                ->where('id', Capsule::table('rec_dispo_assignments')->where('id', $a)->value('rec_dispo_event_id'))
+                ->update(['ist_test' => true]);
+        }
+
+        $this->assertSame(300, $this->rechner()->rechne($echt, now())['minuten'], 'echte Person: nur die echte Veranstaltung');
+        $this->assertSame(300, $this->rechner()->rechne($testperson, now())['minuten'], 'Testperson: die Test-Veranstaltung zählt');
+    }
 }

@@ -52,6 +52,7 @@ class DispoTestVaCommandTest extends TestCase
             'database/migrations/2026_08_24_000002_add_escalation_fields_to_rec_dispo_assignments.php',
             'database/migrations/2026_08_24_000003_add_alarm_message_id_to_rec_dispo_events.php',
             'database/migrations/2026_08_28_000002_add_reconfirm_fields_to_rec_dispo_assignments.php',
+            'database/migrations/2026_12_10_000001_add_ist_test_to_rec_dispo_events.php',
         ] as $relative) {
             $path = $own . '/' . $relative;
             if (!file_exists($path)) {
@@ -191,5 +192,68 @@ class DispoTestVaCommandTest extends TestCase
         $this->assertNull($fresh->confirmed_at);
         $this->assertNotNull($fresh->reconfirm_required_at);
         $this->assertSame($assignment->id, $fresh->id);
+    }
+
+    // --- Festes Test-Kennzeichen (Sebastian 10.12.2026) ---
+
+    public function test_test_va_traegt_das_kennzeichen(): void
+    {
+        $this->command()->createTestVa(42, 'RG42', 1, 'TEST-VA');
+
+        $this->assertTrue((bool) RecDispoEvent::first()->ist_test);
+        $this->assertSame(1, RecDispoEvent::testIds()->count());
+    }
+
+    public function test_alte_test_va_ohne_kennzeichen_bekommt_es_beim_naechsten_lauf(): void
+    {
+        // Vor dem Kennzeichen angelegt (wie #2247 auf Prod): Name „TEST — …“, ist_test = 0.
+        Capsule::table('rec_dispo_events')->insert(['uuid' => 'u-alt', 'einsatz_ref' => 'TEST-VA', 'name' => 'TEST — Dispo-Bestaetigung', 'ist_test' => 0]);
+
+        $this->assertFalse($this->command()->istEchteVeranstaltung('TEST-VA'));
+        $this->command()->createTestVa(42, 'RG42', 1, 'TEST-VA');
+
+        $this->assertSame(1, RecDispoEvent::count());
+        $this->assertTrue((bool) RecDispoEvent::first()->ist_test);
+    }
+
+    public function test_echte_veranstaltung_wird_nie_zur_test_va(): void
+    {
+        Capsule::table('rec_dispo_events')->insert(['uuid' => 'u-echt', 'einsatz_ref' => 'RG20329', 'name' => 'Stolzenhoff Siegburg', 'ist_test' => 0]);
+
+        $this->assertTrue($this->command()->istEchteVeranstaltung('RG20329'));
+        try {
+            $this->command()->createTestVa(42, 'RG42', 1, 'RG20329');
+            $this->fail('echte Veranstaltung wurde angefasst');
+        } catch (\InvalidArgumentException) {
+        }
+
+        $echt = RecDispoEvent::first();
+        $this->assertFalse((bool) $echt->ist_test);
+        $this->assertSame('Stolzenhoff Siegburg', $echt->name);
+        $this->assertSame(0, RecDispoAssignment::count());
+    }
+
+    public function test_remove_loescht_keine_echte_veranstaltung(): void
+    {
+        Capsule::table('rec_dispo_events')->insert(['id' => 5, 'uuid' => 'u-echt', 'einsatz_ref' => 'RG20329', 'name' => 'Stolzenhoff Siegburg', 'ist_test' => 0]);
+        Capsule::table('rec_dispo_assignments')->insert(['uuid' => 'a-echt', 'rec_dispo_event_id' => 5, 'ds_ref' => '777', 'pnr_raw' => 'RG1', 'datum' => now()->toDateString(), 'status_id' => 2]);
+
+        $removed = $this->command()->removeTestVa('RG20329');
+
+        $this->assertSame(['events' => 0, 'assignments' => 0], $removed);
+        $this->assertSame(1, RecDispoEvent::count());
+        $this->assertSame(1, RecDispoAssignment::count());
+    }
+
+    public function test_datum_und_zeiten_fuer_tag_1_waehlbar(): void
+    {
+        $heute = now()->toDateString();
+        $this->command()->createTestVa(42, 'RG42', 1, 'TEST-VA', 'Service', '14:00', '18:30', $heute);
+
+        $a = RecDispoAssignment::first();
+        $this->assertSame($heute, $a->datum->toDateString());
+        $this->assertSame('14:00', $a->von);
+        $this->assertSame('18:30', $a->bis);
+        $this->assertSame($heute, RecDispoEvent::first()->starts_on->toDateString());
     }
 }

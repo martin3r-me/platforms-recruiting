@@ -40,6 +40,8 @@ class RecDispoEvent extends Model
         'dresscode_ack_at' => 'datetime',
         // Zeiterfassung: nur der Teamleiter stempelt (bewusst NICHT fillable — der Import fasst es nicht an).
         'zeit_nur_teamleiter' => 'boolean',
+        // Test-Veranstaltung aus recruiting:dispo-test-va (bewusst NICHT fillable — der Import fasst es nicht an).
+        'ist_test' => 'boolean',
     ];
 
     /**
@@ -49,6 +51,17 @@ class RecDispoEvent extends Model
     public function getFilialeLabelAttribute(): ?string
     {
         return Filialen::code($this->filial_nr) ?? ($this->filiale ?: null);
+    }
+
+    /**
+     * Unterabfrage: IDs der Test-Veranstaltungen (recruiting:dispo-test-va). Der ZAS-Import lässt ihre
+     * Einbuchungen in Ruhe, und nichts daraus geht an ZAS (Sebastian 10.12.2026).
+     *
+     * @return \Illuminate\Database\Eloquent\Builder<self>
+     */
+    public static function testIds(): \Illuminate\Database\Eloquent\Builder
+    {
+        return self::query()->select('id')->where('ist_test', true);
     }
 
     protected static function booted(): void

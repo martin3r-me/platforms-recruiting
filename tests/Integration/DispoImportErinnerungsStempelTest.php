@@ -229,6 +229,28 @@ final class DispoImportErinnerungsStempelTest extends TestCase
         $this->assertNotNull(DB::table('rec_dispo_assignments')->where('ds_ref', '929465~alt1')->value('aufgaben_erinnert_at'), 'die abgelegte Zeile bleibt unberuehrt');
     }
 
+    /**
+     * Test-Veranstaltung (recruiting:dispo-test-va, Sebastian 10.12.2026): ZAS liefert sie nie. Ihre Einbuchung
+     * darf deshalb beim Import nicht als verschwunden gelten — die echte, nicht gelieferte daneben schon.
+     */
+    public function test_einbuchung_einer_test_veranstaltung_gilt_nie_als_verschwunden(): void
+    {
+        $this->einbuchungAnlegen('DS-1', ['missing_since' => null]);
+        $this->einbuchungAnlegen('DS-WEG', ['missing_since' => null]);
+        $testVa = DB::table('rec_dispo_events')->insertGetId([
+            'uuid' => 'ev-test', 'einsatz_ref' => 'TEST-VA', 'name' => 'TEST — Dispo-Bestaetigung', 'ist_test' => 1,
+            'created_at' => '2026-09-01 00:00:00', 'updated_at' => '2026-09-01 00:00:00',
+        ]);
+        $this->einbuchungAnlegen('TEST-VA-4595-0', ['missing_since' => null, 'rec_dispo_event_id' => $testVa]);
+        $this->assertGreaterThanOrEqual(date('Y-m-d'), '2026-12-31', 'Vorflug: die Einbuchungen liegen in der Zukunft, sonst prüft der Import sie gar nicht');
+
+        $this->importiere(['DS-1']);
+
+        $this->assertNotNull(DB::table('rec_dispo_assignments')->where('ds_ref', 'DS-WEG')->value('missing_since'), 'Vorflug: eine echte, nicht gelieferte Einbuchung gilt als verschwunden');
+        $this->assertNull(DB::table('rec_dispo_assignments')->where('ds_ref', 'TEST-VA-4595-0')->value('missing_since'));
+        $this->assertNull(DB::table('rec_dispo_assignments')->where('ds_ref', 'DS-1')->value('missing_since'));
+    }
+
     private function importiere(array $dsRefs, bool $dryRun = false): array
     {
         $this->dateiInhalt = $this->lieferung($dsRefs);

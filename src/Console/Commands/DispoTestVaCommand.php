@@ -36,7 +36,9 @@ class DispoTestVaCommand extends Command
         {--ref=TEST-VA : einsatz_ref der Test-VA (wiederverwendbar / mit --remove loeschbar)}
         {--remove : Test-VA + zugehoerige Buchungen wieder loeschen und beenden}
         {--lead : Buchung(en) mit der Taetigkeit Teamleitung anlegen (Ansprechpartner-Vorbelegung testen)}
-        {--von= : Schichtbeginn HH:MM fuer Tag 1 (Zeit aendern -> Rebestaetigung testen)}';
+        {--von= : Schichtbeginn HH:MM fuer Tag 1 (Zeit aendern -> Rebestaetigung testen)}
+        {--bis= : Schichtende HH:MM fuer Tag 1}
+        {--datum= : Erster Einsatztag als JJJJ-MM-TT oder "heute" (Standard: morgen)}';
 
     protected $description = 'Legt eine Test-Veranstaltung an und bucht einen MA hinein (Bestaetigungs-Flow end-to-end pruefen)';
 
@@ -45,6 +47,11 @@ class DispoTestVaCommand extends Command
         $ref = trim((string) $this->option('ref')) ?: 'TEST-VA';
 
         if ($this->option('remove')) {
+            if ($this->istEchteVeranstaltung($ref)) {
+                $this->error('"' . $ref . '" ist eine echte Veranstaltung aus ZAS — nichts geloescht.');
+
+                return self::FAILURE;
+            }
             $removed = $this->removeTestVa($ref);
             $this->info(sprintf(
                 'Test-VA "%s" entfernt: %d Veranstaltung(en), %d Buchung(en).',
@@ -100,13 +107,36 @@ class DispoTestVaCommand extends Command
             return self::FAILURE;
         }
 
+        $bisOverride = trim((string) $this->option('bis')) ?: null;
+        if ($bisOverride !== null && !preg_match('/^([01]\d|2[0-3]):[0-5]\d$/', $bisOverride)) {
+            $this->error('--bis bitte als HH:MM');
+
+            return self::FAILURE;
+        }
+        $datum = trim((string) $this->option('datum')) ?: null;
+        if ($datum !== null && strtolower($datum) === 'heute') {
+            $datum = now()->toDateString();
+        }
+        if ($datum !== null && (!preg_match('/^\d{4}-\d{2}-\d{2}$/', $datum) || date('Y-m-d', (int) strtotime($datum)) !== $datum)) {
+            $this->error('--datum bitte als JJJJ-MM-TT oder "heute"');
+
+            return self::FAILURE;
+        }
+        if ($this->istEchteVeranstaltung($ref)) {
+            $this->error('"' . $ref . '" ist eine echte Veranstaltung aus ZAS — fuer den Test bitte eine eigene --ref waehlen.');
+
+            return self::FAILURE;
+        }
+
         $result = $this->createTestVa(
             (int) $employee->id,
             (string) ($employee->personnel_number ?: 'TEST'),
             $days,
             $ref,
             $this->option('lead') ? $leadTaetigkeit : 'Service',
-            $vonOverride
+            $vonOverride,
+            $bisOverride,
+            $datum
         );
 
         $link = rtrim((string) config('app.url'), '/') . '/recruiting/einsaetze/' . $employee->portal_token;
@@ -144,10 +174,13 @@ class DispoTestVaCommand extends Command
      *
      * @return array{event_id: int, assignment_ids: list<int>, days: int, reconfirm_marked: int}
      */
-    public function createTestVa(int $employeeId, string $personnelNumber, int $days, string $ref, string $taetigkeit = 'Service', ?string $vonOverride = null): array
+    public function createTestVa(int $employeeId, string $personnelNumber, int $days, string $ref, string $taetigkeit = 'Service', ?string $vonOverride = null, ?string $bisOverride = null, ?string $startDatum = null): array
     {
+        if ($this->istEchteVeranstaltung($ref)) {
+            throw new \InvalidArgumentException('einsatz_ref gehoert zu einer echten Veranstaltung: ' . $ref);
+        }
         $days = max(1, $days);
-        $start = now()->addDay()->startOfDay();
+        $start = $startDatum !== null ? \Illuminate\Support\Carbon::parse($startDatum)->startOfDay() : now()->addDay()->startOfDay();
 
         $event = RecDispoEvent::updateOrCreate(
             ['einsatz_ref' => $ref],
@@ -162,6 +195,10 @@ class DispoTestVaCommand extends Command
                 'ends_on'         => $start->copy()->addDays($days - 1)->toDateString(),
             ]
         );
+        // Festes Kennzeichen (nicht fillable): der ZAS-Import laesst die Einbuchungen in Ruhe, nichts geht an ZAS.
+        if (!$event->ist_test) {
+            $event->forceFill(['ist_test' => true])->save();
+        }
 
         // Schichtzeiten pro Tag (fuer Mehrtages verschiedene Zeiten, damit die
         // Tagesliste sichtbar unterschiedliche Zeiten zeigt).
@@ -180,6 +217,9 @@ class DispoTestVaCommand extends Command
             $slot = $schedule[$i] ?? ['von' => '10:00', 'bis' => '18:00'];
             if ($i === 0 && $vonOverride !== null) {
                 $slot['von'] = $vonOverride;
+            }
+            if ($i === 0 && $bisOverride !== null) {
+                $slot['bis'] = $bisOverride;
             }
             $dsRef = $ref . '-' . $employeeId . '-' . $i;
             $attrsByRef[$dsRef] = [
@@ -225,6 +265,9 @@ class DispoTestVaCommand extends Command
      */
     public function removeTestVa(string $ref): array
     {
+        if ($this->istEchteVeranstaltung($ref)) {
+            return ['events' => 0, 'assignments' => 0];
+        }
         $eventIds = RecDispoEvent::query()->where('einsatz_ref', $ref)->pluck('id')->all();
         if ($eventIds === []) {
             return ['events' => 0, 'assignments' => 0];
@@ -236,6 +279,21 @@ class DispoTestVaCommand extends Command
         RecDispoEvent::query()->whereIn('id', $eventIds)->delete();
 
         return ['events' => $eventCount, 'assignments' => $assignmentCount];
+    }
+
+    /**
+     * Gibt es unter diesem einsatz_ref schon eine Veranstaltung, die NICHT aus diesem Befehl stammt?
+     * Test-VAs tragen `ist_test`; aeltere (vor dem Kennzeichen angelegt) erkennt man am Namen „TEST — …“.
+     * Eine echte Veranstaltung darf weder zur Test-VA werden (der Import liesse sie dann in Ruhe) noch
+     * von --remove geloescht werden.
+     */
+    public function istEchteVeranstaltung(string $ref): bool
+    {
+        return RecDispoEvent::query()
+            ->where('einsatz_ref', $ref)
+            ->where('ist_test', false)
+            ->where('name', 'not like', 'TEST —%')
+            ->exists();
     }
 
     /**
