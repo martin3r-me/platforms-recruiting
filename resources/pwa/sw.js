@@ -28,6 +28,12 @@ function ziel(url) {
     return new URL(ANMELDUNG, self.location.origin).href;
 }
 
+// Eine neue Fassung gilt sofort, nicht erst, wenn alle Portal-Fenster zu sind — auf dem iPhone schlaeft die
+// App oft nur. Gefahrlos, weil hier nichts abgefangen und nichts zwischengespeichert wird.
+self.addEventListener('install', function () {
+    self.skipWaiting();
+});
+
 self.addEventListener('push', function (event) {
     var daten = {};
     try {

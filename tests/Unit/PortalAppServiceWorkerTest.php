@@ -24,9 +24,10 @@ final class PortalAppServiceWorkerTest extends TestCase
         $skript = <<<'JS'
 const fs = require('fs');
 const horcher = {};
-const aus = { gezeigt: null, geoeffnet: [] };
+const aus = { gezeigt: null, geoeffnet: [], sofort: 0 };
 global.self = {
     location: { origin: 'https://mitarbeiter.rheingedeck.de' },
+    skipWaiting: () => { aus.sofort++; },
     addEventListener: (name, fn) => { horcher[name] = fn; },
     registration: { showNotification: (titel, opt) => { aus.gezeigt = { titel, ...opt }; return Promise.resolve(); } },
     clients: {
@@ -37,6 +38,7 @@ global.self = {
 eval(fs.readFileSync(process.argv[2], 'utf8'));
 (async () => {
     const warten = [];
+    if (horcher.install) { horcher.install({}); }
     const push = JSON.parse(process.argv[3]);
     horcher.push({ data: { json: () => push }, waitUntil: (p) => warten.push(p) });
     await Promise.all(warten);
@@ -45,7 +47,7 @@ eval(fs.readFileSync(process.argv[2], 'utf8'));
     console.log(JSON.stringify(aus));
 })();
 JS;
-        $datei = tempnam(sys_get_temp_dir(), 'sw') . '.js';
+        $datei = sys_get_temp_dir() . '/rg-sw-test-' . bin2hex(random_bytes(6)) . '.js';
         file_put_contents($datei, $skript);
         try {
             $roh = (string) shell_exec(escapeshellarg($node) . ' ' . escapeshellarg($datei) . ' ' . escapeshellarg($sw) . ' ' . escapeshellarg((string) json_encode($push)) . ' 2>&1');
@@ -63,6 +65,8 @@ JS;
         $erg = $this->antippen(['title' => 'Mein Rheingedeck', 'body' => 'Neu', 'url' => '/recruiting/mitarbeiter/neu/abc123?tab=jobs']);
 
         $this->assertSame(['https://mitarbeiter.rheingedeck.de/recruiting/mitarbeiter/neu/abc123?tab=jobs'], $erg['geoeffnet']);
+        // Eine neue Fassung des Service Workers gilt sofort — sonst sähen schon eingeschaltete Geräte den alten Fehler weiter.
+        $this->assertSame(1, $erg['sofort']);
     }
 
     public function test_fremdes_oder_fehlendes_ziel_faellt_auf_die_anmeldeseite_der_mitarbeiter(): void
@@ -76,6 +80,9 @@ JS;
             ['url' => '/recruiting/../admin'],
             ['url' => '/recruiting/'],
             ['url' => 'javascript:alert(1)'],
+            ['url' => '/\\boese.example/recruiting/x'],
+            ['url' => 'https://mitarbeiter.rheingedeck.de@boese.example/recruiting/x'],
+            ['url' => 'https://mitarbeiter.rheingedeck.de:8443/recruiting/x'],
         ] as $push) {
             $erg = $this->antippen($push);
             $this->assertSame([$anmeldung], $erg['geoeffnet'], (string) json_encode($push));
