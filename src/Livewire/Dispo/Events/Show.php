@@ -3011,7 +3011,11 @@ class Show extends Component
             //    (aus = reine Zuweisung, z. B. Erstbefuellung vor dem Bestaetigungs-
             //    Versand: die Infos haengen dann schon dran, wenn der Link rausgeht).
             if (!$sendWhatsApp) {
-                $this->infoPortalHinweis($persons);
+                // Nur wenn wirklich etwas Neues hinterlegt wurde — ein zweiter Klick mit demselben Hinweis
+                // hinterlegt nichts und soll auch nicht noch einmal benachrichtigen (Review 10.12.).
+                if ($attached + (int) $noted > 0) {
+                    $this->infoPortalHinweis($persons);
+                }
                 $this->infoResult = [
                     'sent'     => 0,
                     'failed'   => [],

@@ -277,6 +277,11 @@ class DispoInfoImSendefensterTest extends DressTestCase
             $hinweis = strpos($methode, '$this->infoPortalHinweis($persons);');
             $versand = strpos($methode, 'app(DispoInfoSender::class)->send(');
             $this->assertTrue($hinterlegt < $ohne && $ohne < $hinweis && $hinweis < $versand);
+            // … und zwar IM Zweig ohne WhatsApp: vor dessen return, nicht dahinter.
+            $zweigEnde = strpos($methode, 'return;', $ohne);
+            $this->assertTrue($hinweis < $zweigEnde, 'Aufruf liegt vor dem return des Zweigs ohne WhatsApp');
+            // Nichts Neues hinterlegt (z. B. zweiter Klick mit demselben Hinweis): keine Benachrichtigung.
+            $this->assertStringContainsString("if (\$attached + (int) \$noted > 0) {\n                    \$this->infoPortalHinweis(\$persons);", $methode);
         } finally {
             Container::getInstance()->forgetInstance(\Platform\Recruiting\Services\Push\PortalPush::class);
             unset(Container::getInstance()[\Platform\Recruiting\Services\Push\PortalPush::class]);
