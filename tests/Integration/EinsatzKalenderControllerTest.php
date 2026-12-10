@@ -115,7 +115,8 @@ final class EinsatzKalenderControllerTest extends TestCase
         $this->assertStringContainsString('no-store', (string) $antwort->headers->get('Cache-Control'));
         preg_match_all('/^UID:einsatz-(\d+)@/m', $ics, $m);
         $this->assertSame([(string) $a1->id, (string) $a2->id], $m[1]);
-        $this->assertStringContainsString("DTSTART:20261215T083000Z\r\n", $ics, '09:30 Ortszeit: 10:00 minus 30 Min. Vorlauf');
+        $this->assertStringContainsString("DTSTART:20261215T090000Z\r\n", $ics, '10:00 Ortszeit = Schichtbeginn');
+        $this->assertStringContainsString('Bitte sei 30 Minuten vor Dienstbeginn vor Ort!', str_replace("\r\n ", '', $ics));
         $this->assertStringContainsString("SUMMARY:Einsatz: Messe Köln\r\n", $ics);
         $this->assertStringContainsString("LOCATION:Messeplatz 1\r\n", $ics);
         $this->assertStringNotContainsString('tok-RG1', $ics, 'der Token steht nie im Termin');
@@ -160,6 +161,8 @@ final class EinsatzKalenderControllerTest extends TestCase
         $blade = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/public/employee-assignments.blade.php');
         $this->assertSame(1, substr_count($blade, 'href="/recruiting/einsaetze/{{ rawurlencode($token) }}/kalender/{{ (int) $group[\'event_id\'] }}.ics"'));
         $this->assertStringContainsString('In meinen Kalender legen', $blade);
+        $stil = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/public/_crew-stil.blade.php');
+        $this->assertStringContainsString('.rg-crew .btn-kalender{margin-top:10px;', $stil, 'Abstand zum Bestätigen-Knopf darüber');
         $this->assertDoesNotMatchRegularExpression('/btn-kalender"[^>]*target=/', $blade, 'kein neues Fenster — das Handy bietet den Kalender selbst an');
 
         $routen = (string) file_get_contents(dirname(__DIR__, 2) . '/routes/public.php');

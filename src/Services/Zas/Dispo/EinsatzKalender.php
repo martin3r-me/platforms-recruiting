@@ -11,8 +11,10 @@ namespace Platform\Recruiting\Services\Zas\Dispo;
  *   aktualisiert mit bis zu einem Tag Verspaetung). Der Termin aendert sich also NICHT von selbst —
  *   das steht im Termin, und die feste Kennung (UID) sorgt dafuer, dass erneutes Ablegen den alten
  *   Termin ersetzt statt einen zweiten anzulegen.
- * - Beginn = „da sein“ (Schichtbeginn minus Vorlauf), Ende = Schichtende; endet die Schicht nach
- *   Mitternacht, liegt das Ende am Folgetag. Ohne Uhrzeit wird es ein Ganztages-Termin.
+ * - Beginn = Schichtbeginn, Ende = Schichtende; endet die Schicht nach Mitternacht, liegt das Ende am
+ *   Folgetag. Ohne Uhrzeit wird es ein Ganztages-Termin. Der Vorlauf steht als Satz im Termin, im
+ *   Wortlaut der Einsatz-Karte — KEINE errechnete Ankunftszeit (Kunden-Feedback 2 zur Karte gilt auch
+ *   hier; Review 10.12.).
  * - Kein Portal-Link im Termin: Kalender werden in fremde Konten gespiegelt, der Link ist ein Geheimnis.
  * - Zeiten sind deutsche Ortszeit und gehen als Weltzeit (Z) in die Datei — dann stimmt der Termin
  *   in jedem Kalender, auch ueber die Zeitumstellung.
@@ -58,8 +60,7 @@ class EinsatzKalender
                 $zeilen[] = 'DTSTART;VALUE=DATE:' . $datum->format('Ymd');
                 $zeilen[] = 'DTEND;VALUE=DATE:' . $datum->modify('+1 day')->format('Ymd');
             } else {
-                // Vorlauf vom Schichtbeginn abziehen — kann vor Mitternacht landen, dann eben am Vortag.
-                $start = $datum->modify('+' . $von . ' minutes')->modify('-' . $vorlauf . ' minutes');
+                $start = $datum->modify('+' . $von . ' minutes');
                 $zeilen[] = 'DTSTART:' . $start->setTimezone($utc)->format('Ymd\THis\Z');
                 if ($bis !== null) {
                     $ende = $datum->modify('+' . $bis . ' minutes');
@@ -68,10 +69,10 @@ class EinsatzKalender
                     }
                     $zeilen[] = 'DTEND:' . $ende->setTimezone($utc)->format('Ymd\THis\Z');
                 }
-                if ($vorlauf > 0) {
-                    $text[] = 'Da sein: ' . $start->format('H:i') . ' Uhr';
-                }
                 $text[] = 'Schicht: ' . $tag['von'] . ($bis !== null ? '–' . $tag['bis'] : '') . ' Uhr';
+                if ($vorlauf > 0) {
+                    $text[] = 'Bitte sei ' . $vorlauf . ' Minuten vor Dienstbeginn vor Ort!';
+                }
             }
             $taetigkeit = trim((string) ($tag['taetigkeit'] ?? ''));
             if ($taetigkeit !== '') {
@@ -104,7 +105,10 @@ class EinsatzKalender
     /** Text nach RFC 5545: Backslash, Semikolon, Komma und Zeilenumbruch maskieren; Steuerzeichen raus. */
     private static function text(string $roh): string
     {
-        $roh = str_replace(["\r\n", "\r"], "\n", $roh);
+        // Kaputte Zeichen ersetzen (sonst leerte der Filter darunter das ganze Feld), Unicode-Zeilentrenner
+        // wie einen Umbruch behandeln, uebrige Steuerzeichen entfernen.
+        $roh = mb_scrub($roh, 'UTF-8');
+        $roh = str_replace(["\r\n", "\r", "\u{2028}", "\u{2029}", "\u{0085}"], "\n", $roh);
         $roh = (string) preg_replace('/[\x00-\x09\x0B-\x1F\x7F]/u', '', $roh);
 
         return str_replace(['\\', ';', ',', "\n"], ['\\\\', '\;', '\\,', '\\n'], $roh);

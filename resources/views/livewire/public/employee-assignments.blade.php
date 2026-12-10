@@ -323,7 +323,8 @@
                     @endif
 
                     {{-- In meinen Kalender legen (Entwurf Crew-Portal; Sebastian 10.12.2026): Einzeltermine als Datei.
-                         Bewusst OHNE target="_blank" — das Handy bietet beim Antippen selbst „Zum Kalender hinzufügen“ an. --}}
+                         Bewusst OHNE target="_blank". Was das Handy mit der Datei macht (Safari bietet „Zum Kalender hinzufügen“ an),
+                         ist für die iPhone-App vom Startbildschirm und für Android noch NICHT am Gerät geprüft. --}}
                     <a class="btn-kalender" href="/recruiting/einsaetze/{{ rawurlencode($token) }}/kalender/{{ (int) $group['event_id'] }}.ics">
                         <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" aria-hidden="true"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
                         In meinen Kalender legen

@@ -37,7 +37,7 @@ final class EinsatzKalenderTest extends TestCase
         return $aus;
     }
 
-    public function test_ein_termin_je_tag_mit_da_sein_als_beginn_und_weltzeit(): void
+    public function test_ein_termin_je_tag_ab_schichtbeginn_in_weltzeit_mit_vorlauf_satz_der_karte(): void
     {
         $ics = EinsatzKalender::ics(self::EINSATZ, [
             ['assignment_id' => 11, 'datum' => '2026-08-29', 'von' => '10:00', 'bis' => '18:00', 'taetigkeit' => 'Service'],   // Sommerzeit: −2 h
@@ -49,31 +49,36 @@ final class EinsatzKalenderTest extends TestCase
         $this->assertCount(2, $t);
 
         $this->assertSame('einsatz-11@mitarbeiter.rheingedeck.de', $t[0]['UID']);
-        $this->assertSame('20260829T073000Z', $t[0]['DTSTART'], '09:30 Ortszeit (10:00 minus 30 Min. Vorlauf)');
+        $this->assertSame('20260829T080000Z', $t[0]['DTSTART'], '10:00 Ortszeit = Schichtbeginn, keine errechnete Ankunftszeit');
         $this->assertSame('20260829T160000Z', $t[0]['DTEND']);
         $this->assertSame('Einsatz: Messe Köln', $t[0]['SUMMARY']);
         $this->assertSame('Messeplatz 1\, 50679 Köln\, Eingang Nord\; Tor 3', $t[0]['LOCATION']);
         $this->assertSame(
-            'Da sein: 09:30 Uhr\nSchicht: 10:00–18:00 Uhr\nTätigkeit: Service\nStand: 10.12.2026 13:00 Uhr. Dieser Termin ändert sich nicht von selbst — Änderungen und alle Infos stehen im Mitarbeiter-Portal.',
+            'Schicht: 10:00–18:00 Uhr\nBitte sei 30 Minuten vor Dienstbeginn vor Ort!\nTätigkeit: Service\nStand: 10.12.2026 13:00 Uhr. Dieser Termin ändert sich nicht von selbst — Änderungen und alle Infos stehen im Mitarbeiter-Portal.',
             $t[0]['DESCRIPTION']
         );
         $this->assertSame('20261210T120000Z', $t[0]['DTSTAMP']);
 
-        $this->assertSame('20261215T083000Z', $t[1]['DTSTART']);
+        $this->assertSame('20261215T090000Z', $t[1]['DTSTART']);
         $this->assertSame('20261215T170000Z', $t[1]['DTEND']);
         $this->assertStringNotContainsString('Tätigkeit', $t[1]['DESCRIPTION']);
     }
 
-    public function test_schicht_ueber_mitternacht_endet_am_folgetag_und_vorlauf_kann_am_vortag_liegen(): void
+    public function test_schicht_ueber_mitternacht_endet_am_folgetag(): void
     {
         $t = $this->termine(EinsatzKalender::ics(self::EINSATZ, [
             ['assignment_id' => 1, 'datum' => '2026-12-15', 'von' => '18:00', 'bis' => '02:00', 'taetigkeit' => 'Bar'],
             ['assignment_id' => 2, 'datum' => '2026-12-16', 'von' => '00:15', 'bis' => '06:00', 'taetigkeit' => 'Bar'],
         ], new \DateTimeImmutable('2026-12-10 13:00:00')));
 
-        $this->assertSame(['20261215T163000Z', '20261216T010000Z'], [$t[0]['DTSTART'], $t[0]['DTEND']]);
-        $this->assertSame(['20261215T224500Z', '20261216T050000Z'], [$t[1]['DTSTART'], $t[1]['DTEND']], '23:45 am Vortag');
-        $this->assertStringContainsString('Da sein: 23:45 Uhr', $t[1]['DESCRIPTION']);
+        $this->assertSame(['20261215T170000Z', '20261216T010000Z'], [$t[0]['DTSTART'], $t[0]['DTEND']]);
+        $this->assertSame(['20261215T231500Z', '20261216T050000Z'], [$t[1]['DTSTART'], $t[1]['DTEND']]);
+        $this->assertStringNotContainsString('Da sein', $t[1]['DESCRIPTION'], 'keine errechnete Ankunftszeit');
+        // bis == von: volle 24 Stunden, wie die Einsatz-Seite rechnet.
+        $voll = $this->termine(EinsatzKalender::ics(self::EINSATZ, [
+            ['assignment_id' => 3, 'datum' => '2026-12-15', 'von' => '08:00', 'bis' => '08:00', 'taetigkeit' => ''],
+        ], new \DateTimeImmutable('2026-12-10 13:00:00')));
+        $this->assertSame(['20261215T070000Z', '20261216T070000Z'], [$voll[0]['DTSTART'], $voll[0]['DTEND']]);
     }
 
     public function test_ohne_uhrzeit_ganztags_ohne_ende_offen_und_ohne_vorlauf_kein_da_sein(): void
@@ -99,7 +104,7 @@ final class EinsatzKalenderTest extends TestCase
     {
         $einsatz = ['name' => "Gala\r\nEND:VEVENT\r\nBEGIN:VEVENT\r\nSUMMARY:falsch", 'adresse' => "A\\B\tC", 'zusatz_ort' => str_repeat('ö', 120), 'vorlauf_minuten' => 0];
         $ics = EinsatzKalender::ics($einsatz, [
-            ['assignment_id' => 1, 'datum' => '2026-12-15', 'von' => '09:00', 'bis' => '10:00', 'taetigkeit' => "Service\nATTENDEE:mailto:x@example.org"],
+            ['assignment_id' => 1, 'datum' => '2026-12-15', 'von' => '09:00', 'bis' => '10:00', 'taetigkeit' => "Service\nATTENDEE:mailto:x@example.org\u{2028}ORGANIZER:y\xC3\x28"],
         ], new \DateTimeImmutable('2026-12-10 13:00:00'));
         $t = $this->termine($ics);
 
@@ -109,6 +114,10 @@ final class EinsatzKalenderTest extends TestCase
         $this->assertSame('Einsatz: Gala\nEND:VEVENT\nBEGIN:VEVENT\nSUMMARY:falsch', $t[0]['SUMMARY']);
         $this->assertSame('A\\\\BC\, ' . str_repeat('ö', 120), $t[0]['LOCATION']);
         $this->assertArrayNotHasKey('ATTENDEE', $t[0]);
+        $this->assertArrayNotHasKey('ORGANIZER', $t[0]);
+        $this->assertStringContainsString('Tätigkeit: Service\nATTENDEE:mailto:x@example.org\nORGANIZER:y', $t[0]['DESCRIPTION'], 'kaputtes Zeichen leert das Feld nicht');
+        $this->assertStringContainsString('Stand: ', $t[0]['DESCRIPTION']);
+        $this->assertStringNotContainsString("\u{2028}", $ics);
         $this->assertStringNotContainsString('http', $ics, 'kein Portal-Link im Termin');
     }
 
