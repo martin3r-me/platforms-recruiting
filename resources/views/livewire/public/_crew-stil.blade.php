@@ -88,6 +88,7 @@
 .rg-crew .btn-done{width:100%; text-align:center; border-radius:var(--r); padding:13px; background:var(--ok-bg); color:var(--ok); font-family:var(--display); font-size:16px; letter-spacing:.01em}
 .rg-crew .evcontact{font-size:12.5px; color:var(--ink-2); text-align:center; margin-top:11px}
 /* Ein-/Auschecken in der Einsatz-Karte (nur im Portal eingebettet, _einsatz-stempel) */
+.rg-crew .evcard{scroll-margin-top:76px}
 .rg-crew .stempel{margin-bottom:12px; padding-bottom:12px; border-bottom:1px solid var(--line)}
 .rg-crew .stempel .st-tag{font-size:12.5px; font-weight:600; color:var(--ink-2); margin-bottom:6px}
 .rg-crew .stempel .st-stand{font-size:14.5px; font-weight:600; color:var(--ink); margin-bottom:8px}

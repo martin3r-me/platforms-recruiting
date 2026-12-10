@@ -32,7 +32,7 @@
             // Antippen der Kachel: Reiter „Einsätze“ und zur Karte dieses Einsatzes (id="einsatz-<VA>" in
             // employee-assignments). Die Karte lädt nach (lazy) — deshalb bis zu 4 s nach ihr suchen.
             $zeileEvent = (int) ($zeile['event_id'] ?? 0);
-            $zeileSprung = "tab = 'jobs'; \$nextTick(() => { let n = 0; const t = setInterval(() => { const el = document.getElementById('einsatz-" . $zeileEvent . "'); if (el || ++n > 40) { clearInterval(t); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } } }, 100); })";
+            $zeileSprung = "tab = 'jobs'; window.Livewire && window.Livewire.dispatch('stempel-stand-neu'); \$nextTick(() => { let n = 0; const t = setInterval(() => { const el = document.getElementById('einsatz-" . $zeileEvent . "'); if (el || ++n > 40) { clearInterval(t); if (el) { el.scrollIntoView({ behavior: 'smooth', block: 'start' }); } } }, 100); })";
             $zeileMehr = $duzen ? 'Alle Infos zu deinem Einsatz' : 'Alle Infos zu Ihrem Einsatz';
             $zeileSoll = $zeile['soll'] !== '' ? ' · ' . $zeile['soll'] : '';
             $zeileZusammen = '';

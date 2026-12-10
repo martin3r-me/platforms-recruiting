@@ -95,7 +95,7 @@
             <div class="stempel-hinweis">{{ $stempelMeldungFrei }}</div>
         @endif
         @foreach ($stempelOhneKarte as $ohneKarte)
-            <article class="evcard" wire:key="stempel-ohne-karte-{{ (int) $ohneKarte['assignment_id'] }}">
+            <article class="evcard" wire:key="stempel-ohne-karte-{{ (int) $ohneKarte['assignment_id'] }}" id="einsatz-{{ (int) ($ohneKarte['event_id'] ?? 0) }}">
                 <header class="evhead">
                     <div class="evhead-top">
                         <div>

@@ -50,6 +50,9 @@ class ZeitVerdrahtungTest extends TestCase
         $this->assertStringContainsString('wire:click="$parent.stempelKommen({{ $stempelId }})"', $block);
         $this->assertStringContainsString('wire:click="$parent.stempelGehen({{ $stempelId }})"', $block);
         $this->assertSame(2, substr_count($block, 'wire:click='));
+        // wire:loading wirkt hier nicht (Anfrage läuft auf dem Portal) — die Knöpfe sperren sich selbst.
+        $this->assertSame(2, substr_count($block, ':disabled="gesperrt"'));
+        $this->assertStringNotContainsString('wire:loading.attr', $block);
         $this->assertStringNotContainsString('wire:click="stempel', $karte);
     }
 
@@ -57,6 +60,9 @@ class ZeitVerdrahtungTest extends TestCase
     {
         $kachel = self::blade('public/_stempel-kachel.blade.php');
         $this->assertStringContainsString("tab = 'jobs'", $kachel);
+        // Die Karte lädt nur einmal: beim Sprung liest sie den Stand neu, sonst fehlte der Knopf.
+        $this->assertStringContainsString("window.Livewire.dispatch('stempel-stand-neu')", $kachel);
+        $this->assertStringContainsString("#[On('stempel-stand-neu')]", (string) file_get_contents(dirname(__DIR__, 2) . '/src/Livewire/Public/EmployeeAssignments.php'));
         $this->assertStringContainsString("document.getElementById('einsatz-\" . \$zeileEvent . \"')", $kachel);
         $this->assertStringContainsString('@click="{{ $zeileSprung }}"', $kachel);
         // Die Knöpfe lösen den Sprung nicht aus — sonst wechselt ein Tipp auf „Einchecken“ den Reiter.

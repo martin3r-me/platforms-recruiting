@@ -3,6 +3,9 @@
     zeile (aus PortalStempeln::zeilen), mitTag (bool: Tag + Schichtzeit davor, bei mehreren Tagen), meldung (?string).
     Nur im Portal eingebettet eingebunden — die Knoepfe rufen die Aktionen des Portals ($parent = PortalShell),
     das die Sitzung prueft. Die Seite hinter dem WhatsApp-Link bindet diese Datei nie ein.
+    Doppeltipp: wire:loading wirkt hier nicht (die Anfrage laeuft auf dem Portal, nicht auf dieser Komponente) —
+    deshalb sperrt sich der Knopf selbst fuer 4 Sekunden. Sonst checkte ein zweiter Tipp gleich wieder aus,
+    weil nach dem Einchecken an derselben Stelle „Auschecken“ steht.
     Texte wie in der Stempel-Kachel der Startseite (_stempel-kachel), hier immer in der Du-Form wie die ganze Seite.
 --}}
 @php
@@ -31,10 +34,10 @@
         <div class="st-klein">Deine Zeiten erfasst bei diesem Einsatz die Teamleitung.</div>
     @endif
     @if ($zeile['kann_kommen'])
-        <button type="button" class="btn-confirm" wire:click="$parent.stempelKommen({{ $stempelId }})" wire:loading.attr="disabled">Einchecken</button>
+        <button type="button" class="btn-confirm" wire:click="$parent.stempelKommen({{ $stempelId }})" x-data="{ gesperrt: false }" :disabled="gesperrt" @click="setTimeout(() => { gesperrt = true }, 0); setTimeout(() => { gesperrt = false }, 4000)">Einchecken</button>
     @endif
     @if ($zeile['kann_gehen'])
-        <button type="button" class="btn-confirm" wire:click="$parent.stempelGehen({{ $stempelId }})" wire:loading.attr="disabled">Auschecken</button>
+        <button type="button" class="btn-confirm" wire:click="$parent.stempelGehen({{ $stempelId }})" x-data="{ gesperrt: false }" :disabled="gesperrt" @click="setTimeout(() => { gesperrt = true }, 0); setTimeout(() => { gesperrt = false }, 4000)">Auschecken</button>
     @elseif ($zeile['fenster_vorbei'])
         <div class="st-klein">Zeitfenster vorbei – bitte melde dich bei der Disposition.</div>
     @endif

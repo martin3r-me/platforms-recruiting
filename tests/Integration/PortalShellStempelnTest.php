@@ -195,7 +195,10 @@ class PortalShellStempelnTest extends ZeitTestCase
         $id = $this->einsatz();
 
         $this->assertSame([], $this->einsatzSeite(false)->stempel(), 'hinter dem WhatsApp-Link: nichts');
+        $this->assertSame([], $this->einsatzSeite(true)->stempel(), 'eingebettet, aber ohne Portal-Sitzung (abgemeldet): nichts');
 
+        TestPortalSitzung::oeffne(901);
+        $this->assertSame([], $this->einsatzSeite(false)->stempel(), 'hinter dem Link auch mit Sitzung: nichts');
         $imPortal = $this->einsatzSeite(true)->stempel();
         $this->assertSame([$id], array_keys($imPortal), 'Gegenprobe: im Portal eingebettet steht die Zeile da');
         $this->assertTrue($imPortal[$id]['kann_kommen']);
@@ -206,6 +209,8 @@ class PortalShellStempelnTest extends ZeitTestCase
     {
         $this->ma();
         $this->einsatz();
+        TestPortalSitzung::oeffne(901);
+        $this->assertNotSame([], $this->einsatzSeite(true)->stempel(), 'Vorflug: ohne Sperre steht die Zeile da');
         $c = $this->einsatzSeite(true);
         $c->portalLocked = true;
 
@@ -271,6 +276,7 @@ class PortalShellStempelnTest extends ZeitTestCase
     {
         $offen = $this->einsatzBlock($this->zeile(['zustand' => 'offen', 'kommen' => null, 'kann_kommen' => true]));
         $this->assertStringContainsString('wire:click="$parent.stempelKommen(5)"', $offen);
+        $this->assertStringContainsString(':disabled="gesperrt"', $offen, 'Sperre gegen Doppeltipp');
         $this->assertStringContainsString('>Einchecken</button>', $offen);
         $this->assertStringNotContainsString('Auschecken', $offen);
         $this->assertStringNotContainsString('01.10.2026', $offen, 'ein Tag: das Datum steht schon in der Karte');

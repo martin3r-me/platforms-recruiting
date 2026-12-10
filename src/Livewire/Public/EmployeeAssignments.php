@@ -468,6 +468,11 @@ class EmployeeAssignments extends Component
             return [];
         }
         try {
+            // Eigener Riegel neben `eingebettet` (Review 10.12.): nach Abmelden oder Konto-Reset zeigt auch eine
+            // noch offene Karte keinen Stand mehr — dieselbe Pruefung wie PortalShell::berechtigterMitarbeiter.
+            if (!\Platform\Recruiting\Services\PortalAuth::sitzungGueltig((int) $this->employeeId)) {
+                return [];
+            }
             $employee = RecEmployee::query()->find($this->employeeId);
             if ($employee === null) {
                 return [];
@@ -498,6 +503,17 @@ class EmployeeAssignments extends Component
         $meldung = $meldung === null ? null : mb_substr(trim($meldung), 0, 300);
         $this->stempelMeldung = $meldung === '' ? null : $meldung;
         $this->stempelMeldungFuer = $assignmentId;
+        unset($this->stempel);
+    }
+
+    /**
+     * Die Kachel der Startseite springt zur Karte: Stand neu lesen. Die Karte laedt nur einmal — wer den
+     * Reiter schon vor Beginn des Zeitfensters offen hatte, saehe sonst keinen Knopf (Review 10.12.).
+     * Die Meldung bleibt stehen.
+     */
+    #[On('stempel-stand-neu')]
+    public function stempelStandNeu(): void
+    {
         unset($this->stempel);
     }
 
