@@ -332,6 +332,10 @@ class DispoInfoImSendefensterTest extends DressTestCase
             $c->notes[$id] = 'Eingang Nord';
             $c->saveNote($id);
             $this->assertCount(2, $push->hinweise);
+            // Später unverändert gespeichert (die Sperre ist längst abgelaufen): trotzdem nichts.
+            Carbon::setTestNow(now()->addMinutes(11));
+            $c->saveNote($id);
+            $this->assertCount(2, $push->hinweise, 'ohne Änderung keine Benachrichtigung');
             Carbon::setTestNow(now()->addMinutes(11));
             $c->notes[$id] = '';
             $c->saveNote($id);
