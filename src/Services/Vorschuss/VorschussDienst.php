@@ -88,7 +88,7 @@ class VorschussDienst
      */
     public function freigeben(RecVorschuss $v, ?int $cent, string $wer, ?string $werEmail = null, ?int $gesehen = null): string
     {
-        return $this->entscheiden($v, function (RecVorschuss $frisch) use ($cent, $wer, $werEmail, $gesehen) {
+        return self::melde($v, \Platform\Recruiting\Jobs\SendPortalPush::ART_VORSCHUSS_FREIGEGEBEN, $this->entscheiden($v, function (RecVorschuss $frisch) use ($cent, $wer, $werEmail, $gesehen) {
             $betrag = $cent ?? (int) $frisch->angefordert_cent;
             if ($betrag < 100 || $betrag > (int) $frisch->angefordert_cent) {
                 return 'ungueltig';
@@ -114,7 +114,20 @@ class VorschussDienst
             ]);
 
             return 'ok';
-        });
+        }));
+    }
+
+    /**
+     * Benachrichtigung im Portal zur Entscheidung (Sebastian 10.12.2026) — NACH der Transaktion und nur bei
+     * 'ok'. Ohne Betrag. Wirft nie; an der Entscheidung selbst aendert sie nichts.
+     */
+    private static function melde(RecVorschuss $v, string $art, string $ergebnis): string
+    {
+        if ($ergebnis === 'ok') {
+            \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $v->rec_employee_id, $art);
+        }
+
+        return $ergebnis;
     }
 
     public function ablehnen(RecVorschuss $v, string $notiz, string $wer): string
@@ -124,14 +137,14 @@ class VorschussDienst
             return 'ungueltig';
         }
 
-        return $this->entscheiden($v, function (RecVorschuss $frisch) use ($notiz, $wer) {
+        return self::melde($v, \Platform\Recruiting\Jobs\SendPortalPush::ART_VORSCHUSS_ABGELEHNT, $this->entscheiden($v, function (RecVorschuss $frisch) use ($notiz, $wer) {
             $frisch->update([
                 'status' => RecVorschuss::ABGELEHNT, 'notiz' => $notiz !== '' ? $notiz : null,
                 'entschieden_at' => now(), 'entschieden_von' => mb_substr($wer, 0, 120),
             ]);
 
             return 'ok';
-        });
+        }));
     }
 
     /**
@@ -145,7 +158,8 @@ class VorschussDienst
             return 'ungueltig';
         }
 
-        return DB::connection($v->getConnectionName())->transaction(function () use ($v, $notiz, $wer) {
+        // Der Mitarbeiter hat „freigegeben“ schon gehoert — dann muss er auch das Zurueckziehen erfahren.
+        return self::melde($v, \Platform\Recruiting\Jobs\SendPortalPush::ART_VORSCHUSS_ABGELEHNT, DB::connection($v->getConnectionName())->transaction(function () use ($v, $notiz, $wer) {
             $frisch = RecVorschuss::query()->whereKey($v->getKey())->lockForUpdate()->first();
             if ($frisch === null) {
                 return 'ungueltig';
@@ -162,7 +176,7 @@ class VorschussDienst
             ]);
 
             return 'ok';
-        });
+        }));
     }
 
     /**

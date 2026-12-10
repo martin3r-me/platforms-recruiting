@@ -338,6 +338,9 @@ class DispoEscalateCommand extends Command
 
             if (($message->status ?? null) === 'failed') {
                 $emit('warn', "Reminder Stufe {$stage} nicht zugestellt (MA {$a->rec_employee_id}, Einbuchung #{$a->id})");
+            } else {
+                // Zusaetzlich zur Erinnerungs-WhatsApp die Benachrichtigung im Portal (Sebastian 10.12.2026); wirft nie.
+                \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $a->rec_employee_id, \Platform\Recruiting\Jobs\SendPortalPush::ART_EINSATZ);
             }
         }
 

@@ -415,6 +415,10 @@ class PortalPushTest extends TestCase
             'dokument' => ['Neues Dokument für dich', 'Es liegt im Portal für dich bereit.', 'docs'],
             'info' => ['Neue Info für dich', 'Schau ins Portal.', 'docs'],
             'vertrag' => ['Ein Dokument wartet auf deine Unterschrift', 'Du findest es im Portal.', 'docs'],
+            // Vorschuss (Sebastian 10.12.2026): die Phase im Titel, nie ein Betrag; der Tipp landet auf der Startseite.
+            'vorschuss_freigegeben' => ['Dein Vorschuss wurde freigegeben', 'Er wird jetzt überwiesen. Mehr im Portal.', 'start'],
+            'vorschuss_ueberwiesen' => ['Dein Vorschuss wurde überwiesen', 'Mehr im Portal.', 'start'],
+            'vorschuss_abgelehnt' => ['Dein Vorschuss wurde abgelehnt', 'Mehr im Portal.', 'start'],
             'nachweis' => ['Bitte aktualisiere deine Unterlagen', 'Im Portal ist etwas für dich offen.', 'docs'],
             'aufgaben' => ['Im Portal ist etwas für dich offen', 'Bitte schau kurz rein.', 'start'],
         ];
@@ -573,6 +577,27 @@ class PortalPushTest extends TestCase
                 $this->assertStringContainsString('function pushArt(): ?string', $q, basename($datei));
             }
         }
+        // Eine Info meldet sich auch MIT WhatsApp als „Neue Info“ — der DokumentService setzt die Art vor dem Senden.
+        $infoSender = new \Platform\Recruiting\Services\Comms\DokumentHinweisSender();
+        $infoSender->pushArtDokument = \Platform\Recruiting\Services\DokumentService::pushArtFuer('info');
+        $this->assertSame('info', $dok->invoke($infoSender));
+        $this->assertSame('dokument', \Platform\Recruiting\Services\DokumentService::pushArtFuer('instruction'));
+        // Vertrag und Bankverbindung lassen sich davon NICHT umbiegen.
+        $ibanSender = new \Platform\Recruiting\Services\Vorschuss\IbanHinweisSender();
+        $ibanSender->pushArtDokument = 'info';
+        $this->assertNull($iban->invoke($ibanSender));
+
+        // Weitere Anlässe (Sebastian 10.12.2026), an der Quelle festgehalten:
+        $src = dirname(__DIR__, 2) . '/src/';
+        // Erinnerungsstufen der Dispo-Bestätigung: nur wenn die WhatsApp NICHT fehlschlug.
+        $esk = (string) file_get_contents($src . 'Console/Commands/DispoEscalateCommand.php');
+        $this->assertSame(1, substr_count($esk, $ruf));
+        $this->assertMatchesRegularExpression('/=== \'failed\'\) \{\s+\$emit\(\'warn\', "Reminder Stufe[^\n]+\n\s+\} else \{\s+\/\/[^\n]+\n\s+' . preg_quote($ruf . '(int) $a->rec_employee_id, \\Platform\\Recruiting\\Jobs\\SendPortalPush::ART_EINSATZ);', '/') . '/', $esk);
+        // Vertrag neu ausstellen: nur wenn der neue Vertrag unterschrieben werden kann.
+        $akte = (string) file_get_contents($src . 'Livewire/Employees/Show.php');
+        $this->assertSame(1, substr_count($akte, $ruf));
+        $this->assertMatchesRegularExpression('/if \(\(string\) \$new->status === \'sent\'\) \{\s+' . preg_quote($ruf . '(int) $emp->id, \\Platform\\Recruiting\\Jobs\\SendPortalPush::ART_VERTRAG);', '/') . '/', $akte);
+
         $vertrag = new \ReflectionMethod(\Platform\Recruiting\Services\Comms\VertragHinweisSender::class, 'pushArt');
         $this->assertSame('vertrag', $vertrag->invoke(new \Platform\Recruiting\Services\Comms\VertragHinweisSender()));
     }

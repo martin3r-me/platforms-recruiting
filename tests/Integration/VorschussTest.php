@@ -3,6 +3,7 @@
 namespace Platform\Recruiting\Tests\Integration;
 
 use Carbon\Carbon;
+use Illuminate\Container\Container;
 use Illuminate\Database\Capsule\Manager as Capsule;
 use Platform\Recruiting\Models\RecEmployee;
 use Platform\Recruiting\Models\RecVorschuss;
@@ -370,6 +371,74 @@ class VorschussTest extends ZeitTestCase
         $this->laufEinst = $einst;
 
         return new \Platform\Recruiting\Services\Vorschuss\VorschussLaeufe($einst);
+    }
+
+    /**
+     * Sebastian 10.12.2026: Bei jeder Entscheidung zum Vorschuss kommt die Benachrichtigung im Portal mit der
+     * Phase (freigegeben / überwiesen / abgelehnt) — nur wenn die Entscheidung wirklich gefallen ist, und ein
+     * Ausfall des Push-Dienstes ändert an der Entscheidung nichts.
+     */
+    public function test_entscheidungen_benachrichtigen_im_portal(): void
+    {
+        $push = new class implements \Platform\Recruiting\Services\Push\PortalPush {
+            public array $hinweise = [];
+            public bool $wirft = false;
+            public function aktiv(): bool { return true; }
+            public function neueAngebote(array $employeeIds): void {}
+            public function hinweis(array $employeeIds, string $art): void
+            {
+                $this->hinweise[] = [$employeeIds, $art];
+                if ($this->wirft) {
+                    throw new \RuntimeException('Push-Dienst weg');
+                }
+            }
+            public function probe(int $employeeId): void {}
+        };
+        Container::getInstance()->instance(\Platform\Recruiting\Services\Push\PortalPush::class, $push);
+        try {
+            $this->ma(901, 'RG901');
+            Capsule::table('rec_employees')->where('id', 901)->update(['iban' => 'DE89370400440532013000', 'account_holder' => 'Erika Muster']);
+            $this->ma(902, 'RG902');
+            $this->vertraut(901);
+            $d = $this->dienst();
+            $neu = fn (int $person) => RecVorschuss::create(['rec_employee_id' => $person, 'firma' => 'RG', 'monat' => '2026-11', 'quelle' => 'portal', 'status' => 'angefordert', 'angefordert_cent' => 5000, 'angefordert_von' => 'x']);
+
+            // Gescheiterte Entscheidung: nichts.
+            $a = $neu(901);
+            $this->assertSame('ungueltig', $d->freigeben($a, 9000, 'Clara'));
+            $this->assertSame([], $push->hinweise);
+
+            $this->assertSame('ok', $d->freigeben($a, null, 'Clara'));
+            $this->assertSame('schon_entschieden', $d->freigeben($a->fresh(), null, 'Clara'));
+            $b = $neu(902);
+            $this->assertSame('ok', $d->ablehnen($b, 'geht nicht', 'Clara'));
+            $c = $neu(901);
+            $this->assertSame('ok', $d->freigeben($c, null, 'Clara'));
+            $this->assertSame('ok', $d->zurueckziehen($c->fresh(), 'Tippfehler', 'Clara'));
+            $this->assertSame([
+                [[901], 'vorschuss_freigegeben'],
+                [[902], 'vorschuss_abgelehnt'],
+                [[901], 'vorschuss_freigegeben'],
+                [[901], 'vorschuss_abgelehnt'],
+            ], $push->hinweise);
+
+            // Überwiesen: beim Herunterladen der Datei, EIN Auftrag für alle im Lauf, kein zweites Mal.
+            $push->hinweise = [];
+            $l = $this->laeufe();
+            $lauf = $l->erzeugen(now())['laeufe'][0];
+            $this->assertSame('ok', $l->bezahlt($lauf, 'Markus'));
+            $this->assertSame('schon', $l->bezahlt($lauf->fresh(), 'Markus'));
+            $this->assertSame([[[901], 'vorschuss_ueberwiesen']], $push->hinweise);
+
+            // Push-Dienst fällt aus: die Entscheidung steht trotzdem.
+            $push->wirft = true;
+            $e = $neu(902);
+            $this->assertSame('ok', $d->ablehnen($e, '', 'Clara'));
+            $this->assertSame(RecVorschuss::ABGELEHNT, $e->fresh()->status);
+        } finally {
+            Container::getInstance()->forgetInstance(\Platform\Recruiting\Services\Push\PortalPush::class);
+            unset(Container::getInstance()[\Platform\Recruiting\Services\Push\PortalPush::class]);
+        }
     }
 
     private ?object $laufEinst = null;

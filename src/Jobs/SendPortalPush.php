@@ -31,13 +31,17 @@ class SendPortalPush implements ShouldQueue
     public const ART_EINSATZ_INFO = 'einsatz_info';
     public const ART_DOKUMENT = 'dokument';
     public const ART_INFO = 'info';
+    public const ART_VORSCHUSS_FREIGEGEBEN = 'vorschuss_freigegeben';
+    public const ART_VORSCHUSS_UEBERWIESEN = 'vorschuss_ueberwiesen';
+    public const ART_VORSCHUSS_ABGELEHNT = 'vorschuss_abgelehnt';
     public const ART_VERTRAG = 'vertrag';
     public const ART_NACHWEIS = 'nachweis';
     public const ART_AUFGABEN = 'aufgaben';
 
     /** Arten, die PortalPush::hinweis() annimmt. */
     public const HINWEIS_ARTEN = [
-        self::ART_EINSATZ, self::ART_EINSATZ_INFO, self::ART_DOKUMENT, self::ART_INFO, self::ART_VERTRAG, self::ART_NACHWEIS, self::ART_AUFGABEN,
+        self::ART_EINSATZ, self::ART_EINSATZ_INFO, self::ART_DOKUMENT, self::ART_INFO, self::ART_VERTRAG,
+        self::ART_VORSCHUSS_FREIGEGEBEN, self::ART_VORSCHUSS_UEBERWIESEN, self::ART_VORSCHUSS_ABGELEHNT, self::ART_NACHWEIS, self::ART_AUFGABEN,
     ];
 
     private const TEXTE = [
@@ -47,6 +51,10 @@ class SendPortalPush implements ShouldQueue
         self::ART_EINSATZ_INFO => ['title' => 'Neue Infos zu deinem Einsatz', 'body' => 'Schau ins Portal.'],
         self::ART_DOKUMENT => ['title' => 'Neues Dokument für dich', 'body' => 'Es liegt im Portal für dich bereit.'],
         self::ART_INFO => ['title' => 'Neue Info für dich', 'body' => 'Schau ins Portal.'],
+        // Vorschuss (Sebastian 10.12.2026): die Phase steht im Titel, NIE ein Betrag.
+        self::ART_VORSCHUSS_FREIGEGEBEN => ['title' => 'Dein Vorschuss wurde freigegeben', 'body' => 'Er wird jetzt überwiesen. Mehr im Portal.'],
+        self::ART_VORSCHUSS_UEBERWIESEN => ['title' => 'Dein Vorschuss wurde überwiesen', 'body' => 'Mehr im Portal.'],
+        self::ART_VORSCHUSS_ABGELEHNT => ['title' => 'Dein Vorschuss wurde abgelehnt', 'body' => 'Mehr im Portal.'],
         self::ART_VERTRAG => ['title' => 'Ein Dokument wartet auf deine Unterschrift', 'body' => 'Du findest es im Portal.'],
         self::ART_NACHWEIS => ['title' => 'Bitte aktualisiere deine Unterlagen', 'body' => 'Im Portal ist etwas für dich offen.'],
         self::ART_AUFGABEN => ['title' => 'Im Portal ist etwas für dich offen', 'body' => 'Bitte schau kurz rein.'],
@@ -56,6 +64,9 @@ class SendPortalPush implements ShouldQueue
     private const REITER = [
         self::ART_DOKUMENT => 'docs',
         self::ART_INFO => 'docs',
+        self::ART_VORSCHUSS_FREIGEGEBEN => 'start',
+        self::ART_VORSCHUSS_UEBERWIESEN => 'start',
+        self::ART_VORSCHUSS_ABGELEHNT => 'start',
         self::ART_VERTRAG => 'docs',
         self::ART_NACHWEIS => 'docs',
         self::ART_AUFGABEN => 'start',

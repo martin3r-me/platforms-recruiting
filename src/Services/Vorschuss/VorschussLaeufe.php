@@ -199,7 +199,7 @@ class VorschussLaeufe
     /** Markus hat die Datei heruntergeladen (Index::herunterladen): Lauf und alle Vorschüsse darin gelten als bezahlt. */
     public function bezahlt(RecVorschussLauf $lauf, string $wer): string
     {
-        return DB::connection($lauf->getConnectionName())->transaction(function () use ($lauf, $wer) {
+        $ergebnis = DB::connection($lauf->getConnectionName())->transaction(function () use ($lauf, $wer) {
             $frisch = RecVorschussLauf::query()->whereKey($lauf->getKey())->lockForUpdate()->first();
             if ($frisch === null) {
                 return 'weg';
@@ -217,5 +217,15 @@ class VorschussLaeufe
 
             return 'ok';
         });
+        // Benachrichtigung im Portal (Sebastian 10.12.2026): das Portal zeigt ab jetzt „überwiesen“. Nach der
+        // Transaktion, nur beim ersten Mal ('ok'), ein Auftrag fuer alle, ohne Betrag; wirft nie.
+        if ($ergebnis === 'ok') {
+            \Platform\Recruiting\Services\Push\PortalPushHinweis::fuerViele(
+                RecVorschuss::query()->where('rec_vorschuss_lauf_id', $lauf->getKey())->pluck('rec_employee_id')->map(fn ($id) => (int) $id)->all(),
+                \Platform\Recruiting\Jobs\SendPortalPush::ART_VORSCHUSS_UEBERWIESEN
+            );
+        }
+
+        return $ergebnis;
     }
 }

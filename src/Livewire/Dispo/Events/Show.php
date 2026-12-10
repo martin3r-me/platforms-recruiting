@@ -320,6 +320,13 @@ class Show extends Component
         $value = trim((string) ($this->notes[$employeeId] ?? ''));
         $this->notes[$employeeId] = $value;
 
+        // Stand VOR dem Speichern: benachrichtigt wird nur, wenn sich der Text wirklich geaendert hat —
+        // das Feld speichert auch beim blossen Verlassen.
+        $vorher = RecDispoAssignment::query()
+            ->where('rec_dispo_event_id', $this->eventId)
+            ->where('rec_employee_id', $employeeId)
+            ->pluck('individual_note')->map(fn ($n) => trim((string) $n))->unique()->values()->all();
+
         RecDispoAssignment::query()
             ->where('rec_dispo_event_id', $this->eventId)
             ->where('rec_employee_id', $employeeId)
@@ -329,7 +336,56 @@ class Show extends Component
                 'individual_note_updated_at' => $value !== '' ? now() : null,
             ]);
 
+        if ($value !== '' && $vorher !== [$value]) {
+            $this->einsatzInfoHinweis([$employeeId]);
+        }
+
         unset($this->event); // Computed-Cache invalidieren
+    }
+
+    /**
+     * Benachrichtigung im Portal „Neue Infos zu deinem Einsatz“, wenn die Dispo direkt an der Veranstaltung
+     * einen Hinweis schreibt oder eine Datei anhaengt (Sebastian 10.12.2026) — bisher stand es nur mit „NEU“
+     * im Portal und niemand erfuhr davon.
+     *
+     * NUR an Personen, die diesen Einsatz auf ihrer Einsatz-Seite schon sehen (dieselbe Regel wie
+     * EmployeeAssignments::sichtbareEinsaetze): sonst fuehrte der Tipp ins Leere. Je Person und
+     * Veranstaltung hoechstens eine Benachrichtigung in 10 Minuten — wer drei Dateien nacheinander
+     * anhaengt oder einen Tippfehler nachbessert, loest nicht drei aus. Wirft nie.
+     *
+     * @param list<int> $employeeIds eingebuchte Datensaetze (rec_employee_id der Einbuchungen)
+     */
+    private function einsatzInfoHinweis(array $employeeIds): void
+    {
+        try {
+            $employeeIds = array_values(array_unique(array_filter(array_map('intval', $employeeIds), fn (int $id) => $id > 0)));
+            if ($employeeIds === []) {
+                return;
+            }
+            $sichtbar = RecDispoAssignment::query()
+                ->where('rec_dispo_event_id', $this->eventId)
+                ->whereIn('rec_employee_id', $employeeIds)
+                ->where('status_id', RecDispoAssignment::STATUS_AUFTRAG)
+                ->whereNull('missing_since')->whereNull('deletion_marked_at')->whereNull('declined_at')
+                ->whereDate('datum', '>=', now()->toDateString())
+                ->where(fn ($q) => $q->whereNotNull('reminder_sent_at')->orWhereNotNull('confirmed_at'))
+                ->pluck('rec_employee_id')->map(fn ($id) => (int) $id)->unique()->values()->all();
+
+            $ziel = [];
+            foreach ($sichtbar as $id) {
+                try {
+                    if (!\Illuminate\Support\Facades\Cache::add('dispo-info-push-' . $this->eventId . '-' . $id, 1, 600)) {
+                        continue; // in den letzten 10 Minuten schon benachrichtigt
+                    }
+                } catch (\Throwable) {
+                    // Ohne Zwischenspeicher lieber einmal zu viel als gar nicht.
+                }
+                $ziel[] = $id;
+            }
+            \Platform\Recruiting\Services\Push\PortalPushHinweis::fuerViele($ziel, \Platform\Recruiting\Jobs\SendPortalPush::ART_EINSATZ_INFO);
+        } catch (\Throwable) {
+            // Die Benachrichtigung ist Beiwerk — Speichern von Hinweis/Datei darf daran nie scheitern.
+        }
     }
 
     /**
@@ -419,6 +475,13 @@ class Show extends Component
             $this->noteVariantDraft,
             !$this->noteVariantSilent,
         );
+        // „Still“ heisst: ohne NEU und ohne Benachrichtigung. Sonst wie beim Einzel-Hinweis.
+        if (!$this->noteVariantSilent && trim((string) $this->noteVariantDraft) !== '') {
+            $this->einsatzInfoHinweis(RecDispoAssignment::query()
+                ->where('rec_dispo_event_id', $this->eventId)
+                ->whereIn('id', array_map('intval', (array) $variant['assignment_ids']))
+                ->pluck('rec_employee_id')->filter()->map(fn ($id) => (int) $id)->all());
+        }
 
         $this->noteVariantKey = null;
         $this->noteVariantDraft = '';
@@ -534,6 +597,7 @@ class Show extends Component
         foreach ($this->attachmentUploads as $file) {
             $store->putUpload($this->eventId, $this->attachmentEmployeeId, $file, auth()->id());
         }
+        $this->einsatzInfoHinweis([(int) $this->attachmentEmployeeId]);
 
         // Modal bleibt offen (Kunde 03.09.: Liste im Modal, mehrere Dateien nacheinander).
         $this->attachmentUploads = [];

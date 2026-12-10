@@ -73,6 +73,14 @@ class DokumentService
         \Platform\Recruiting\Services\Push\PortalPushHinweis::fuerViele($employeeIds, $art);
     }
 
+    /** Info/News heisst in der Benachrichtigung „Neue Info“, alles andere „Neues Dokument“. */
+    public static function pushArtFuer(string $kategorie): string
+    {
+        return DokumentKategorie::istText($kategorie)
+            ? \Platform\Recruiting\Jobs\SendPortalPush::ART_INFO
+            : \Platform\Recruiting\Jobs\SendPortalPush::ART_DOKUMENT;
+    }
+
     /**
      * Die EINE Pruefung "bekommt dieses Dokument die Portal-WhatsApp?":
      * Kategorie-Regel UND Haken. Service, Job, Akte-Zeilen und Ueberblick
@@ -319,6 +327,7 @@ class DokumentService
 
         $neu = 0;
         $schon = 0;
+        $neueIds = [];
         foreach ($aufgeloest['ids'] as $id) {
             $employee = $mitarbeiter->get($id);
             $umfang = $employee !== null ? $scope->forEmployee($employee)['ids'] : [$id];
@@ -349,14 +358,19 @@ class DokumentService
             }
             $aktiv[$id] = true;
             $neu++;
+            $neueIds[] = (int) $id;
         }
 
         DokumentVerlauf::schreibe($teamId, (int) $dokument->id, null, DokumentVerlauf::NACHGETRAGEN, $userId, ['neu' => $neu, 'schon' => $schon]);
 
+        $versandNoetig = $neu > 0 && self::hinweisFaellig((string) $dokument->category, (string) $dokument->action, $dokument->notify_mode);
+        // Wie beim Bereitstellen: ohne WhatsApp wenigstens die Benachrichtigung — nur an die NEU Dazugekommenen.
+        self::pushOhneWhatsApp($versandNoetig, $neueIds, self::pushArtFuer((string) $dokument->category));
+
         return [
             'neu'            => $neu,
             'schon'          => $schon,
-            'versand_noetig' => $neu > 0 && self::hinweisFaellig((string) $dokument->category, (string) $dokument->action, $dokument->notify_mode),
+            'versand_noetig' => $versandNoetig,
         ];
     }
 
@@ -652,6 +666,9 @@ class DokumentService
             return 'zurueckgezogen';
         }
         $employee = RecEmployee::find($empfaenger->rec_employee_id);
+        // Eine Info meldet sich auch MIT WhatsApp als „Neue Info“, nicht als „Neues Dokument“ (10.12.2026).
+        $kategorie = (string) RecDocument::withTrashed()->whereKey($empfaenger->rec_document_id)->value('category');
+        $this->sender()->pushArtDokument = self::pushArtFuer($kategorie);
         $status = $employee === null ? DokumentHinweisSender::STATUS_FAILED : $this->sender()->sende($employee);
 
         DB::table('rec_document_recipients')->where('id', $empfaenger->id)->whereNull('withdrawn_at')->update(

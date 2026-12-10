@@ -224,6 +224,32 @@ final class DokumentWhatsAppHakenTest extends TestCase
             $this->assertTrue($mit['versand_noetig']);
             $this->assertSame([], $push->hinweise);
 
+            // Empfänger NACHTRAGEN ohne WhatsApp (Sebastian 10.12.2026): nur die neu Dazugekommenen, in der Art
+            // des Dokuments; wer es schon hat, bekommt nichts.
+            $push->hinweise = [];
+            $c3 = $this->anstellung(['phone' => '+491703333333']);
+            $ohne = $this->service()->bereitstellen(3, $pdfDaten + ['notify_mode' => 'none'], self::PDF, 'e.pdf', [(int) $a->id], null, 7);
+            $info = $this->service()->bereitstellenText(3, ['title' => 'N3', 'notify_mode' => 'none'], 'Text', [(int) $a->id], 7);
+            $push->hinweise = [];
+            $r1 = $this->service()->empfaengerNachtragen($ohne['dokument'], [(int) $a->id, (int) $c3->id], 7);
+            $this->service()->empfaengerNachtragen($info['dokument'], [(int) $b->id], 7);
+            $this->service()->empfaengerNachtragen($info['dokument'], [(int) $b->id], 7);   // schon da: nichts
+            $this->assertSame([1, 1], [$r1['neu'], $r1['schon']]);
+            $this->assertSame([[[(int) $c3->id], 'dokument'], [[(int) $b->id], 'info']], $push->hinweise);
+
+            // Nachtragen MIT WhatsApp: hier nichts (kommt mit der WhatsApp). Und der Sender bekommt die Art
+            // des Dokuments gesagt — eine Info meldet sich als „Neue Info“, nicht als „Neues Dokument“.
+            $push->hinweise = [];
+            $mitInfo = $this->service()->bereitstellenText(3, ['title' => 'N4'], 'Text', [(int) $a->id], 7);
+            $nach = $this->service()->empfaengerNachtragen($mitInfo['dokument'], [(int) $c3->id], 7);
+            $this->assertTrue($nach['versand_noetig']);
+            $this->assertSame([], $push->hinweise);
+            $this->service()->hinweiseVersenden($mitInfo['dokument']);
+            $this->assertSame('info', $this->sender->pushArtDokument);
+            $this->service()->hinweiseVersenden($mit['dokument']);
+            $this->assertSame('dokument', $this->sender->pushArtDokument);
+            $push->hinweise = [];
+
             // Fällt der Push-Dienst aus, steht das Dokument trotzdem bereit.
             $push->wirft = true;
             $r = $this->service()->bereitstellen(3, $pdfDaten + ['notify_mode' => 'none'], self::PDF, 'd.pdf', $ids, null, 7);

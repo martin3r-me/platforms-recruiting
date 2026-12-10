@@ -164,8 +164,14 @@ class DokumentHinweisSender
      */
     protected function pushArt(): ?string
     {
-        return \Platform\Recruiting\Jobs\SendPortalPush::ART_DOKUMENT;
+        return $this->pushArtDokument ?? \Platform\Recruiting\Jobs\SendPortalPush::ART_DOKUMENT;
     }
+
+    /**
+     * Vom DokumentService vor dem Senden gesetzt: „Neue Info“ statt „Neues Dokument“, wenn es eine Info ist.
+     * Nur der Dokument-Hinweis liest das — Vertrag und Bankverbindung legen ihre Art selbst fest.
+     */
+    public ?string $pushArtDokument = null;
 
     /**
      * Welcher Einstellungs-Schluessel die Vorlage traegt. Eigene Methode,

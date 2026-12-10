@@ -288,6 +288,77 @@ class DispoInfoImSendefensterTest extends DressTestCase
         }
     }
 
+    /**
+     * Sebastian 10.12.2026: Schreibt die Dispo direkt an der Veranstaltung einen Hinweis (nicht über „Info an
+     * Crew“), stand er bisher nur mit „NEU“ im Portal. Jetzt kommt die Benachrichtigung — nur bei echter
+     * Änderung, nur wer den Einsatz schon sieht, und höchstens eine in 10 Minuten je Person.
+     */
+    public function test_hinweis_direkt_an_der_veranstaltung_benachrichtigt_im_portal(): void
+    {
+        $push = new class implements \Platform\Recruiting\Services\Push\PortalPush {
+            public array $hinweise = [];
+            public function aktiv(): bool { return true; }
+            public function neueAngebote(array $employeeIds): void {}
+            public function hinweis(array $employeeIds, string $art): void { $this->hinweise[] = [$employeeIds, $art]; }
+            public function probe(int $employeeId): void {}
+        };
+        $c0 = Container::getInstance();
+        $c0->instance(\Platform\Recruiting\Services\Push\PortalPush::class, $push);
+        $c0->instance('cache', new \Illuminate\Cache\Repository(new \Illuminate\Cache\ArrayStore()));
+        \Illuminate\Support\Facades\Cache::clearResolvedInstance('cache');
+        try {
+            $event = $this->event();
+            $sieht = $this->assignment($event, ['reminder_sent_at' => now()]);
+            $siehtNicht = $this->assignment($event);
+            $abgesagt = $this->assignment($event, ['confirmed_at' => now(), 'declined_at' => now()]);
+            $c = $this->dispoComponent($event->id);
+            $id = (int) $sieht->rec_employee_id;
+
+            $c->notes[$id] = 'Bitte 15 Min früher';
+            $c->saveNote($id);
+            $this->assertSame([[[$id], 'einsatz_info']], $push->hinweise);
+            $this->assertSame('Bitte 15 Min früher', RecDispoAssignment::find($sieht->id)->individual_note);
+
+            // Unverändert gespeichert (Feld nur verlassen): nichts.
+            $c->saveNote($id);
+            // Gleich danach nachgebessert: gespeichert, aber innerhalb von 10 Minuten keine zweite.
+            $c->notes[$id] = 'Bitte 20 Min früher';
+            $c->saveNote($id);
+            $this->assertCount(1, $push->hinweise);
+            $this->assertSame('Bitte 20 Min früher', RecDispoAssignment::find($sieht->id)->individual_note);
+
+            // Nach 10 Minuten wieder; Leeren benachrichtigt nie.
+            Carbon::setTestNow(now()->addMinutes(11));
+            $c->notes[$id] = 'Eingang Nord';
+            $c->saveNote($id);
+            $this->assertCount(2, $push->hinweise);
+            Carbon::setTestNow(now()->addMinutes(11));
+            $c->notes[$id] = '';
+            $c->saveNote($id);
+            $this->assertCount(2, $push->hinweise);
+
+            // Wer den Einsatz nicht sieht oder abgesagt hat: Hinweis wird gespeichert, keine Benachrichtigung.
+            foreach ([$siehtNicht, $abgesagt] as $a) {
+                $c->notes[(int) $a->rec_employee_id] = 'Hinweis';
+                $c->saveNote((int) $a->rec_employee_id);
+                $this->assertSame('Hinweis', RecDispoAssignment::find($a->id)->individual_note);
+            }
+            $this->assertCount(2, $push->hinweise);
+
+            // Anhang direkt an der Person und bearbeitete Hinweis-Fassung nutzen denselben Weg (an der Quelle).
+            $src = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Livewire/Dispo/Events/Show.php');
+            $this->assertMatchesRegularExpression('/->putUpload\(\$this->eventId, \$this->attachmentEmployeeId, \$file, auth\(\)->id\(\)\);\s+\}\s+\$this->einsatzInfoHinweis\(\[\(int\) \$this->attachmentEmployeeId\]\);/', $src);
+            $this->assertStringContainsString("if (!\$this->noteVariantSilent && trim((string) \$this->noteVariantDraft) !== '') {\n            \$this->einsatzInfoHinweis(", $src, '„still“ = ohne Benachrichtigung');
+            $this->assertSame(4, substr_count($src, 'einsatzInfoHinweis('), 'Definition + genau drei Aufrufer');
+        } finally {
+            $c0->forgetInstance(\Platform\Recruiting\Services\Push\PortalPush::class);
+            unset($c0[\Platform\Recruiting\Services\Push\PortalPush::class]);
+            $c0->forgetInstance('cache');
+            unset($c0['cache']);
+            \Illuminate\Support\Facades\Cache::clearResolvedInstance('cache');
+        }
+    }
+
     public function test_info_an_crew_von_der_seite_bleibt_wie_bisher(): void
     {
         $event = $this->event();

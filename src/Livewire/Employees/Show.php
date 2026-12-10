@@ -905,6 +905,11 @@ class Show extends Component
         // Signaturlink jetzt anlegen — die Liste "Offene Vertraege" liest ihn
         // danach bei jedem Seitenaufbau, ohne selbst Token zu erzeugen.
         $new->getOrCreatePublicFormLink();
+        // Der neue Vertrag liegt jetzt zur Unterschrift im Portal — bisher erfuhr der Mitarbeiter davon nichts
+        // (Sebastian 10.12.2026). Nur wenn er wirklich unterschrieben werden kann; wirft nie.
+        if ((string) $new->status === 'sent') {
+            \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $emp->id, \Platform\Recruiting\Jobs\SendPortalPush::ART_VERTRAG);
+        }
 
         $this->reissueModalShow = false;
         $this->reissueContractId = null;
