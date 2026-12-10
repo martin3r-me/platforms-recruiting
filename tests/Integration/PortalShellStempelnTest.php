@@ -314,6 +314,16 @@ class PortalShellStempelnTest extends ZeitTestCase
         $zeile = Container::getInstance()->make(\Platform\Recruiting\Services\Zeit\PortalStempeln::class)->zeilen($ma, now())[0];
         $this->assertSame('13:45', $zeile['kommen']);
         $this->assertNull($zeile['kommen_echt']);
+
+        // Von Hand gesetzt, zufällig zur selben Minute: eine Korrektur ist kein Tipp des Mitarbeiters.
+        ZeitEintrag::query()->update(['kommen_at' => Carbon::parse('2026-10-01 13:30', 'Europe/Berlin')->utc()]);
+        $dienst = Container::getInstance()->make(\Platform\Recruiting\Services\Zeit\PortalStempeln::class);
+        $this->assertSame('13:37', $dienst->zeilen($ma, now())[0]['kommen_echt'], 'Vorflug: ohne Korrektur gilt der Tipp');
+        \Platform\Recruiting\Zeit\ZeitVerlauf::create([
+            'rec_zeit_eintrag_id' => ZeitEintrag::query()->first()->id, 'feld' => 'kommen_at', 'alt' => 'x', 'neu' => 'y',
+            'art' => 'korrektur', 'akteur_typ' => 'user', 'akteur_id' => 1, 'akteur_name' => 'Büro', 'grund' => 'Test',
+        ]);
+        $this->assertNull($dienst->zeilen($ma, now())[0]['kommen_echt']);
     }
 
     /** Der Block in der Einsatz-Karte, ohne View-Fabrik gerendert (reine Variablen-Vorlage). */
