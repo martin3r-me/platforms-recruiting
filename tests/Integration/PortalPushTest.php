@@ -13,6 +13,8 @@ use Platform\Crm\Models\CrmContactLink;
 use Platform\Recruiting\Jobs\SendPortalPush;
 use Platform\Recruiting\Models\RecEmployee;
 use Platform\Recruiting\Models\RecPushAbo;
+use Platform\Recruiting\Services\Push\PortalPushHinweis;
+use Platform\Recruiting\Services\Push\PortalPush;
 use Platform\Recruiting\Services\Push\PushAbos;
 use Platform\Recruiting\Services\Push\PushTransport;
 use Platform\Recruiting\Services\Push\WebPortalPush;
@@ -156,7 +158,7 @@ class PortalPushTest extends TestCase
 
         $this->assertSame([
             'title' => 'Benachrichtigungen sind eingeschaltet',
-            'body' => 'So melden wir uns bei neuen Einsätzen.',
+            'body' => 'So melden wir uns, wenn es etwas Neues für dich gibt.',
             'url' => '/recruiting/mitarbeiter/neu/tok-RG3?tab=jobs',
         ], $t->sendungen[0]['payload']);
     }
@@ -396,5 +398,151 @@ class PortalPushTest extends TestCase
         }
 
         return $dir;
+    }
+
+    /**
+     * Weitere Anlaesse (Sebastian 10.12.2026). Texte wörtlich: sie stehen auf dem Sperrbildschirm und nennen
+     * weder Kunde, Ort, Uhrzeit noch Dokumenttitel oder Nachweisart. Der Tipp landet im passenden Reiter.
+     */
+    public function test_hinweis_arten_text_und_reiter_exakt(): void
+    {
+        $anna = $this->employee('RG40');
+        $this->abo($anna, 'handy');
+        $erwartet = [
+            'einsatz' => ['Dein Einsatz wartet auf dich', 'Bitte schau ins Portal und bestätige ihn.', 'jobs'],
+            'einsatz_info' => ['Neue Infos zu deinem Einsatz', 'Schau ins Portal.', 'jobs'],
+            'dokument' => ['Neues Dokument für dich', 'Es liegt im Portal für dich bereit.', 'docs'],
+            'vertrag' => ['Ein Dokument wartet auf deine Unterschrift', 'Du findest es im Portal.', 'docs'],
+            'nachweis' => ['Bitte aktualisiere deine Unterlagen', 'Im Portal ist etwas für dich offen.', 'docs'],
+            'aufgaben' => ['Im Portal ist etwas für dich offen', 'Bitte ergänze deine Angaben.', 'start'],
+        ];
+        $this->assertSame(array_keys($erwartet), SendPortalPush::HINWEIS_ARTEN);
+
+        foreach ($erwartet as $art => [$titel, $text, $reiter]) {
+            $t = $this->transport('ok');
+            $this->laufen(new SendPortalPush([$anna], $art), $t);
+            $this->assertSame([[
+                'title' => $titel, 'body' => $text, 'url' => '/recruiting/mitarbeiter/neu/tok-RG40?tab=' . $reiter,
+            ]], array_column($t->sendungen, 'payload'), $art);
+            $this->assertContains($reiter, \Platform\Recruiting\Livewire\Public\PortalShell::REITER);
+        }
+    }
+
+    public function test_unbekannte_art_sendet_nichts(): void
+    {
+        $anna = $this->employee('RG41');
+        $this->abo($anna, 'handy');
+        $t = $this->transport('ok');
+
+        $this->laufen(new SendPortalPush([$anna], 'gibt-es-nicht'), $t);
+
+        $this->assertSame([], $t->sendungen);
+    }
+
+    public function test_hinweis_reiht_nur_bekannte_arten_ein_und_nur_wenn_aktiv(): void
+    {
+        $aus = $this->portalPush(true);
+        $aus->hinweis([5], 'dokument');
+        $this->assertSame([], $aus->eingereiht, 'ohne Schlüssel: nichts');
+
+        self::config(['public' => 'pub', 'private' => 'priv', 'subject' => 'mailto:hr@example.org']);
+        $push = $this->portalPush(true);
+        $push->hinweis([], 'dokument');
+        $push->hinweis([0, -3], 'dokument');
+        $push->hinweis([5], 'gibt-es-nicht');
+        $push->hinweis([5], 'probe');
+        $push->hinweis([5], 'angebote');
+        $this->assertSame([], $push->eingereiht);
+
+        $push->hinweis([5, 5, 6], 'dokument');
+        $this->assertCount(1, $push->eingereiht);
+        $this->assertSame([5, 6], $push->eingereiht[0]->employeeIds);
+        $this->assertSame('dokument', $push->eingereiht[0]->art);
+    }
+
+    private function hinweisAttrappe(bool $wirft = false): PortalPush
+    {
+        return new class($wirft) implements PortalPush {
+            /** @var list<array{0: list<int>, 1: string}> */
+            public array $hinweise = [];
+
+            public function __construct(private bool $wirft)
+            {
+            }
+
+            public function aktiv(): bool
+            {
+                return true;
+            }
+
+            public function neueAngebote(array $employeeIds): void
+            {
+            }
+
+            public function hinweis(array $employeeIds, string $art): void
+            {
+                $this->hinweise[] = [$employeeIds, $art];
+                if ($this->wirft) {
+                    throw new \RuntimeException('Push-Dienst weg');
+                }
+            }
+
+            public function probe(int $employeeId): void
+            {
+            }
+        };
+    }
+
+    public function test_helfer_ruft_den_gebundenen_dienst_und_wirft_nie(): void
+    {
+        $c = Container::getInstance();
+        try {
+            // Ohne Bindung (handgebauter Container): still nichts.
+            unset($c[PortalPush::class]);
+            PortalPushHinweis::fuer(7, 'dokument');
+
+            $push = $this->hinweisAttrappe();
+            $c->instance(PortalPush::class, $push);
+            PortalPushHinweis::fuer(7, 'dokument');
+            PortalPushHinweis::fuer(0, 'dokument');
+            $this->assertSame([[[7], 'dokument']], $push->hinweise);
+
+            // Die WhatsApp ist an der Aufrufstelle schon raus — ein Fehler hier darf den Versand nicht kippen.
+            $kaputt = $this->hinweisAttrappe(true);
+            $c->instance(PortalPush::class, $kaputt);
+            PortalPushHinweis::fuer(8, 'einsatz');
+            $this->assertCount(1, $kaputt->hinweise);
+        } finally {
+            $c->forgetInstance(PortalPush::class);
+            unset($c[PortalPush::class]);
+        }
+    }
+
+    /**
+     * Jeder Sender ruft die Benachrichtigung genau einmal, mit seiner Art, und erst NACH dem Blick auf den
+     * Meta-Status (eine abgelehnte WhatsApp löst keine Benachrichtigung aus).
+     */
+    public function test_sender_rufen_die_benachrichtigung_nach_erfolgreichem_versand(): void
+    {
+        $root = dirname(__DIR__, 2) . '/src/Services/';
+        $ruf = '\\Platform\\Recruiting\\Services\\Push\\PortalPushHinweis::fuer(';
+        foreach ([
+            'Zas/Dispo/DispoConfirmationSender.php' => ["(int) \$recipient['employee_id'], \\Platform\\Recruiting\\Jobs\\SendPortalPush::ART_EINSATZ)", "=== 'failed'"],
+            'Zas/Dispo/DispoInfoSender.php' => ["(int) \$recipient['employee_id'], \\Platform\\Recruiting\\Jobs\\SendPortalPush::ART_EINSATZ_INFO)", "=== 'failed'"],
+            'Comms/DokumentHinweisSender.php' => ['(int) $employee->id, $this->pushArt())', "=== 'failed'"],
+            'ProofReminderSender.php' => ['(int) $ma->id, \\Platform\\Recruiting\\Jobs\\SendPortalPush::ART_NACHWEIS)', "=== 'failed'"],
+            'Comms/AufgabenSender.php' => ['(int) $employee->id, \\Platform\\Recruiting\\Jobs\\SendPortalPush::ART_AUFGABEN)', "=== 'failed'"],
+        ] as $datei => [$argumente, $statusBlick]) {
+            $q = (string) file_get_contents($root . $datei);
+            $this->assertSame(1, substr_count($q, $ruf), $datei);
+            $pos = strpos($q, $ruf . $argumente);
+            $this->assertNotFalse($pos, $datei . ': Art/Empfänger');
+            $status = strrpos(substr($q, 0, $pos), $statusBlick);
+            $this->assertNotFalse($status, $datei . ': der Status-Blick steht vor der Benachrichtigung');
+        }
+        $dok = new \ReflectionMethod(\Platform\Recruiting\Services\Comms\DokumentHinweisSender::class, 'pushArt');
+        $this->assertSame('dokument', $dok->invoke(new \Platform\Recruiting\Services\Comms\DokumentHinweisSender()));
+        $vertrag = new \ReflectionMethod(\Platform\Recruiting\Services\Comms\VertragHinweisSender::class, 'pushArt');
+        $this->assertSame('vertrag', $vertrag->invoke(new \Platform\Recruiting\Services\Comms\VertragHinweisSender()));
     }
 }

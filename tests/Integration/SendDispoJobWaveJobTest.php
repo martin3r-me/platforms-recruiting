@@ -502,6 +502,7 @@ class SendDispoJobWaveJobTest extends TestCase
                     throw new \RuntimeException('Push-Dienst weg');
                 }
             }
+            public function hinweis(array $employeeIds, string $art): void {}
             public function probe(int $employeeId): void {}
         };
         Container::getInstance()->instance(PortalPush::class, $push);

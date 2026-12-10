@@ -74,6 +74,8 @@ class DispoInfoSender
                     continue;
                 }
                 $sent++;
+                // Zusaetzlich zur WhatsApp eine Benachrichtigung ins Portal (wirft nie).
+                \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $recipient['employee_id'], \Platform\Recruiting\Jobs\SendPortalPush::ART_EINSATZ_INFO);
             } catch (\Throwable $e) {
                 $failed[] = ['employee_id' => $recipient['employee_id'], 'error' => $e->getMessage()];
             }

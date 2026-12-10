@@ -148,7 +148,16 @@ class DokumentHinweisSender
             return self::STATUS_FAILED;
         }
 
+        // Zusaetzlich zur WhatsApp eine Benachrichtigung ins Portal (wirft nie).
+        \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $employee->id, $this->pushArt());
+
         return self::STATUS_SENT;
+    }
+
+    /** Art der Portal-Benachrichtigung zu diesem Hinweis (VertragHinweisSender: Vertrag). */
+    protected function pushArt(): string
+    {
+        return \Platform\Recruiting\Jobs\SendPortalPush::ART_DOKUMENT;
     }
 
     /**

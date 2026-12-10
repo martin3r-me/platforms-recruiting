@@ -185,6 +185,58 @@ final class DokumentHinweisSenderTest extends TestCase
         $this->assertSame(DokumentHinweisSender::STATUS_FAILED, (new DokumentHinweisSender())->sende($this->mitarbeiter()));
     }
 
+    /**
+     * Sebastian 10.12.2026: zusätzlich zur WhatsApp eine Benachrichtigung ins Portal — nur wenn die WhatsApp
+     * wirklich rausging, und ein Fehler des Push-Dienstes kippt den Versand nicht.
+     */
+    public function test_benachrichtigung_nur_nach_erfolgreicher_whatsapp(): void
+    {
+        $push = new class implements \Platform\Recruiting\Services\Push\PortalPush {
+            public array $hinweise = [];
+            public bool $wirft = false;
+            public function aktiv(): bool { return true; }
+            public function neueAngebote(array $employeeIds): void {}
+            public function hinweis(array $employeeIds, string $art): void
+            {
+                $this->hinweise[] = [$employeeIds, $art];
+                if ($this->wirft) {
+                    throw new \RuntimeException('Push-Dienst weg');
+                }
+            }
+            public function probe(int $employeeId): void {}
+        };
+        $c = Container::getInstance();
+        $c->instance(\Platform\Recruiting\Services\Push\PortalPush::class, $push);
+        try {
+            $ma = $this->mitarbeiter();
+            $this->assertSame(DokumentHinweisSender::STATUS_SENT, (new DokumentHinweisSender())->sende($ma));
+            $this->assertSame([[[(int) $ma->id], 'dokument']], $push->hinweise);
+
+            // Vertrag: eigene Art.
+            $push->hinweise = [];
+            $this->assertSame(DokumentHinweisSender::STATUS_SENT, (new \Platform\Recruiting\Services\Comms\VertragHinweisSender())->sende($ma));
+            $this->assertSame([[[(int) $ma->id], 'vertrag']], $push->hinweise);
+
+            // Push-Dienst wirft: die WhatsApp ist raus, der Versand bleibt „gesendet“.
+            $push->hinweise = [];
+            $push->wirft = true;
+            $this->assertSame(DokumentHinweisSender::STATUS_SENT, (new DokumentHinweisSender())->sende($ma));
+            $this->assertCount(1, $push->hinweise);
+            $push->wirft = false;
+
+            // Kein Versand → keine Benachrichtigung: altes Portal, inaktiv, von Meta abgelehnt.
+            $push->hinweise = [];
+            (new DokumentHinweisSender())->sende($this->mitarbeiter(['portal_v2_since' => null]));
+            (new DokumentHinweisSender())->sende($this->mitarbeiter(['is_active' => false]));
+            $this->meta->lehntAb();
+            $this->assertSame(DokumentHinweisSender::STATUS_FAILED, (new DokumentHinweisSender())->sende($ma));
+            $this->assertSame([], $push->hinweise);
+        } finally {
+            $c->forgetInstance(\Platform\Recruiting\Services\Push\PortalPush::class);
+            unset($c[\Platform\Recruiting\Services\Push\PortalPush::class]);
+        }
+    }
+
     private function mitarbeiter(array $set = []): RecEmployee
     {
         $id = (int) DB::table('rec_employees')->insertGetId(array_merge([

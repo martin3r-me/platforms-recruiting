@@ -32,8 +32,8 @@
     $appSchritt1 = $duzen ? 'Tippe auf das „Teilen“-Symbol' : 'Tippen Sie auf das „Teilen“-Symbol';
     $appSchritt2 = $duzen ? 'Wähle „Zum Home-Bildschirm“.' : 'Wählen Sie „Zum Home-Bildschirm“.';
     $pushText = $duzen
-        ? 'Wir sagen dir Bescheid, sobald es neue Einsätze für dich gibt.'
-        : 'Wir sagen Ihnen Bescheid, sobald es neue Einsätze für Sie gibt.';
+        ? 'Wir sagen dir Bescheid, sobald es neue Einsätze, Änderungen an deinem Einsatz oder etwas Neues im Portal für dich gibt.'
+        : 'Wir sagen Ihnen Bescheid, sobald es neue Einsätze, Änderungen an Ihrem Einsatz oder etwas Neues im Portal für Sie gibt.';
     $pushAbgelehntText = $duzen
         ? 'Benachrichtigungen sind auf diesem Gerät blockiert. Du kannst sie in den Einstellungen des Browsers wieder erlauben.'
         : 'Benachrichtigungen sind auf diesem Gerät blockiert. Sie können sie in den Einstellungen des Browsers wieder erlauben.';

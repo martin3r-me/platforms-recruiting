@@ -27,6 +27,15 @@ class WebPortalPush implements PortalPush
         $this->einreihen(new SendPortalPush($ids, SendPortalPush::ART_ANGEBOTE));
     }
 
+    public function hinweis(array $employeeIds, string $art): void
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $employeeIds), fn (int $id) => $id > 0)));
+        if ($ids === [] || !in_array($art, SendPortalPush::HINWEIS_ARTEN, true) || !$this->aktiv()) {
+            return;
+        }
+        $this->einreihen(new SendPortalPush($ids, $art));
+    }
+
     public function probe(int $employeeId): void
     {
         if ($employeeId <= 0 || !$this->aktiv()) {

@@ -197,6 +197,8 @@ class DispoConfirmationSender
                     ]);
                 }
                 $sent++;
+                // Zusaetzlich zur WhatsApp eine Benachrichtigung ins Portal (wirft nie).
+                \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $recipient['employee_id'], \Platform\Recruiting\Jobs\SendPortalPush::ART_EINSATZ);
             } catch (\Throwable $e) {
                 Log::warning('Dispo-Bestaetigung: Versand fehlgeschlagen', [
                     'event_id' => $event->id, 'employee_id' => $recipient['employee_id'], 'error' => $e->getMessage(),

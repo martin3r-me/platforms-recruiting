@@ -78,6 +78,10 @@ class PortalPushAboTest extends TestCase
             {
             }
 
+            public function hinweis(array $employeeIds, string $art): void
+            {
+            }
+
             public function probe(int $employeeId): void
             {
                 $this->proben[] = $employeeId;

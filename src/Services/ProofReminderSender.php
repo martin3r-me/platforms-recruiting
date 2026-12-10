@@ -211,6 +211,9 @@ final class ProofReminderSender
             $eintrag
         );
 
+        // Zusaetzlich zur WhatsApp eine Benachrichtigung ins Portal (wirft nie).
+        \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $ma->id, \Platform\Recruiting\Jobs\SendPortalPush::ART_NACHWEIS);
+
         return $this->finish($ma, $eintrag, ['status' => self::STATUS_SENT, 'error' => null]);
     }
 

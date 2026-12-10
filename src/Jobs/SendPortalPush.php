@@ -16,7 +16,7 @@ use Platform\Recruiting\Services\Zas\Dispo\DispoIdentityResolver;
 /**
  * Push ans Mitarbeiter-Portal (Spec Jobs anbieten 6.7, Markus 13.11.2026).
  * Je Person alle Abos ihrer Identitaets-Gruppe (Ankerwechsel verliert kein Geraet).
- * Text ohne Kunde, Ort oder Uhrzeit — er steht auf dem Sperrbildschirm.
+ * Text ohne Kunde, Ort, Uhrzeit, Dokumenttitel oder Nachweisart — er steht auf dem Sperrbildschirm.
  * Wirft nie: ein Push-Fehler darf nichts anderes beruehren.
  */
 class SendPortalPush implements ShouldQueue
@@ -25,10 +25,37 @@ class SendPortalPush implements ShouldQueue
 
     public const ART_ANGEBOTE = 'angebote';
     public const ART_PROBE = 'probe';
+    // Weitere Anlaesse (Sebastian 10.12.2026): ZUSAETZLICH zur WhatsApp, nie statt ihr — ausgeloest genau dort,
+    // wo die WhatsApp erfolgreich rausging (PortalPushHinweis). Texte allgemein, ohne Einzelheiten.
+    public const ART_EINSATZ = 'einsatz';
+    public const ART_EINSATZ_INFO = 'einsatz_info';
+    public const ART_DOKUMENT = 'dokument';
+    public const ART_VERTRAG = 'vertrag';
+    public const ART_NACHWEIS = 'nachweis';
+    public const ART_AUFGABEN = 'aufgaben';
+
+    /** Arten, die PortalPush::hinweis() annimmt. */
+    public const HINWEIS_ARTEN = [
+        self::ART_EINSATZ, self::ART_EINSATZ_INFO, self::ART_DOKUMENT, self::ART_VERTRAG, self::ART_NACHWEIS, self::ART_AUFGABEN,
+    ];
 
     private const TEXTE = [
         self::ART_ANGEBOTE => ['title' => 'Neue Einsätze für dich', 'body' => 'Schau ins Portal und sag zu.'],
-        self::ART_PROBE => ['title' => 'Benachrichtigungen sind eingeschaltet', 'body' => 'So melden wir uns bei neuen Einsätzen.'],
+        self::ART_PROBE => ['title' => 'Benachrichtigungen sind eingeschaltet', 'body' => 'So melden wir uns, wenn es etwas Neues für dich gibt.'],
+        self::ART_EINSATZ => ['title' => 'Dein Einsatz wartet auf dich', 'body' => 'Bitte schau ins Portal und bestätige ihn.'],
+        self::ART_EINSATZ_INFO => ['title' => 'Neue Infos zu deinem Einsatz', 'body' => 'Schau ins Portal.'],
+        self::ART_DOKUMENT => ['title' => 'Neues Dokument für dich', 'body' => 'Es liegt im Portal für dich bereit.'],
+        self::ART_VERTRAG => ['title' => 'Ein Dokument wartet auf deine Unterschrift', 'body' => 'Du findest es im Portal.'],
+        self::ART_NACHWEIS => ['title' => 'Bitte aktualisiere deine Unterlagen', 'body' => 'Im Portal ist etwas für dich offen.'],
+        self::ART_AUFGABEN => ['title' => 'Im Portal ist etwas für dich offen', 'body' => 'Bitte ergänze deine Angaben.'],
+    ];
+
+    /** Reiter, in dem der Tipp auf die Benachrichtigung landet (PortalShell::REITER); sonst „Einsätze“. */
+    private const REITER = [
+        self::ART_DOKUMENT => 'docs',
+        self::ART_VERTRAG => 'docs',
+        self::ART_NACHWEIS => 'docs',
+        self::ART_AUFGABEN => 'start',
     ];
 
     public int $tries = 1;
@@ -75,7 +102,7 @@ class SendPortalPush implements ShouldQueue
             if ($token === '') {
                 continue;
             }
-            $payload = $text + ['url' => '/recruiting/mitarbeiter/neu/' . rawurlencode($token) . '?tab=jobs'];
+            $payload = $text + ['url' => '/recruiting/mitarbeiter/neu/' . rawurlencode($token) . '?tab=' . (self::REITER[$this->art] ?? 'jobs')];
 
             try {
                 $ergebnis = $transport->senden($abo, $payload);

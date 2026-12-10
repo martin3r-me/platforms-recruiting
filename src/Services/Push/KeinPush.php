@@ -14,6 +14,10 @@ final class KeinPush implements PortalPush
     {
     }
 
+    public function hinweis(array $employeeIds, string $art): void
+    {
+    }
+
     public function probe(int $employeeId): void
     {
     }

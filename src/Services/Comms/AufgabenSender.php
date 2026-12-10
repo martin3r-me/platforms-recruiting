@@ -384,6 +384,9 @@ final class AufgabenSender
         // fehlgeschlagen gemeldet.
         $this->letzteNachrichtId = isset($nachricht->id) ? (int) $nachricht->id : null;
 
+        // Zusaetzlich zur WhatsApp eine Benachrichtigung ins Portal (wirft nie).
+        \Platform\Recruiting\Services\Push\PortalPushHinweis::fuer((int) $employee->id, \Platform\Recruiting\Jobs\SendPortalPush::ART_AUFGABEN);
+
         return self::STATUS_SENT;
     }
 
