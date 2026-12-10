@@ -353,7 +353,7 @@ class PortalShellStempelnTest extends ZeitTestCase
         $drin = $this->einsatzBlock($this->zeile(['kann_gehen' => true]), true, 'Hat geklappt.');
         $this->assertStringContainsString('Eingecheckt um 13:52', $drin);
         $this->assertStringContainsString('$wire.$parent.stempelGehen(5) }"', $drin);
-        $this->assertStringContainsString("if (confirm(&#039;Jetzt auschecken?", str_replace("'", '&#039;', $drin));
+        $this->assertStringContainsString("@click=\"if (confirm('Jetzt auschecken? Danach kannst du dich für diesen Einsatz nicht wieder einchecken.')) {", $drin);
         $echt = $this->einsatzBlock($this->zeile(['kommen' => '13:30', 'kommen_echt' => '13:37']));
         $this->assertStringContainsString('Eingecheckt um 13:37', $echt);
         $this->assertStringNotContainsString('13:30', $echt);

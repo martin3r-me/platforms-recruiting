@@ -41,7 +41,7 @@ class PortalStempeln
     }
 
     /**
-     * @return list<array{assignment_id:int,name:string,tag:string,soll:string,zustand:string,kommen:?string,gehen:?string,pause:?int,arbeitszeit:?string,kann_kommen:bool,kann_gehen:bool,fenster_vorbei:bool,heute:bool,nur_teamleiter:bool,ende_vorbei:bool,event_id:?int}>
+     * @return list<array{assignment_id:int,name:string,tag:string,soll:string,zustand:string,kommen:?string,gehen:?string,pause:?int,arbeitszeit:?string,kann_kommen:bool,kann_gehen:bool,fenster_vorbei:bool,heute:bool,nur_teamleiter:bool,ende_vorbei:bool,event_id:?int,kommen_echt:?string}>
      */
     public function zeilen(RecEmployee $angemeldet, \DateTimeInterface $jetzt): array
     {
@@ -320,10 +320,6 @@ class PortalStempeln
     }
 
     /**
-     * $nurTeamleiter (Haken an der Veranstaltung): der Mitarbeiter sieht nur die erfassten Zeiten, kein Knopf.
-     * ende_vorbei: eingecheckt, die geplante Schicht ist vorbei, Auschecken geht noch — die Kachel erinnert daran.
-     */
-    /**
      * Die echte Uhrzeit des Eincheckens (Sebastian 10.12.2026: angezeigt wird die echte Zeit, gerundet wird im
      * Hintergrund). Gespeichert ist nur die gerundete Zeit; die echte ist der Zeitpunkt der Verlaufszeile des
      * Stempels (siehe Stempeluhr). Null, wenn das Kommen zuletzt von Hand gesetzt wurde oder die Verlaufszeile
@@ -345,7 +341,11 @@ class PortalStempeln
                 return null;
             }
             // Gegenprobe: der Tipp muss gerundet genau die gespeicherte Zeit ergeben (sonst z. B. nachgetragen).
-            if ($this->regeln->runde($v->created_at)->getTimestamp() !== $e->kommen_at->getTimestamp()) {
+            // Die Verlaufszeile entsteht einen Augenblick NACH dem Stempel-Zeitpunkt: liegt dazwischen genau die
+            // Rundungsgrenze, passt die Sekunde davor.
+            $soll = $e->kommen_at->getTimestamp();
+            $tipp = \Carbon\CarbonImmutable::instance($v->created_at);
+            if ($this->regeln->runde($tipp)->getTimestamp() !== $soll && $this->regeln->runde($tipp->subSecond())->getTimestamp() !== $soll) {
                 return null;
             }
 
@@ -355,6 +355,10 @@ class PortalStempeln
         }
     }
 
+    /**
+     * $nurTeamleiter (Haken an der Veranstaltung): der Mitarbeiter sieht nur die erfassten Zeiten, kein Knopf.
+     * ende_vorbei: eingecheckt, die geplante Schicht ist vorbei, Auschecken geht noch — die Kachel erinnert daran.
+     */
     private function zeile(int $id, ?string $veranstaltung, ZeitBezug $bezug, ?ZeitEintrag $e, ?CarbonImmutable $spaet, CarbonImmutable $jetzt, bool $imFenster, bool $nurTeamleiter = false): array
     {
         $zustand = $e?->zustand() ?? 'offen';
