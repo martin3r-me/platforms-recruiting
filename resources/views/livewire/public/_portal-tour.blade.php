@@ -18,14 +18,25 @@
     das der äußere Zustand hört.
 --}}
 @php
+    // Vorschuss (Sebastian 11.12.2026: „das vermisse ich noch“): eigener Schritt als Höhepunkt am
+    // Schluss, nur wenn der Vorschuss-Kasten überhaupt erscheint (Funktion an, Firma passt). Steht
+    // für genau eine Anstellung schon ein Betrag bereit, nennt die Tour ihn — das macht es greifbar.
+    $tourVorschuss = isset($vorschuss) && is_array($vorschuss) && $vorschuss !== [];
+    $tourVorschussBetrag = null;
+    if ($tourVorschuss) {
+        $frei = array_values(array_filter($vorschuss, static fn ($v) => ($v['hinweis'] ?? null) === null && ($v['verfuegbar'] ?? null) !== null));
+        if (count($frei) === 1 && count($vorschuss) === 1) {
+            $tourVorschussBetrag = $frei[0]['verfuegbar'] . ' € für ' . $frei[0]['monat'];
+        }
+    }
     $tourSchritte = [
         [
             'ziel' => null,
             'reiter' => null,
             'titel' => $duzen ? 'Willkommen in deinem neuen Portal' : 'Willkommen in Ihrem neuen Portal',
             'text' => $duzen
-                ? 'Wir zeigen dir kurz, wo du was findest. Dauert keine Minute.'
-                : 'Wir zeigen Ihnen kurz, wo Sie was finden. Dauert keine Minute.',
+                ? 'Wir zeigen dir kurz, wo du was findest. Dauert keine Minute.' . ($tourVorschuss ? ' Und am Ende gibt’s noch etwas Neues.' : '')
+                : 'Wir zeigen Ihnen kurz, wo Sie was finden. Dauert keine Minute.' . ($tourVorschuss ? ' Und am Ende gibt’s noch etwas Neues.' : ''),
         ],
         [
             'ziel' => 'nav',
@@ -78,6 +89,18 @@
                 ? 'Leg dir das Portal auf den Startbildschirm und schalte Benachrichtigungen ein — dann verpasst du nichts.'
                 : 'Legen Sie sich das Portal auf den Startbildschirm und schalten Sie Benachrichtigungen ein — dann verpassen Sie nichts.',
         ],
+        ...($tourVorschuss ? [[
+            // Optional nur zur Sicherheit: fehlt der Kasten im Browser doch, geht es ohne ihn weiter.
+            'ziel' => 'vorschuss',
+            'reiter' => 'start',
+            'optional' => true,
+            'neu' => true,
+            'titel' => 'Vorschuss per Klick',
+            'text' => ($duzen
+                ? 'Brauchst du zwischendurch Geld? Ist alles erledigt, was bei dir ansteht, forderst du hier einen Vorschuss auf deine geleisteten Stunden an: Betrag eingeben, „Anfordern“ tippen, fertig. Kein Anruf, kein Formular.'
+                : 'Brauchen Sie zwischendurch Geld? Ist alles erledigt, was bei Ihnen ansteht, fordern Sie hier einen Vorschuss auf Ihre geleisteten Stunden an: Betrag eingeben, „Anfordern“ tippen, fertig. Kein Anruf, kein Formular.')
+                . ($tourVorschussBetrag !== null ? ' Gerade sind bis zu ' . $tourVorschussBetrag . ' drin.' : ''),
+        ]] : []),
         [
             'ziel' => null,
             'reiter' => null,
@@ -210,9 +233,10 @@
     <div x-show="offen" style="display:none">
         {{-- Fängt jeden Tipp neben der Blase ab: während der Tour wird nichts darunter ausgelöst. --}}
         <div class="rg-tour-sperre" :class="loch === '' && 'dunkel'"></div>
-        <div class="rg-tour-loch" :class="loch === '' && 'aus'" :style="loch"></div>
+        <div class="rg-tour-loch" :class="{ aus: loch === '', glanz: !!schritt.neu }" :style="loch"></div>
 
-        <div class="rg-tour-blase" role="dialog" aria-modal="true" :aria-label="schritt.titel" :style="blase">
+        <div class="rg-tour-blase" :class="schritt.neu && 'neu'" role="dialog" aria-modal="true" :aria-label="schritt.titel" :style="blase">
+            <span class="rg-tour-plakette" x-show="schritt.neu" style="display:none">Neu</span>
             <h3 x-text="schritt.titel"></h3>
             <p x-text="schritt.text"></p>
             <div class="rg-tour-knoepfe">

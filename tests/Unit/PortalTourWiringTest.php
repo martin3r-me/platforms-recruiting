@@ -19,12 +19,13 @@ class PortalTourWiringTest extends TestCase
         return (string) file_get_contents(dirname(__DIR__, 2) . '/' . $rel);
     }
 
-    private function tour(bool $duzen, bool $tourAuto = true): string
+    /** @param list<array<string,mixed>>|null $vorschuss wie PortalShell::vorschuss() — null = Funktion aus */
+    private function tour(bool $duzen, bool $tourAuto = true, ?array $vorschuss = null): string
     {
         $compiler = new BladeCompiler(new Filesystem(), sys_get_temp_dir());
         $php = $compiler->compileString($this->quelle('resources/views/livewire/public/_portal-tour.blade.php'));
         ob_start();
-        (static function () use ($php, $duzen, $tourAuto) {
+        (static function () use ($php, $duzen, $tourAuto, $vorschuss) {
             eval('?>' . $php);
         })();
 
@@ -67,6 +68,55 @@ class PortalTourWiringTest extends TestCase
             $this->assertSame(2, substr_count($b, "data-tour=\"nav-{$reiter}\" @click=\"tab = '{$reiter}'\""), $reiter);
         }
         $this->assertStringContainsString('data-tour="app"', $this->quelle('resources/views/livewire/public/_portal-app-karte.blade.php'));
+        $this->assertStringContainsString('data-tour="vorschuss"', $this->quelle('resources/views/livewire/public/_vorschuss.blade.php'));
+    }
+
+    /** @return array<string,mixed> */
+    private static function vorschussZeile(?string $verfuegbar, ?string $hinweis = null): array
+    {
+        return ['id' => 1, 'firma' => 'MA', 'monat' => 'Dezember', 'verfuegbar' => $verfuegbar, 'hinweis' => $hinweis, 'eintraege' => []];
+    }
+
+    public function test_vorschuss_schritt_nur_wenn_der_kasten_erscheint(): void
+    {
+        foreach ([null, []] as $aus) {
+            $ziele = array_column($this->schritte($this->tour(true, true, $aus)), 'ziel');
+            $this->assertNotContains('vorschuss', $ziele);
+            $this->assertStringNotContainsString('etwas Neues', $this->schritte($this->tour(true, true, $aus))[0]['text']);
+        }
+
+        $schritte = $this->schritte($this->tour(true, true, [self::vorschussZeile('120,00')]));
+        $this->assertCount(9, $schritte);
+        // Höhepunkt am Schluss: direkt vor „Das war’s!“, auf der Startseite, mit Plakette.
+        $v = $schritte[7];
+        $this->assertSame('vorschuss', $v['ziel']);
+        $this->assertSame('start', $v['reiter']);
+        $this->assertTrue($v['neu']);
+        $this->assertTrue($v['optional']);
+        $this->assertStringContainsString('Gerade sind bis zu 120,00 € für Dezember drin.', $v['text']);
+        $this->assertStringContainsString('Und am Ende gibt’s noch etwas Neues.', $schritte[0]['text']);
+        $this->assertNull($schritte[8]['ziel']);
+    }
+
+    public function test_vorschuss_betrag_nur_wenn_eindeutig_und_frei(): void
+    {
+        $text = fn (array $vs) => $this->schritte($this->tour(false, true, $vs))[7]['text'];
+
+        $this->assertStringContainsString('Gerade sind bis zu 80,50 € für Dezember drin.', $text([self::vorschussZeile('80,50')]));
+        // Akte unvollständig / nichts verfügbar / zwei Firmen: erklären, aber keinen Betrag nennen.
+        $this->assertStringNotContainsString('Gerade sind', $text([self::vorschussZeile(null, 'Ein Vorschuss geht erst, wenn …')]));
+        $this->assertStringNotContainsString('Gerade sind', $text([self::vorschussZeile('0,40', 'Im Moment ist kein Vorschuss verfügbar.')]));
+        $this->assertStringNotContainsString('Gerade sind', $text([self::vorschussZeile('50,00'), self::vorschussZeile('70,00')]));
+        $this->assertStringContainsString('fordern Sie hier einen Vorschuss', $text([self::vorschussZeile(null, 'x')]));
+    }
+
+    public function test_neuheit_hat_plakette_und_ruhigen_glanz(): void
+    {
+        $t = $this->quelle('resources/views/livewire/public/_portal-tour.blade.php');
+        $this->assertStringContainsString('<span class="rg-tour-plakette" x-show="schritt.neu"', $t);
+        $this->assertStringContainsString("glanz: !!schritt.neu", $t);
+        $css = $this->quelle('resources/views/layouts/portal.blade.php');
+        $this->assertMatchesRegularExpression('/prefers-reduced-motion: reduce\)\s*\{[^}]*\}[^}]*\.rg-tour-loch\.glanz \{ animation: none \}/', $css);
     }
 
     public function test_jedes_ziel_der_tour_gibt_es_und_reiter_sind_gueltig(): void
@@ -90,12 +140,22 @@ class PortalTourWiringTest extends TestCase
         // Nur die App-Karte darf fehlen (läuft schon als App) — alle anderen Ziele gibt es immer.
         $optional = array_values(array_filter($schritte, static fn ($s) => !empty($s['optional'])));
         $this->assertSame(['app'], array_column($optional, 'ziel'));
+        $mitVorschuss = $this->schritte($this->tour(true, true, [self::vorschussZeile('10,00')]));
+        $optional = array_values(array_filter($mitVorschuss, static fn ($s) => !empty($s['optional'])));
+        $this->assertSame(['app', 'vorschuss'], array_column($optional, 'ziel'));
+        $markup .= $this->quelle('resources/views/livewire/public/_vorschuss.blade.php');
+        foreach ($mitVorschuss as $s) {
+            if ($s['ziel'] !== null) {
+                $this->assertStringContainsString('data-tour="' . $s['ziel'] . '"', $markup, $s['ziel']);
+            }
+        }
     }
 
     public function test_duzen_und_siezen(): void
     {
-        $du = implode(' ', array_column($this->schritte($this->tour(true)), 'text'));
-        $sie = implode(' ', array_column($this->schritte($this->tour(false)), 'text'));
+        $vs = [self::vorschussZeile('20,00')];
+        $du = implode(' ', array_column($this->schritte($this->tour(true, true, $vs)), 'text'));
+        $sie = implode(' ', array_column($this->schritte($this->tour(false, true, $vs)), 'text'));
 
         $this->assertStringContainsString('Wir zeigen dir kurz', $du);
         $this->assertStringContainsString('Wir zeigen Ihnen kurz', $sie);

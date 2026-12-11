@@ -417,8 +417,21 @@
             border: none; background: none; padding: 9px 2px; cursor: pointer;
             font-family: var(--body); font-size: 13px; font-weight: 600; color: var(--ink-3);
         }
+        /* Neuheit (Vorschuss): Plakette in der Blase, Rahmen pulsiert sanft. */
+        .portal-body .rg-tour-blase.neu { border-top-color: var(--brand-light) }
+        .portal-body .rg-tour-plakette {
+            display: inline-block; margin: 0 0 6px; padding: 2px 9px; border-radius: 999px;
+            background: var(--brand); color: #fff; font-family: var(--body);
+            font-size: 11px; font-weight: 700; letter-spacing: .06em; text-transform: uppercase;
+        }
+        .portal-body .rg-tour-loch.glanz { animation: rg-tour-glanz 1.6s ease-in-out infinite }
+        @keyframes rg-tour-glanz {
+            0%, 100% { box-shadow: 0 0 0 9999px rgba(6, 26, 30, .62), 0 0 0 3px var(--brand-light) }
+            50% { box-shadow: 0 0 0 9999px rgba(6, 26, 30, .62), 0 0 0 7px var(--brand-light) }
+        }
         @media (prefers-reduced-motion: reduce) {
             .portal-body .rg-tour-loch { transition: none }
+            .portal-body .rg-tour-loch.glanz { animation: none }
         }
     </style>
     @endverbatim

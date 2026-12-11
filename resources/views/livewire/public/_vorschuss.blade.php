@@ -3,6 +3,8 @@
     vorschussMeldung, duzen) — kein $this-> hier. null = ausgeschaltet, dann keine Ausgabe.
 --}}
 @if ($vorschuss !== null && $vorschuss !== [])
+    {{-- data-tour: die Kurze Tour hebt den ganzen Vorschuss-Bereich hervor (Sebastian 11.12.2026). --}}
+    <div data-tour="vorschuss">
     <div class="sec-label">Vorschuss</div>
     @foreach ($vorschuss as $vs)
         <div class="card kachel" style="margin-top:11px" wire:key="vorschuss-{{ $vs['id'] }}">
@@ -29,4 +31,5 @@
     @if ($vorschussMeldung !== null)
         <p class="klein" style="margin-top:8px">{{ $vorschussMeldung }}</p>
     @endif
+    </div>
 @endif
