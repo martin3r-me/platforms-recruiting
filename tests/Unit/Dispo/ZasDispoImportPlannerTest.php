@@ -208,4 +208,81 @@ class ZasDispoImportPlannerTest extends TestCase
         $this->assertNull($b['taetigkeit_id']);
         $this->assertSame(0, $b['status_id']);
     }
+
+    /**
+     * Fund 11.12.2026 (Prod-Rohdaten, Posten 126128): unter derselben Nummer
+     * kommt eine Einzelzeile fuer einen frueheren Tag mit „Anzahl 1" VOR den
+     * Zeilen des eigentlichen Tages. Frueher gewann die erste Zeile.
+     */
+    public function test_bedarf_nimmt_den_tag_mit_der_groessten_anzahl_nicht_die_erste_zeile(): void
+    {
+        $o = ['dispoposten_id' => '126128', 'einsatz_id' => 'RG20401', 'taetigkeit' => 'Servicekräfte'];
+        $plan = $this->planner->plan([], [
+            self::dispo2Zeile($o + ['datum' => '10.11.2026', 'anzahl' => '1', 'von' => '10:00', 'bis' => '18:00']),
+            self::dispo2Zeile($o + ['datum' => '19.11.2026', 'anzahl' => '28', 'von' => '16:30', 'bis' => '01:00']),
+            self::dispo2Zeile($o + ['datum' => '19.11.2026', 'anzahl' => '28', 'von' => '15:00', 'bis' => '01:00']),
+            self::dispo2Zeile($o + ['datum' => '09.12.2026', 'anzahl' => '1', 'von' => '09:00', 'bis' => '12:00']),
+        ], [], '2026-11-01');
+
+        $this->assertCount(1, $plan['bedarfe']);
+        $b = $plan['bedarfe']['126128'];
+        $this->assertSame('2026-11-19', $b['datum']);
+        $this->assertSame(28, $b['anzahl']);
+        $this->assertSame(
+            [['von' => '15:00', 'bis' => '01:00'], ['von' => '16:30', 'bis' => '01:00']],
+            $b['zeiten'],
+            'Zeiten nur vom Haupttag — die Uhrzeiten der Einzelzeilen gehoeren nicht dazu',
+        );
+        $this->assertSame('15:00', $b['von']);
+        $this->assertSame(1, $plan['stats']['bedarfe_mit_mehreren_tagen']);
+    }
+
+    /** Taetigkeit und Status kommen ebenfalls vom Haupttag, nicht von der Einzelzeile davor. */
+    public function test_bedarf_taetigkeit_und_status_vom_haupttag(): void
+    {
+        $o = ['dispoposten_id' => '125240', 'einsatz_id' => 'RG20252'];
+        $plan = $this->planner->plan([], [
+            self::dispo2Zeile($o + ['datum' => '08.11.2026', 'anzahl' => '1', 'taetigkeit' => 'Teamleitung', 'taetigk_id' => 'RG1', 'status_id' => '3']),
+            self::dispo2Zeile($o + ['datum' => '13.11.2026', 'anzahl' => '18', 'taetigkeit' => 'Servicekräfte', 'taetigk_id' => 'RG5', 'status_id' => '1']),
+        ], [], '2026-11-01');
+
+        $b = $plan['bedarfe']['125240'];
+        $this->assertSame('2026-11-13', $b['datum']);
+        $this->assertSame(18, $b['anzahl']);
+        $this->assertSame('Servicekräfte', $b['taetigkeit']);
+        $this->assertSame('RG5', $b['taetigkeit_id']);
+        $this->assertSame(1, $b['status_id']);
+    }
+
+    /** Gleiche Anzahl an zwei Tagen: der Tag mit mehr Zeilen, sonst der zuerst gelieferte. */
+    public function test_bedarf_bei_gleicher_anzahl_gewinnt_der_tag_mit_mehr_zeilen_sonst_der_erste(): void
+    {
+        $o = ['dispoposten_id' => '7', 'anzahl' => '1'];
+        $mehrZeilen = $this->planner->plan([], [
+            self::dispo2Zeile($o + ['datum' => '04.11.2026', 'von' => '08:00']),
+            self::dispo2Zeile($o + ['datum' => '04.12.2026', 'von' => '08:00']),
+            self::dispo2Zeile($o + ['datum' => '04.12.2026', 'von' => '09:00']),
+        ], [], '2026-11-01');
+        $this->assertSame('2026-12-04', $mehrZeilen['bedarfe']['7']['datum']);
+
+        $gleichstand = $this->planner->plan([], [
+            self::dispo2Zeile($o + ['datum' => '04.12.2026']),
+            self::dispo2Zeile($o + ['datum' => '04.11.2026']),
+        ], [], '2026-11-01');
+        $this->assertSame('2026-12-04', $gleichstand['bedarfe']['7']['datum'], 'wie bisher: die zuerst gelieferte Zeile');
+    }
+
+    /** Der Normalfall (99 %): ein Tag je Nummer — nichts aendert sich, nichts wird gezaehlt. */
+    public function test_bedarf_mit_nur_einem_tag_zaehlt_nicht_als_mehrtaegig(): void
+    {
+        $plan = $this->planner->plan([], [
+            self::dispo2Zeile(['von' => '08:45']),
+            self::dispo2Zeile(['von' => '08:30']),
+            self::dispo2Zeile(['dispoposten_id' => '55', 'datum' => '15.09.2026', 'anzahl' => '4']),
+        ], [], '2026-09-01');
+
+        $this->assertSame(0, $plan['stats']['bedarfe_mit_mehreren_tagen']);
+        $this->assertSame(['120988', '55'], array_map('strval', array_keys($plan['bedarfe'])), 'Reihenfolge wie geliefert');
+        $this->assertSame(4, $plan['bedarfe']['55']['anzahl']);
+    }
 }

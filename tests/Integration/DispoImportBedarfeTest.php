@@ -227,6 +227,34 @@ final class DispoImportBedarfeTest extends TestCase
     // -----------------------------------------------------------------
 
     /** @return array{0:string,1:string,2:string,3:string,4:string,5:int} */
+    /**
+     * Fund 11.12.2026: ein Posten war bei uns mit dem Tag und der Anzahl einer
+     * Einzelzeile gespeichert (10.11., Anzahl 1). Die naechste Lieferung stellt
+     * ihn von selbst auf den Haupttag (19.11., Anzahl 28) — ohne Nacharbeit.
+     */
+    public function test_falsch_gespeicherter_posten_wird_von_der_naechsten_lieferung_berichtigt(): void
+    {
+        $this->importiere([self::bedarf('126128', '10.11.2026', 'Servicekräfte', '10:00', '18:00', 1)]);
+        $alt = \Platform\Recruiting\Models\RecDispoBedarf::where('dispoposten_id', '126128')->firstOrFail();
+        $this->assertSame(1, (int) $alt->anzahl);
+
+        $z = $this->importiere([
+            self::bedarf('126128', '10.11.2026', 'Servicekräfte', '10:00', '18:00', 1),
+            self::bedarf('126128', '19.11.2026', 'Servicekräfte', '16:30', '01:00', 28),
+            self::bedarf('126128', '19.11.2026', 'Servicekräfte', '15:00', '01:00', 28),
+            self::bedarf('126128', '09.12.2026', 'Servicekräfte', '09:00', '12:00', 1),
+        ]);
+
+        $this->assertSame(1, $z['bedarfe_updated']);
+        $this->assertSame(0, $z['bedarfe_created']);
+        $this->assertSame(1, \Platform\Recruiting\Models\RecDispoBedarf::count(), 'weiter ein Datensatz je Nummer');
+        $neu = $alt->fresh();
+        $this->assertSame('2026-11-19', \Illuminate\Support\Carbon::parse($neu->datum)->toDateString());
+        $this->assertSame(28, (int) $neu->anzahl);
+        $this->assertSame('15:00', substr((string) $neu->von, 0, 5));
+        $this->assertCount(2, $neu->zeiten);
+    }
+
     private static function bedarf(string $posten, string $datum, string $taet, string $von, string $bis, int $anzahl): array
     {
         return [$posten, $datum, $taet, $von, $bis, $anzahl];

@@ -117,9 +117,17 @@ class ZasDispoImportPlanner
         }
 
         // --- Bedarfe aus {Dispo2} (Spec 2026-10-29): ein Eintrag je Dispoposten,
-        // mehrere Zeilen derselben Nummer = Zeitvarianten; anzahl aus der ersten.
-        $bedarfe = [];
+        // mehrere Zeilen derselben Nummer = Zeitvarianten.
+        // Fund 11.12.2026 (Prod-Rohdaten): ZAS liefert unter derselben Nummer
+        // vereinzelt Zeilen fuer einen ANDEREN Tag mit „Anzahl 1" (z. B. 126128:
+        // 10.11. Anzahl 1, 19.11. Anzahl 28, 09.12. Anzahl 1). Frueher gewann die
+        // erste Zeile — Tag und Anzahl des Bedarfs waren dann falsch. Jetzt gilt der
+        // Haupttag: der Tag mit der groessten Anzahl (bei Gleichstand der mit mehr
+        // Zeilen, dann der zuerst gelieferte). Zeiten, Taetigkeit und Status kommen
+        // nur von Zeilen dieses Tages.
+        $zeilenJePosten = [];
         $stats['skipped_bedarf_rows'] = 0;
+        $stats['bedarfe_mit_mehreren_tagen'] = 0;
         foreach ($dispo2Rows as $row) {
             $posten = trim($row['dispoposten_id'] ?? '');
             $ref = trim($row['einsatz_id'] ?? '');
@@ -128,29 +136,61 @@ class ZasDispoImportPlanner
                 $stats['skipped_bedarf_rows']++;
                 continue;
             }
-            $von = ZasDispoFieldParser::time($row['von'] ?? null) ?? '';
-            $bis = ZasDispoFieldParser::time($row['bis'] ?? null) ?? '';
-
-            // Numerische Schluessel macht PHP zu int (siehe ds_ref-Hotfix 22.10.);
-            // der Importer nimmt deshalb NUR dieses Feld, nie den Schluessel.
-            $b = $bedarfe[$posten] ?? [
-                'dispoposten_id' => $posten,
-                'einsatz_ref'   => $ref,
-                'datum'         => $datum,
-                'von'           => $von,
-                'bis'           => $bis,
-                'zeiten'        => [],
-                'taetigkeit'    => ZasDispoFieldParser::text($row['taetigkeit'] ?? null) ?? '',
-                'taetigkeit_id' => ZasDispoFieldParser::text($row['taetigk_id'] ?? null),
-                'anzahl'        => max(0, ZasDispoFieldParser::int($row['anzahl'] ?? null) ?? 0),
-                'status_id'     => ZasDispoFieldParser::int($row['status_id'] ?? null) ?? 0,
+            $zeilenJePosten[$posten][] = [
+                'posten' => $posten,
+                'ref'    => $ref,
+                'datum'  => $datum,
+                'von'    => ZasDispoFieldParser::time($row['von'] ?? null) ?? '',
+                'bis'    => ZasDispoFieldParser::time($row['bis'] ?? null) ?? '',
+                'anzahl' => max(0, ZasDispoFieldParser::int($row['anzahl'] ?? null) ?? 0),
+                'row'    => $row,
             ];
-            if ($von !== '' || $bis !== '') {
-                $b['zeiten'][$von . '|' . $bis] = ['von' => $von, 'bis' => $bis];
-            }
-            $bedarfe[$posten] = $b;
         }
-        foreach ($bedarfe as $posten => $b) {
+
+        $bedarfe = [];
+        foreach ($zeilenJePosten as $zeilen) {
+            // Je Tag: groesste Anzahl, Zeilenzahl, Reihenfolge des ersten Auftretens.
+            $tage = [];
+            foreach ($zeilen as $i => $z) {
+                $t = $tage[$z['datum']] ?? ['anzahl' => 0, 'zeilen' => 0, 'erst' => $i];
+                $t['anzahl'] = max($t['anzahl'], $z['anzahl']);
+                $t['zeilen']++;
+                $tage[$z['datum']] = $t;
+            }
+            if (count($tage) > 1) {
+                $stats['bedarfe_mit_mehreren_tagen']++;
+            }
+            $haupttag = null;
+            foreach ($tage as $datum => $t) {
+                if ($haupttag === null
+                    || [$t['anzahl'], $t['zeilen'], -$t['erst']] > [$tage[$haupttag]['anzahl'], $tage[$haupttag]['zeilen'], -$tage[$haupttag]['erst']]) {
+                    $haupttag = $datum;
+                }
+            }
+
+            $b = null;
+            foreach ($zeilen as $z) {
+                if ($z['datum'] !== $haupttag) {
+                    continue;
+                }
+                // Numerische Schluessel macht PHP zu int (siehe ds_ref-Hotfix 22.10.);
+                // der Importer nimmt deshalb NUR dieses Feld, nie den Schluessel.
+                $b ??= [
+                    'dispoposten_id' => $z['posten'],
+                    'einsatz_ref'   => $z['ref'],
+                    'datum'         => $z['datum'],
+                    'von'           => $z['von'],
+                    'bis'           => $z['bis'],
+                    'zeiten'        => [],
+                    'taetigkeit'    => ZasDispoFieldParser::text($z['row']['taetigkeit'] ?? null) ?? '',
+                    'taetigkeit_id' => ZasDispoFieldParser::text($z['row']['taetigk_id'] ?? null),
+                    'anzahl'        => $tage[$haupttag]['anzahl'],
+                    'status_id'     => ZasDispoFieldParser::int($z['row']['status_id'] ?? null) ?? 0,
+                ];
+                if ($z['von'] !== '' || $z['bis'] !== '') {
+                    $b['zeiten'][$z['von'] . '|' . $z['bis']] = ['von' => $z['von'], 'bis' => $z['bis']];
+                }
+            }
             $zeiten = array_values($b['zeiten']);
             usort($zeiten, fn ($x, $y) => [$x['von'], $x['bis']] <=> [$y['von'], $y['bis']]);
             $b['zeiten'] = $zeiten;
@@ -158,7 +198,7 @@ class ZasDispoImportPlanner
                 $b['von'] = $zeiten[0]['von'];
                 $b['bis'] = $zeiten[0]['bis'];
             }
-            $bedarfe[$posten] = $b;
+            $bedarfe[$b['dispoposten_id']] = $b;
         }
 
         $stats['events'] = count($events);
