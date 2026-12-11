@@ -57,9 +57,12 @@ final class PortalTourFreigeben extends Command
         }
 
         if ($alle) {
+            // Sammellauf: wer schon freigeschaltet ist (Pilot), behaelt sein
+            // "gesehen" und bekommt die Tour nicht ein zweites Mal (Review 11.12.).
             $ziel = DB::table('rec_employees')
                 ->where('is_active', true)
                 ->whereNotNull('portal_v2_since')
+                ->when(!$aus, fn ($q) => $q->whereNull('portal_tour_freigegeben_at'))
                 ->when($this->option('team') !== null, fn ($q) => $q->where('team_id', (int) $this->option('team')))
                 ->orderBy('id')
                 ->pluck('id')

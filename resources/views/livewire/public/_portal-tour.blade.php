@@ -134,11 +134,12 @@
             return null;
         },
         zeige() {
-            var s = this.schritt;
+            var s = this.schritt, nr = this.i;
             if (s.reiter) { this.$dispatch('rg-tour-reiter', s.reiter); }
             // Ein Reiterwechsel blendet den Bereich 0,22 s ein (und schiebt ihn dabei) — erst danach messen.
             this.$nextTick(() => setTimeout(() => {
-                if (!this.offen) { return; }
+                // Inzwischen weitergetippt (Doppeltipp): dieser Aufruf ist überholt, der neuere misst selbst.
+                if (!this.offen || this.i !== nr) { return; }
                 var el = this.ziel(s.ziel);
                 if (s.ziel && !el) {
                     if (this.richtung < 0 && this.i > 0) { this.i--; this.zeige(); return; }

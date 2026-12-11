@@ -163,6 +163,18 @@ final class PortalTourFreigebenTest extends TestCase
         }
     }
 
+    public function test_sammellauf_laesst_schon_freigeschaltete_in_ruhe(): void
+    {
+        $pilot = $this->ma(['portal_tour_freigegeben_at' => '2026-12-11 09:00:00', 'portal_tour_gesehen_at' => '2026-12-11 09:05:00']);
+        $neu = $this->ma();
+
+        [$exit, $text] = $this->lauf(['--alle-umgestellten' => true]);
+
+        $this->assertSame(0, $exit, $text);
+        $this->assertSame('2026-12-11 09:05:00', $this->zeile($pilot)->portal_tour_gesehen_at, 'Pilot bekommt die Tour nicht noch einmal');
+        $this->assertNotNull($this->zeile($neu)->portal_tour_freigegeben_at);
+    }
+
     public function test_ohne_auswahl_oder_widerspruechlich_bricht_ab(): void
     {
         $id = $this->ma();

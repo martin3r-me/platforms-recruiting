@@ -116,7 +116,10 @@ class PortalTourWiringTest extends TestCase
         $this->assertStringNotContainsString('x-if', $t);
 
         $shell = $this->quelle('src/Livewire/Public/PortalShell.php');
-        $this->assertMatchesRegularExpression('/#\[Renderless\]\s*public function tourGesehen\(\)/', $shell);
+        // Ohne Neuaufbau nur, wenn die Sitzung noch gilt — sonst zeigt die Seite sofort die Anmeldung.
+        $this->assertMatchesRegularExpression('/public function tourGesehen\(\): void\s*\{\s*\$employee = \$this->berechtigterMitarbeiter\(\);\s*if \(\$employee === null \|\| !\$this->tourFreigegeben\) \{\s*return;\s*\}\s*\$this->skipRender\(\);/', $shell);
+        $t = $this->quelle('resources/views/livewire/public/_portal-tour.blade.php');
+        $this->assertStringContainsString('if (!this.offen || this.i !== nr) { return; }', $t, 'überholte Messung nach Doppeltipp');
         $this->assertStringContainsString('#[Locked] public bool $tourFreigegeben', $shell);
         $this->assertStringContainsString('#[Locked] public bool $tourAuto', $shell);
     }

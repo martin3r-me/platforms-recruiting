@@ -7,7 +7,6 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
-use Livewire\Attributes\Renderless;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Platform\Core\Models\CoreLookup;
@@ -2222,9 +2221,10 @@ class PortalShell extends Component
      * Die Tour wurde beendet oder übersprungen: sie startet danach nicht mehr
      * von selbst — für alle Anstellungen derselben Person, sonst käme sie über
      * den zweiten Link noch einmal. Ein Fehler hier darf nichts kaputtmachen.
-     * Renderless: das Schließen der Tour soll die Seite nicht neu aufbauen.
+     * Ohne Neuaufbau (skipRender) — ausser die Sitzung ist inzwischen
+     * abgelaufen oder gesperrt: dann soll die Seite sofort Anmeldung bzw.
+     * Sperre zeigen wie bei jeder anderen Aktion (Review 11.12.).
      */
-    #[Renderless]
     public function tourGesehen(): void
     {
         $employee = $this->berechtigterMitarbeiter();
@@ -2232,6 +2232,7 @@ class PortalShell extends Component
             return;
         }
 
+        $this->skipRender();
         $this->tourAuto = false;
 
         try {
