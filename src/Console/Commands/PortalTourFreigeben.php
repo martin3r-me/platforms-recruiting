@@ -10,8 +10,11 @@ use Platform\Recruiting\Services\PersonScopeResolver;
 /**
  * Schaltet die kurze Tour durch das neue Portal frei (Sebastian 11.12.2026).
  *
- * Erst für einzelne Personen zum Ausprobieren, später für alle, die umgestellt
- * werden. Freischalten setzt "gesehen" zurück: die Tour startet beim nächsten
+ * NUR für einzelne Personen zum Ausprobieren (Sebastian 11.12.2026: die Tour
+ * wird erst angeschaut, ggf. erweitert und abgesegnet; Pilot-Leute bekommen
+ * sie vorerst nicht). Für alle ist bewusst nichts gebaut — geplant ist dann ein
+ * Hauptschalter mit der Regel „im neuen Portal und noch nie gesehen“, ohne
+ * Kopplung an recruiting:portal-umstellen. Freischalten setzt "gesehen" zurück: die Tour startet beim nächsten
  * Öffnen des Portals von selbst, einmal. Danach steht sie nur noch im Profil
  * unter "Kurze Tour ansehen". Wer keine Freigabe hat, sieht weder die Tour
  * noch den Link.
@@ -24,8 +27,6 @@ final class PortalTourFreigeben extends Command
 {
     protected $signature = 'recruiting:portal-tour
         {--ids= : Mitarbeiter-Kennungen, komma-getrennt}
-        {--alle-umgestellten : Alle aktiven Mitarbeiter auf dem neuen Portal}
-        {--team= : Nur dieses Team (mit --alle-umgestellten)}
         {--aus : Freigabe zurücknehmen (keine Tour, kein Link)}
         {--dry-run : Nur zeigen, was passieren würde}';
 
@@ -34,47 +35,22 @@ final class PortalTourFreigeben extends Command
     public function handle(): int
     {
         $aus = (bool) $this->option('aus');
-        $alle = (bool) $this->option('alle-umgestellten');
         $ids = array_values(array_filter(array_map(
             'intval',
             preg_split('/\s*,\s*/', (string) $this->option('ids'), -1, PREG_SPLIT_NO_EMPTY) ?: [],
         )));
 
-        if (!$alle && $ids === []) {
-            $this->error('Bitte --ids=… oder --alle-umgestellten angeben.');
-
-            return self::FAILURE;
-        }
-        if ($alle && $ids !== []) {
-            $this->error('--alle-umgestellten und --ids schliessen einander aus.');
-
-            return self::FAILURE;
-        }
-        if ($this->option('team') !== null && !$alle) {
-            $this->error('--team nur zusammen mit --alle-umgestellten.');
+        if ($ids === []) {
+            $this->error('Bitte --ids=… angeben.');
 
             return self::FAILURE;
         }
 
-        if ($alle) {
-            // Sammellauf: wer schon freigeschaltet ist (Pilot), behaelt sein
-            // "gesehen" und bekommt die Tour nicht ein zweites Mal (Review 11.12.).
-            $ziel = DB::table('rec_employees')
-                ->where('is_active', true)
-                ->whereNotNull('portal_v2_since')
-                ->when(!$aus, fn ($q) => $q->whereNull('portal_tour_freigegeben_at'))
-                ->when($this->option('team') !== null, fn ($q) => $q->where('team_id', (int) $this->option('team')))
-                ->orderBy('id')
-                ->pluck('id')
-                ->map(fn ($id) => (int) $id)
-                ->all();
-        } else {
-            $gefunden = DB::table('rec_employees')->whereIn('id', $ids)->pluck('id')->map(fn ($id) => (int) $id)->all();
-            foreach (array_diff($ids, $gefunden) as $fehlt) {
-                $this->warn("Mitarbeiter {$fehlt} gibt es nicht — übersprungen.");
-            }
-            $ziel = $this->mitPersonenUmfang($gefunden);
+        $gefunden = DB::table('rec_employees')->whereIn('id', $ids)->pluck('id')->map(fn ($id) => (int) $id)->all();
+        foreach (array_diff($ids, $gefunden) as $fehlt) {
+            $this->warn("Mitarbeiter {$fehlt} gibt es nicht — übersprungen.");
         }
+        $ziel = $this->mitPersonenUmfang($gefunden);
 
         if ($ziel === []) {
             $this->info('Niemand betroffen.');
