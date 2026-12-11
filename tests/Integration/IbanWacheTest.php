@@ -484,4 +484,13 @@ class IbanWacheTest extends TestCase
         $this->assertSame([1, 1, 1], $this->sender->an);
         $this->assertSame('failed', $b->fresh()->benachrichtigung);
     }
+
+    public function test_die_sammel_mail_ans_buero_laeuft_nicht_mehr_automatisch(): void
+    {
+        // Sebastian 11.12.2026: die Wechsel stehen unter Mitarbeiter → Lohnänderungen; die tägliche Mail an alle
+        // Freigeber war doppelt. Der stündliche Abgleich (Schutz der Vorschüsse) bleibt.
+        $quelle = (string) file_get_contents(dirname(__DIR__, 2) . '/src/RecruitingServiceProvider.php');
+        $this->assertStringContainsString("Schedule::command('recruiting:iban-wache')", $quelle);
+        $this->assertStringNotContainsString("Schedule::command('recruiting:iban-wache --buero')", $quelle);
+    }
 }

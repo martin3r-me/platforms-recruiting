@@ -18,7 +18,8 @@ use Platform\Recruiting\Services\Zas\Dispo\Jobs\DispoJobVersandweg;
  *
  * --buero:   zusätzlich die Wechsel seit der letzten Meldung ans Büro (Hinweis-Empfänger + Freigeber), mit
  *            Personalnummer und Maske — damit jemand jeden Wechsel sieht, auch ohne WhatsApp-Vorlage und auch
- *            für die normale Lohnzahlung (die IBAN geht an ZAS). Täglich.
+ *            für die normale Lohnzahlung (die IBAN geht an ZAS). Nur noch von Hand (11.12.2026: kein Zeitplan mehr,
+ *            die Wechsel stehen unter Mitarbeiter → Lohnänderungen).
  * --bestand: EINMAL beim Start: vorhandene IBANs als vertraut aufnehmen (nur Anstellungen ohne Beobachtung).
  *            Ein zweiter Lauf braucht --force (sonst würden neue Mitarbeiter ohne Frist vertraut).
  */
@@ -102,7 +103,7 @@ class IbanWacheLauf extends Command
             return self::SUCCESS;
         }
         $pnr = RecEmployee::query()->whereIn('id', $wechsel->pluck('rec_employee_id')->unique()->all())->pluck('personnel_number', 'id');
-        $status = ['erste' => 'vorher keine gültige IBAN', 'failed' => 'Nachricht an den Mitarbeiter gescheitert', 'sent' => 'Mitarbeiter benachrichtigt', 'offen' => 'Nachricht steht aus', 'nicht_konfiguriert' => 'keine Vorlage gewählt – Mitarbeiter NICHT benachrichtigt', 'ueberholt' => 'inzwischen erneut geändert'];
+        $status = ['erste' => 'vorher keine gültige IBAN', 'failed' => 'Nachricht an den Mitarbeiter gescheitert', 'sent' => 'Mitarbeiter benachrichtigt', 'offen' => 'Nachricht steht aus', 'nicht_konfiguriert' => 'keine Vorlage gewählt – Mitarbeiter NICHT benachrichtigt', 'ueberholt' => 'inzwischen erneut geändert', 'altes_portal' => 'noch im alten Portal – Mitarbeiter NICHT benachrichtigt'];
         $zeilen = $wechsel->map(fn (RecIbanBeobachtung $b) => sprintf('%s: %s %s seit %s (%s)%s',
             trim((string) ($pnr[$b->rec_employee_id] ?? ('Anstellung ' . $b->rec_employee_id))),
             $b->benachrichtigung === IbanWache::ERSTE ? 'erste IBAN' : 'neue IBAN', $b->iban_maske,
