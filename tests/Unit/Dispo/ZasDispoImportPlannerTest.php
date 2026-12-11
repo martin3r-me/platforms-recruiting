@@ -272,6 +272,17 @@ class ZasDispoImportPlannerTest extends TestCase
         $this->assertSame('2026-12-04', $gleichstand['bedarfe']['7']['datum'], 'wie bisher: die zuerst gelieferte Zeile');
     }
 
+    /** Weicht die Anzahl innerhalb des Haupttags ab (z. B. erste Zeile leer), gilt die groesste. */
+    public function test_bedarf_anzahl_ist_die_groesste_des_haupttags(): void
+    {
+        $plan = $this->planner->plan([], [
+            self::dispo2Zeile(['anzahl' => '', 'von' => '08:30']),
+            self::dispo2Zeile(['anzahl' => '6', 'von' => '08:45']),
+        ], [], '2026-09-01');
+
+        $this->assertSame(6, $plan['bedarfe']['120988']['anzahl']);
+    }
+
     /** Der Normalfall (99 %): ein Tag je Nummer — nichts aendert sich, nichts wird gezaehlt. */
     public function test_bedarf_mit_nur_einem_tag_zaehlt_nicht_als_mehrtaegig(): void
     {

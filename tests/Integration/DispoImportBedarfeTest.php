@@ -226,7 +226,6 @@ final class DispoImportBedarfeTest extends TestCase
 
     // -----------------------------------------------------------------
 
-    /** @return array{0:string,1:string,2:string,3:string,4:string,5:int} */
     /**
      * Fund 11.12.2026: ein Posten war bei uns mit dem Tag und der Anzahl einer
      * Einzelzeile gespeichert (10.11., Anzahl 1). Die naechste Lieferung stellt
@@ -255,6 +254,7 @@ final class DispoImportBedarfeTest extends TestCase
         $this->assertCount(2, $neu->zeiten);
     }
 
+    /** @return array{0:string,1:string,2:string,3:string,4:string,5:int} */
     private static function bedarf(string $posten, string $datum, string $taet, string $von, string $bis, int $anzahl): array
     {
         return [$posten, $datum, $taet, $von, $bis, $anzahl];
