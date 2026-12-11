@@ -37,6 +37,7 @@ class RecruitingServiceProvider extends ServiceProvider
                 \Platform\Recruiting\Console\Commands\BackfillPersons::class,
                 \Platform\Recruiting\Console\Commands\MigrateProofsFromColumns::class,
                 \Platform\Recruiting\Console\Commands\SwitchPortalVersion::class,
+                \Platform\Recruiting\Console\Commands\PortalTourFreigeben::class,
                 \Platform\Recruiting\Console\Commands\PersonendatenAbgleich::class,
                 \Platform\Recruiting\Console\Commands\NachweisdatenAbgleich::class,
                 \Platform\Recruiting\Console\Commands\IfsgBelehrungAbgleich::class,

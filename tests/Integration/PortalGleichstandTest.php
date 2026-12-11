@@ -1491,6 +1491,8 @@ final class PortalGleichstandTest extends TestCase
             'infoKastenIds' => 'nur vom Server beim Seitenaufbau gesetzt; an ihr haengt, welche Infos als gesehen gelten',
             'infoOffen'    => 'nur vom Server gesetzt (infoAufklappen), nach der Scope-Pruefung',
             'startReiter'  => 'nur in mount() aus ?tab= gesetzt, gegen PortalShell::REITER geprueft; landet in Alpine-x-data',
+            'tourFreigegeben' => 'nur in identitaetLaden() aus portal_tour_freigegeben_at; entscheidet, ob Tour und Link erscheinen und ob tourGesehen() schreibt',
+            'tourAuto'     => 'nur in identitaetLaden()/tourGesehen() gesetzt; entscheidet, ob die Tour von selbst startet',
             'stempelMeldung' => 'nur vom Server gesetzt (Stempel-Aktionen); eine Anzeige, aber nicht vom Menschen beschreibbar',
             'vorschussMeldung' => 'nur vom Server gesetzt (Vorschuss anfordern); eine Anzeige, aber nicht vom Menschen beschreibbar',
         ];

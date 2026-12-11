@@ -7,6 +7,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Locked;
 use Livewire\Attributes\On;
+use Livewire\Attributes\Renderless;
 use Livewire\Component;
 use Livewire\WithFileUploads;
 use Platform\Core\Models\CoreLookup;
@@ -192,6 +193,15 @@ class PortalShell extends Component
     #[Locked] public string $startReiter = 'start';
 
     public const REITER = ['start', 'jobs', 'docs', 'me'];
+
+    /**
+     * Kurze Tour durch das Portal (Sebastian 11.12.2026). Freigegeben per
+     * recruiting:portal-tour: dann steht im Profil „Kurze Tour ansehen“, und
+     * solange sie nicht gesehen ist, startet sie einmal von selbst ($tourAuto).
+     * #[Locked]: der Server entscheidet, nicht der Browser.
+     */
+    #[Locked] public bool $tourFreigegeben = false;
+    #[Locked] public bool $tourAuto = false;
 
     /** Request-Cache fuer lookupOptionen() -- ein Lookup wird pro Aufruf hoechstens einmal gelesen. */
     private array $lookupCache = [];
@@ -2202,6 +2212,40 @@ class PortalShell extends Component
 
         $this->displayName = $this->vorname($employee);
         $this->initialen   = $this->initialen($employee);
+
+        // Vor der Migration fehlen die Spalten: dann bleibt beides aus.
+        $this->tourFreigegeben = $employee->getAttribute('portal_tour_freigegeben_at') !== null;
+        $this->tourAuto = $this->tourFreigegeben && $employee->getAttribute('portal_tour_gesehen_at') === null;
+    }
+
+    /**
+     * Die Tour wurde beendet oder übersprungen: sie startet danach nicht mehr
+     * von selbst — für alle Anstellungen derselben Person, sonst käme sie über
+     * den zweiten Link noch einmal. Ein Fehler hier darf nichts kaputtmachen.
+     * Renderless: das Schließen der Tour soll die Seite nicht neu aufbauen.
+     */
+    #[Renderless]
+    public function tourGesehen(): void
+    {
+        $employee = $this->berechtigterMitarbeiter();
+        if ($employee === null || !$this->tourFreigegeben) {
+            return;
+        }
+
+        $this->tourAuto = false;
+
+        try {
+            $ids = app(PersonScopeResolver::class)->forEmployee($employee)['ids'];
+            $ids = array_values(array_unique(array_merge([(int) $employee->id], array_map('intval', $ids))));
+
+            DB::table('rec_employees')
+                ->whereIn('id', $ids)
+                ->whereNotNull('portal_tour_freigegeben_at')
+                ->whereNull('portal_tour_gesehen_at')
+                ->update(['portal_tour_gesehen_at' => now()]);
+        } catch (\Throwable $e) {
+            Log::warning('recruiting.portal.tour_gesehen_fehlgeschlagen', ['employee_id' => (int) $employee->id, 'exception' => $e]);
+        }
     }
 
     /**

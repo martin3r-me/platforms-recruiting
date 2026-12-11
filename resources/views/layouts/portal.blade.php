@@ -388,6 +388,38 @@
            aus den warnenden Ton mit, hier ist es eine gute Nachricht. */
         .portal-body .alert.ok { background: var(--ok-bg) }
         .portal-body .alert.ok .txt { color: var(--ok) }
+
+        /* Kurze Tour (_portal-tour, 11.12.2026). Über allem, auch über den
+           Blättern (z-index 20/21). Die Sperre fängt jeden Tipp ab; das
+           „Loch“ dunkelt mit seinem Schatten alles außer dem gezeigten
+           Element ab und lässt selbst keine Klicks durch (pointer-events). */
+        /* Die Huelle selbst nimmt keinen Platz ein (am Rechner ist .screen ein Raster). */
+        .portal-body .rg-tour { position: fixed; top: 0; left: 0; width: 0; height: 0; z-index: 40 }
+        .portal-body .rg-tour-sperre { position: fixed; inset: 0; z-index: 40; background: transparent }
+        .portal-body .rg-tour-sperre.dunkel { background: rgba(6, 26, 30, .62) }
+        .portal-body .rg-tour-loch {
+            position: fixed; z-index: 41; pointer-events: none; border-radius: 12px;
+            box-shadow: 0 0 0 9999px rgba(6, 26, 30, .62), 0 0 0 3px var(--brand-light);
+            transition: top .25s ease, left .25s ease, width .25s ease, height .25s ease;
+        }
+        .portal-body .rg-tour-loch.aus { display: none }
+        .portal-body .rg-tour-blase {
+            position: fixed; z-index: 42; background: var(--surface); color: var(--ink);
+            border-radius: var(--r-card); box-shadow: 0 6px 20px -6px rgba(0, 0, 0, .35); padding: 16px 16px 14px;
+            border-top: 3px solid var(--brand);
+        }
+        .portal-body .rg-tour-blase h3 { font-family: var(--display); font-weight: 400; font-size: 19px; margin: 0 0 6px }
+        .portal-body .rg-tour-blase p { font-size: 14.5px; line-height: 1.5; color: var(--ink-2); margin: 0 }
+        .portal-body .rg-tour-knoepfe { display: flex; align-items: center; gap: 8px; margin-top: 14px }
+        .portal-body .rg-tour-knoepfe .btn { width: auto; padding: 9px 14px }
+        .portal-body .rg-tour-luecke { flex: 1 }
+        .portal-body .rg-tour-weg {
+            border: none; background: none; padding: 9px 2px; cursor: pointer;
+            font-family: var(--body); font-size: 13px; font-weight: 600; color: var(--ink-3);
+        }
+        @media (prefers-reduced-motion: reduce) {
+            .portal-body .rg-tour-loch { transition: none }
+        }
     </style>
     @endverbatim
     @livewireStyles

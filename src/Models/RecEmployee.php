@@ -154,6 +154,9 @@ class RecEmployee extends Model
         'portal_locked_reason',
         'portal_last_seen_at',
         'portal_v2_since',
+        // Kurze Tour (11.12.2026) — geschrieben nur ueber den Query-Builder (recruiting:portal-tour, tourGesehen).
+        'portal_tour_freigegeben_at',
+        'portal_tour_gesehen_at',
         // rec_person_id bewusst NICHT hier (Ruling T3-D, Fixrunde 1 zu Task 3):
         // sonst schreibt jedes $employee->update(['rec_person_id' => ...]) per
         // Eloquent an PersonLinker vorbei — mit vollem Observer-Lauf. Die

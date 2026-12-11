@@ -44,7 +44,7 @@
         . ' iPhone: Teilen › „Zum Home-Bildschirm“. Android: Menü ⋮ › „Zum Startbildschirm hinzufügen“.';
 @endphp
 
-<div class="card kachel" style="margin-top:11px" x-cloak x-show="sichtbar"
+<div class="card kachel" style="margin-top:11px" data-tour="app" x-cloak x-show="sichtbar"
      x-data="{
         weg: false,
         alsApp: false,

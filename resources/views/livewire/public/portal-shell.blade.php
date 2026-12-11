@@ -16,7 +16,8 @@
 @endphp
 
 {{-- ?tab= (Spec 2026-11-13 §6.5, Push-Tipp): nur ein Name aus PortalShell::REITER, serverseitig geprueft. --}}
-<div class="{{ $schirm }}" x-data="{ tab: @js($startReiter) }">
+{{-- rg-tour-reiter: die kurze Tour (_portal-tour) wechselt den Reiter, den sie gerade erklaert. --}}
+<div class="{{ $schirm }}" x-data="{ tab: @js($startReiter) }" @rg-tour-reiter.window="tab = $event.detail">
 
     @if ($state !== 'verified')
 
@@ -148,21 +149,21 @@
             hatte sie zuerst fuer Deko der Praesentationsseite gehalten.
             Dieselben Bereiche, derselbe Alpine-Zustand, nur anderes Gestell.
         --}}
-        <aside class="brail">
+        <aside class="brail" data-tour="nav">
             <div class="logo">Rhein<span>Gedeck</span></div>
-            <button type="button" class="rnav" @click="tab = 'start'" :class="tab === 'start' && 'on'">
+            <button type="button" class="rnav" data-tour="nav-start" @click="tab = 'start'" :class="tab === 'start' && 'on'">
                 <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg> Start
                 @if ($offenGesamt > 0)
                     <span class="n">{{ $offenGesamt }}</span>
                 @endif
             </button>
-            <button type="button" class="rnav" @click="tab = 'jobs'" :class="tab === 'jobs' && 'on'">
+            <button type="button" class="rnav" data-tour="nav-jobs" @click="tab = 'jobs'" :class="tab === 'jobs' && 'on'">
                 <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg> Einsätze
             </button>
-            <button type="button" class="rnav" @click="tab = 'docs'" :class="tab === 'docs' && 'on'">
+            <button type="button" class="rnav" data-tour="nav-docs" @click="tab = 'docs'" :class="tab === 'docs' && 'on'">
                 <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg> Dokumente <span class="amp">&amp;</span> Infos
             </button>
-            <button type="button" class="rnav" @click="tab = 'me'" :class="tab === 'me' && 'on'">
+            <button type="button" class="rnav" data-tour="nav-me" @click="tab = 'me'" :class="tab === 'me' && 'on'">
                 <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg> Profil
             </button>
             <div class="who">
@@ -1005,14 +1006,19 @@
                     @endif
                 </div>
 
+                {{-- Kurze Tour (11.12.2026): nur fuer Freigeschaltete (recruiting:portal-tour). --}}
+                @if ($tourFreigegeben)
+                    <button type="button" class="btn" @click="$dispatch('rg-tour-start')">Kurze Tour ansehen</button>
+                @endif
+
                 <button type="button" class="btn" wire:click="logout">Abmelden</button>
             </div>
 
         </div>
 
             {{-- ---------------- REITER ---------------- --}}
-            <nav class="tabbar" role="tablist" aria-label="Portalbereiche">
-                <button class="tab" role="tab" type="button" @click="tab = 'start'"
+            <nav class="tabbar" role="tablist" aria-label="Portalbereiche" data-tour="nav">
+                <button class="tab" role="tab" type="button" data-tour="nav-start" @click="tab = 'start'"
                         :aria-selected="tab === 'start'" :class="tab === 'start' && 'on'">
                     <span class="ico">
                         <svg viewBox="0 0 24 24"><path d="M3 10.5 12 3l9 7.5"/><path d="M5 9.5V20h14V9.5"/></svg>
@@ -1021,26 +1027,30 @@
                         @endif
                     </span>Start
                 </button>
-                <button class="tab" role="tab" type="button" @click="tab = 'jobs'"
+                <button class="tab" role="tab" type="button" data-tour="nav-jobs" @click="tab = 'jobs'"
                         :aria-selected="tab === 'jobs'" :class="tab === 'jobs' && 'on'">
                     <span class="ico">
                         <svg viewBox="0 0 24 24"><rect x="3" y="5" width="18" height="16" rx="2"/><path d="M8 3v4M16 3v4M3 11h18"/></svg>
                     </span>Einsätze
                 </button>
                 {{-- Unten kurz „Dokumente“: „Dokumente & Infos“ brach am Handy in drei Zeilen um (29.10.2026). --}}
-                <button class="tab" role="tab" type="button" @click="tab = 'docs'" aria-label="Dokumente & Infos"
+                <button class="tab" role="tab" type="button" data-tour="nav-docs" @click="tab = 'docs'" aria-label="Dokumente & Infos"
                         :aria-selected="tab === 'docs'" :class="tab === 'docs' && 'on'">
                     <span class="ico">
                         <svg viewBox="0 0 24 24"><path d="M14 3H7a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2V8z"/><path d="M14 3v5h5"/></svg>
                     </span>Dokumente
                 </button>
-                <button class="tab" role="tab" type="button" @click="tab = 'me'"
+                <button class="tab" role="tab" type="button" data-tour="nav-me" @click="tab = 'me'"
                         :aria-selected="tab === 'me'" :class="tab === 'me' && 'on'">
                     <span class="ico">
                         <svg viewBox="0 0 24 24"><circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.6 3.1-6 7-6s7 2.4 7 6"/></svg>
                     </span>Profil
                 </button>
             </nav>
+
+            @if ($tourFreigegeben)
+                @include('recruiting::livewire.public._portal-tour')
+            @endif
 
             {{--
                 Upload-Formular — Ueberlagerung ueber dem ganzen Bildschirm,
