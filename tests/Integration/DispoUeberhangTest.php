@@ -256,15 +256,15 @@ class DispoUeberhangTest extends ZeitTestCase
 
     public function test_zweite_schicht_derselben_person_zaehlt_nicht_neu(): void
     {
-        $event = $this->event();
-        $this->bedarf($event, 2);
-        $this->zeiten()->jetztKommen($this->person($event, 911), $this->akteur());
-        $this->zeiten()->jetztKommen($this->person($event, 912), $this->akteur());
-        $spaet = $this->person($event, 912, ['von' => '22:00', 'bis' => '23:30']);
+        // 911 und 912 liegen im Bedarf, 913 ist die Dritte. Kommt 911 danach zur zweiten Schicht, sind drei
+        // Koepfe da — 911 war aber schon gezaehlt und liegt weiter im Bedarf.
+        [$event, , , $a3] = $this->dreiBeiZwei();
+        $spaet = $this->person($event, 911, ['von' => '22:00', 'bis' => '23:30']);
 
-        $this->zeiten()->jetztKommen($spaet, $this->akteur());
+        $this->assertSame('ok', $this->zeiten()->jetztKommen($spaet, $this->akteur()));
 
-        $this->assertNull($this->vormerkung($spaet), 'Kopf 912 war schon gezaehlt');
+        $this->assertNull($this->vormerkung($spaet));
+        $this->assertSame([(int) $a3->id], RecZeitUeberhang::query()->pluck('rec_dispo_assignment_id')->map(fn ($i) => (int) $i)->all());
     }
 
     public function test_nachgetragenes_kommen_zaehlt_wie_einchecken(): void
