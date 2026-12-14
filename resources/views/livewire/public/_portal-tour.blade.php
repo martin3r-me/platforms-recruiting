@@ -29,6 +29,15 @@
             $tourVorschussBetrag = $frei[0]['verfuegbar'] . ' € für ' . $frei[0]['monat'];
         }
     }
+    // Ein- und Auschecken (Sebastian 14.12.2026): nur bei eingeschaltetem Stempeln. Die Kachel gibt es
+    // nur rund um einen Einsatz — ist sie gerade da, zeigt die Tour auf sie, sonst auf „Start“, wo
+    // der Knopf am Einsatztag erscheint. Die Stunden zählen auch für den Vorschuss: das sagt die Tour,
+    // wenn sie den Vorschuss danach zeigt.
+    $tourStempeln = !empty($stempelnAktiv);
+    $tourStempelDa = $tourStempeln && !empty($stempelZeilen);
+    $tourStempelVorschuss = $tourVorschuss
+        ? ($duzen ? ' So stimmen deine Stunden, und nach denen richtet sich auch dein Vorschuss.' : ' So stimmen Ihre Stunden, und nach denen richtet sich auch Ihr Vorschuss.')
+        : ($duzen ? ' So stimmen deine Stunden.' : ' So stimmen Ihre Stunden.');
     $tourSchritte = [
         [
             'ziel' => null,
@@ -79,6 +88,21 @@
                 ? 'Deine Angaben, Ausweis und Nachweise. Hier ergänzt oder änderst du deine Daten.'
                 : 'Ihre Angaben, Ausweis und Nachweise. Hier ergänzen oder ändern Sie Ihre Daten.',
         ],
+        ...($tourStempeln ? [[
+            'ziel' => $tourStempelDa ? 'stempel' : 'nav-start',
+            // Verschwindet die Kachel, während die Tour läuft (Fenster zu), zeigt sie auf „Start“.
+            'ersatz' => $tourStempelDa ? 'nav-start' : null,
+            'reiter' => 'start',
+            'titel' => 'Ein- und Auschecken',
+            'text' => ($tourStempelDa
+                ? ($duzen
+                    ? 'Hier checkst du zu deinem Einsatz ein, wenn du anfängst, und aus, wenn du fertig bist.'
+                    : 'Hier checken Sie zu Ihrem Einsatz ein, wenn Sie anfangen, und aus, wenn Sie fertig sind.')
+                : ($duzen
+                    ? 'Am Tag deines Einsatzes erscheint auf der Startseite der Knopf „Einchecken“. Tipp ihn an, wenn du anfängst, und „Auschecken“, wenn du fertig bist.'
+                    : 'Am Tag Ihres Einsatzes erscheint auf der Startseite der Knopf „Einchecken“. Tippen Sie ihn an, wenn Sie anfangen, und „Auschecken“, wenn Sie fertig sind.'))
+                . $tourStempelVorschuss,
+        ]] : []),
         [
             // Nur, wenn die App-Karte gerade zu sehen ist (läuft schon als App mit Benachrichtigungen ⇒ weg).
             'ziel' => 'app',
@@ -163,14 +187,20 @@
             this.$nextTick(() => setTimeout(() => {
                 // Inzwischen weitergetippt (Doppeltipp): dieser Aufruf ist überholt, der neuere misst selbst.
                 if (!this.offen || this.i !== nr) { return; }
-                var el = this.ziel(s.ziel);
+                var el = this.ziel(s.ziel) || this.ziel(s.ersatz);
                 if (s.ziel && !el) {
                     if (this.richtung < 0 && this.i > 0) { this.i--; this.zeige(); return; }
                     if (this.richtung > 0 && !this.letzter) { this.i++; this.zeige(); return; }
                 }
                 if (el) {
-                    var r = el.getBoundingClientRect();
-                    if (r.top < 0 || r.bottom > window.innerHeight) { el.scrollIntoView({ block: 'center' }); }
+                    var r = el.getBoundingClientRect(), unten = window.innerHeight;
+                    // Am Handy verdeckt die Reiterleiste den unteren Rand: wer darunter reicht, wird hochgeholt.
+                    var leiste = document.querySelector('.tabbar');
+                    if (leiste && !leiste.contains(el)) {
+                        var lr = leiste.getBoundingClientRect();
+                        if (lr.height > 0 && lr.top < unten) { unten = lr.top; }
+                    }
+                    if (r.top < 0 || r.bottom > unten) { el.scrollIntoView({ block: 'center' }); }
                 }
                 this.messen();
                 this.$nextTick(() => { try { this.$refs.weiter.focus({ preventScroll: true }); } catch (e) {} });
@@ -179,7 +209,7 @@
         messen() {
             var vw = window.innerWidth, vh = window.innerHeight, rand = 12, p = 6;
             var breite = Math.min(340, vw - 2 * rand);
-            var el = this.ziel(this.schritt.ziel);
+            var el = this.ziel(this.schritt.ziel) || this.ziel(this.schritt.ersatz);
             if (!el) {
                 this.loch = '';
                 this.blase = 'left:' + Math.round((vw - breite) / 2) + 'px;top:50%;transform:translateY(-50%);width:' + breite + 'px';

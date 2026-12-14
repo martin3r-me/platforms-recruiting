@@ -25,6 +25,8 @@
             ? 'Deine Zeiten erfasst bei diesem Einsatz die Teamleitung.'
             : 'Ihre Zeiten erfasst bei diesem Einsatz die Teamleitung.';
     @endphp
+    {{-- data-tour: die Kurze Tour zeigt auf die Kachel, wenn sie gerade da ist (Sebastian 14.12.2026). --}}
+    <div data-tour="stempel">
     <div class="sec-label">{{ $stempelTitel }}</div>
     @foreach ($stempelZeilen as $zeile)
         @php
@@ -79,4 +81,5 @@
             <div class="s" style="margin-top:8px">{{ $stempelMeldung }}</div>
         @endif
     @endif
+    </div>
 @endif

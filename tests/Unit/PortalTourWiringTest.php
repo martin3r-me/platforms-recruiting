@@ -20,12 +20,14 @@ class PortalTourWiringTest extends TestCase
     }
 
     /** @param list<array<string,mixed>>|null $vorschuss wie PortalShell::vorschuss() — null = Funktion aus */
-    private function tour(bool $duzen, bool $tourAuto = true, ?array $vorschuss = null): string
+    /** @param array<string,mixed> $mehr weitere View-Variablen (stempelnAktiv, stempelZeilen) */
+    private function tour(bool $duzen, bool $tourAuto = true, ?array $vorschuss = null, array $mehr = []): string
     {
         $compiler = new BladeCompiler(new Filesystem(), sys_get_temp_dir());
         $php = $compiler->compileString($this->quelle('resources/views/livewire/public/_portal-tour.blade.php'));
         ob_start();
-        (static function () use ($php, $duzen, $tourAuto, $vorschuss) {
+        (static function () use ($php, $duzen, $tourAuto, $vorschuss, $mehr) {
+            extract($mehr);
             eval('?>' . $php);
         })();
 
@@ -110,6 +112,64 @@ class PortalTourWiringTest extends TestCase
         $this->assertStringContainsString('fordern Sie hier einen Vorschuss', $text([self::vorschussZeile(null, 'x')]));
     }
 
+    /** @return array<string,mixed>|null */
+    private function stempelSchritt(bool $duzen, array $mehr, ?array $vorschuss = null): ?array
+    {
+        foreach ($this->schritte($this->tour($duzen, true, $vorschuss, $mehr)) as $s) {
+            if ($s['titel'] === 'Ein- und Auschecken') {
+                return $s;
+            }
+        }
+
+        return null;
+    }
+
+    public function test_stempel_schritt_nur_bei_eingeschaltetem_stempeln(): void
+    {
+        $this->assertNull($this->stempelSchritt(true, []));
+        $this->assertNull($this->stempelSchritt(true, ['stempelnAktiv' => false, 'stempelZeilen' => [['x' => 1]]]));
+        $this->assertNotNull($this->stempelSchritt(true, ['stempelnAktiv' => true, 'stempelZeilen' => []]));
+    }
+
+    public function test_stempel_schritt_zeigt_auf_die_kachel_oder_auf_start(): void
+    {
+        $ohne = $this->stempelSchritt(true, ['stempelnAktiv' => true, 'stempelZeilen' => []]);
+        $this->assertSame('nav-start', $ohne['ziel']);
+        $this->assertNull($ohne['ersatz']);
+        $this->assertSame('start', $ohne['reiter']);
+        $this->assertStringContainsString('Am Tag deines Einsatzes erscheint auf der Startseite der Knopf „Einchecken“.', $ohne['text']);
+
+        $mit = $this->stempelSchritt(true, ['stempelnAktiv' => true, 'stempelZeilen' => [['assignment_id' => 1]]]);
+        $this->assertSame('stempel', $mit['ziel']);
+        $this->assertSame('nav-start', $mit['ersatz'], 'Kachel verschwindet während der Tour ⇒ Start');
+        $this->assertStringStartsWith('Hier checkst du zu deinem Einsatz ein', $mit['text']);
+
+        // Reihenfolge: nach Profil, vor App-Tipp und Vorschuss (alles auf der Startseite beieinander).
+        $ziele = array_column($this->schritte($this->tour(true, true, [self::vorschussZeile('5,00')], ['stempelnAktiv' => true, 'stempelZeilen' => []])), 'ziel');
+        $this->assertSame([null, 'nav', 'nav-start', 'nav-jobs', 'nav-docs', 'nav-me', 'nav-start', 'app', 'vorschuss', null], $ziele);
+
+        $t = $this->quelle('resources/views/livewire/public/_portal-tour.blade.php');
+        $this->assertSame(2, substr_count($t, '|| this.ziel(s.ersatz)') + substr_count($t, '|| this.ziel(this.schritt.ersatz)'), 'Ersatzziel beim Suchen UND beim Messen');
+        $this->assertStringContainsString('data-tour="stempel"', $this->quelle('resources/views/livewire/public/_stempel-kachel.blade.php'));
+    }
+
+    public function test_stempel_schritt_verweist_auf_den_vorschuss_nur_wenn_es_ihn_gibt(): void
+    {
+        $an = ['stempelnAktiv' => true, 'stempelZeilen' => []];
+        $this->assertStringContainsString('nach denen richtet sich auch dein Vorschuss', $this->stempelSchritt(true, $an, [self::vorschussZeile(null, 'x')])['text']);
+        $this->assertStringNotContainsString('Vorschuss', $this->stempelSchritt(true, $an)['text']);
+        $this->assertStringEndsWith('So stimmen Ihre Stunden.', $this->stempelSchritt(false, $an)['text']);
+        $this->assertStringContainsString('Tippen Sie ihn an', $this->stempelSchritt(false, $an)['text']);
+        $this->assertStringStartsWith('Hier checken Sie zu Ihrem Einsatz ein', $this->stempelSchritt(false, ['stempelnAktiv' => true, 'stempelZeilen' => [['a' => 1]]])['text']);
+    }
+
+    public function test_stempeln_aktiv_kommt_nur_fuer_tour_personen_vom_schalter(): void
+    {
+        $shell = $this->quelle('src/Livewire/Public/PortalShell.php');
+        $this->assertStringContainsString("'stempelnAktiv'     => \$employee !== null && \$this->tourFreigegeben && self::stempelnAktiv(),", $shell);
+        $this->assertMatchesRegularExpression('/private static function stempelnAktiv\(\): bool\s*\{\s*try \{\s*return app\(\\\\Platform\\\\Recruiting\\\\Services\\\\Zeit\\\\ZeitSchalter::class\)->aktiv\(\);\s*\} catch \(\\\\Throwable\) \{\s*return false;/', $shell);
+    }
+
     public function test_neuheit_hat_plakette_und_ruhigen_glanz(): void
     {
         $t = $this->quelle('resources/views/livewire/public/_portal-tour.blade.php');
@@ -154,8 +214,11 @@ class PortalTourWiringTest extends TestCase
     public function test_duzen_und_siezen(): void
     {
         $vs = [self::vorschussZeile('20,00')];
-        $du = implode(' ', array_column($this->schritte($this->tour(true, true, $vs)), 'text'));
-        $sie = implode(' ', array_column($this->schritte($this->tour(false, true, $vs)), 'text'));
+        $st = ['stempelnAktiv' => true, 'stempelZeilen' => []];
+        $du = implode(' ', array_column($this->schritte($this->tour(true, true, $vs, $st)), 'text'));
+        $sie = implode(' ', array_column($this->schritte($this->tour(false, true, $vs, $st)), 'text'));
+        $du .= ' ' . implode(' ', array_column($this->schritte($this->tour(true, true, $vs, ['stempelnAktiv' => true, 'stempelZeilen' => [[1]]])), 'text'));
+        $sie .= ' ' . implode(' ', array_column($this->schritte($this->tour(false, true, $vs, ['stempelnAktiv' => true, 'stempelZeilen' => [[1]]])), 'text'));
 
         $this->assertStringContainsString('Wir zeigen dir kurz', $du);
         $this->assertStringContainsString('Wir zeigen Ihnen kurz', $sie);

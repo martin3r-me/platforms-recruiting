@@ -1258,6 +1258,16 @@ class PortalShell extends Component
         }
     }
 
+    /** Stempeln eingeschaltet? Ein Fehler heißt „aus“ (wie ZeitSchalter selbst). */
+    private static function stempelnAktiv(): bool
+    {
+        try {
+            return app(\Platform\Recruiting\Services\Zeit\ZeitSchalter::class)->aktiv();
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     /** @return list<array<string,mixed>>|null null = Vorschuss aus; ein Fehler kostet nur diesen Kasten */
     private function vorschuss(RecEmployee $employee): ?array
     {
@@ -1607,6 +1617,9 @@ class PortalShell extends Component
             'meineZeiten'       => $employee !== null ? $this->meineZeiten($employee) : [],
             // Vorschuss (Markus/Clara 20.11.2026): null bei Schalter aus.
             'vorschuss'         => $employee !== null ? $this->vorschuss($employee) : null,
+            // Kurze Tour (Sebastian 14.12.2026): Schritt „Ein- und Auschecken“ nur bei eingeschaltetem
+            // Stempeln — gefragt wird nur, wer die Tour überhaupt hat (sonst keine Abfrage).
+            'stempelnAktiv'     => $employee !== null && $this->tourFreigegeben && self::stempelnAktiv(),
             // Karte „N neue Einsätze“ (Spec 2026-11-13 §6.5); nur verified (berechtigterMitarbeiter).
             'neueAngebote'      => $employee !== null ? $this->neueAngebote($employee) : 0,
             // Karte „Portal als App“ (Spec 6.6/6.7): Push-Teil nur mit Push-Dienst, Schluessel nur dann.
