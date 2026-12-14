@@ -75,7 +75,7 @@
                     <div class="rounded-lg border {{ $zu['entscheidung'] === null ? 'border-amber-300 bg-amber-50' : 'border-gray-200' }} p-3">
                         <h3 class="text-sm font-medium text-gray-800">Über dem Bedarf eingecheckt</h3>
                         <p class="mt-0.5 text-sm text-gray-700">
-                            Benötigt {{ $zu['bedarf'] }} × {{ $zu['taetigkeit'] }}, eingecheckt als {{ $zu['rang'] }}. Person.
+                            Für diesen Tag sind {{ $zu['bedarf'] }} Mitarbeiter bestellt, eingecheckt als {{ $zu['rang'] }}. Person.
                         </p>
                         @if ($zu['entscheidung'] !== null)
                             <p class="mt-1 text-sm font-medium text-gray-800">{{ $zu['text'] }}</p>

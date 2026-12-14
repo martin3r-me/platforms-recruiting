@@ -26,7 +26,7 @@ return new class extends Migration
             $table->unsignedBigInteger('rec_employee_id')->index();
             $table->unsignedBigInteger('rec_dispo_event_id')->index();
             $table->date('tag');
-            $table->string('taetigkeit', 190);
+            $table->string('taetigkeit', 190); // Taetigkeit der Person, nur zur Anzeige — gezaehlt wird die Gesamtmenge
             $table->unsignedSmallInteger('bedarf');
             $table->unsignedSmallInteger('rang');
             $table->string('entscheidung', 20)->nullable(); // kunde_zahlt | kunde_zahlt_nicht

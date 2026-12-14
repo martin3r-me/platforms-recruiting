@@ -23,12 +23,13 @@ use Platform\Recruiting\Zeit\ZeitVerlauf;
  *    ausgecheckt werden“) → in der Zeiten-Datei an ZAS steht Rabatt 100, der Lohn
  *    bleibt voll (Olaf 14.12.: „Für den Lohn hat es keinen Einfluss“).
  *
- * Gezaehlt wird je Veranstaltung + Tag + Taetigkeit: ZAS haengt die Einbuchungen an
- * keine Bedarfszeile (Prod-Rohdaten 11.12.2026), also laesst sich nur so zuordnen.
- * Der Bedarf ist die Summe der aktiven Bedarfszeilen dieser Taetigkeit an dem Tag.
- * Gibt es dafuer keinen Bedarf (Person unter anderer Taetigkeit eingeplant als
- * bestellt, stornierte Zeile), wird NICHT nachgefragt — lieber keine Frage als eine
- * falsche.
+ * Gezaehlt wird die Gesamtmenge je Veranstaltung + Tag, ueber alle Taetigkeiten
+ * (Markus 14.12.2026: „du musst bitte nur die Gesamtmenge prüfen lassen. Es ist egal
+ * in welcher Stückelung der Qualifikationen wir das Projekt disponieren. Wenn 50
+ * Mitarbeiter gemischt bestellt sind, muss ab dem 51 Mitarbeiter der den Check in
+ * auslöst der Prozess starten.“). Der Bedarf ist die Summe aller aktiven Bedarfszeilen
+ * der Veranstaltung an dem Tag. Gibt es an dem Tag gar keinen Bedarf, wird NICHT
+ * nachgefragt — lieber keine Frage als eine falsche.
  *
  * Bedarf und Rang sind ein Schnappschuss vom Einchecken und bleiben stehen: kommt
  * danach jemand dazu oder aendert ZAS den Bedarf, rechnet nichts um. Erst wenn das
@@ -117,10 +118,7 @@ class DispoUeberhang
                 return;
             }
 
-            $taetigkeit = trim((string) $a->taetigkeit);
-            if ($taetigkeit === '') {
-                return;
-            }
+            $taetigkeit = trim((string) $a->taetigkeit); // nur zur Anzeige, gezaehlt wird die Gesamtmenge
             $team = $this->teamId();
 
             // Zaehlen und Vormerken in einer Transaktion hinter der Sperre der Veranstaltung: checken zwei im
@@ -133,7 +131,6 @@ class DispoUeberhang
                 $bedarf = (int) RecDispoBedarf::query()
                     ->where('rec_dispo_event_id', (int) $a->rec_dispo_event_id)
                     ->whereDate('datum', $bezug->tag)
-                    ->where('taetigkeit', $taetigkeit)
                     ->where('status_id', '!=', RecDispoBedarf::STATUS_STORNO)
                     ->whereNull('missing_since')
                     ->sum('anzahl');
@@ -141,13 +138,12 @@ class DispoUeberhang
                     return; // nicht zuordenbar: nicht nachfragen
                 }
 
-                // Einbuchungen derselben Taetigkeit an dem Tag, die es in ZAS noch gibt (nicht verschwunden,
+                // Alle Einbuchungen der Veranstaltung an dem Tag, die es in ZAS noch gibt (nicht verschwunden,
                 // nicht abgesagt, nicht zum Loeschen markiert); gezaehlt werden Koepfe mit Kommen.
                 $personen = [];
                 foreach (RecDispoAssignment::query()
                     ->where('rec_dispo_event_id', (int) $a->rec_dispo_event_id)
                     ->whereDate('datum', $bezug->tag)
-                    ->where('taetigkeit', $taetigkeit)
                     ->whereNotNull('rec_employee_id')
                     ->whereNull('missing_since')
                     ->whereNull('deletion_marked_at')

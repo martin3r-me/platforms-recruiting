@@ -18,8 +18,8 @@ use Platform\Recruiting\Zeit\ZeitEintrag;
 use Platform\Recruiting\Zeit\ZeitVerlauf;
 
 /**
- * Ueberhang beim Einchecken (Markus 18.11./02.12.2026): wer ueber dem Bedarf seiner
- * Taetigkeit an dem Tag eincheckt, wird vorgemerkt; der Teamleiter haelt fest, ob der
+ * Ueberhang beim Einchecken (Markus 18.11./02.12./14.12.2026): wer eincheckt, obwohl an dem Tag
+ * schon die bestellte Gesamtmenge da ist, wird vorgemerkt; der Teamleiter haelt fest, ob der
  * Kunde zahlt. Dienst und echte Show-Komponente, alles echt in SQLite; der Schalter
  * „Über Bedarf“ kommt aus rec_applicant_settings.
  */
@@ -210,10 +210,9 @@ class DispoUeberhangTest extends ZeitTestCase
         $this->assertFalse($this->ueberhang()->aktiv());
     }
 
-    public function test_ohne_passenden_bedarf_wird_nicht_nachgefragt(): void
+    public function test_ohne_bedarf_an_dem_tag_wird_nicht_nachgefragt(): void
     {
         $event = $this->event();
-        $this->bedarf($event, 1, ['taetigkeit' => 'Koch']);                       // andere Taetigkeit
         $this->bedarf($event, 1, ['datum' => '2026-10-02']);                      // anderer Tag
         $this->bedarf($event, 1, ['status_id' => RecDispoBedarf::STATUS_STORNO]); // storniert
         $this->bedarf($event, 1, ['missing_since' => '2026-09-30 10:00:00']);     // aus ZAS verschwunden
@@ -221,37 +220,44 @@ class DispoUeberhangTest extends ZeitTestCase
         foreach ([911, 912, 913] as $id) {
             $this->zeiten()->jetztKommen($this->person($event, $id), $this->akteur());
         }
-        $this->zeiten()->jetztKommen($this->person($event, 914, ['taetigkeit' => '']), $this->akteur());
 
         $this->assertSame(0, RecZeitUeberhang::query()->count());
     }
 
-    public function test_bedarf_ist_die_summe_der_zeilen_der_taetigkeit_am_tag(): void
+    /**
+     * Markus 14.12.2026: „nur die Gesamtmenge prüfen … Wenn 50 Mitarbeiter gemischt bestellt sind, muss ab
+     * dem 51 Mitarbeiter der den Check in auslöst der Prozess starten.“
+     */
+    public function test_gezaehlt_wird_die_gesamtmenge_ueber_alle_taetigkeiten(): void
     {
         $event = $this->event();
-        $this->bedarf($event, 1, ['von' => '14:00']);
-        $this->bedarf($event, 1, ['von' => '16:00']);
+        $this->bedarf($event, 1, ['taetigkeit' => 'Service']);
+        $this->bedarf($event, 2, ['taetigkeit' => 'Koch', 'von' => '16:00']);
+        // Drei Service-Leute bei „1 Service + 2 Koch“ bestellt: gemischt reicht die Gesamtmenge 3.
         $a = [$this->person($event, 911), $this->person($event, 912), $this->person($event, 913)];
         foreach ($a as $x) {
             $this->zeiten()->jetztKommen($x, $this->akteur());
         }
+        $this->assertSame(0, RecZeitUeberhang::query()->count(), 'drei bestellt, drei da — Stueckelung egal');
 
-        $this->assertNull($this->vormerkung($a[1]), 'zweite Person liegt im Bedarf 1 + 1');
-        $this->assertSame([3, 2], [$this->vormerkung($a[2])->rang, $this->vormerkung($a[2])->bedarf]);
+        // Die Vierte loest aus, auch unter einer Taetigkeit ganz ohne eigene Bedarfszeile oder ohne Taetigkeit.
+        $vierte = $this->person($event, 914, ['taetigkeit' => '']);
+        $this->zeiten()->jetztKommen($vierte, $this->akteur());
+        $this->assertSame([4, 3], [$this->vormerkung($vierte)->rang, $this->vormerkung($vierte)->bedarf]);
     }
 
-    public function test_gezaehlt_werden_nur_eingecheckte_derselben_taetigkeit_am_selben_tag(): void
+    public function test_gezaehlt_werden_nur_eingecheckte_am_selben_tag(): void
     {
         $event = $this->event();
         $this->bedarf($event, 2);
         $this->zeiten()->jetztKommen($this->person($event, 911), $this->akteur());
-        $this->zeiten()->jetztKommen($this->person($event, 921, ['taetigkeit' => 'Koch']), $this->akteur());
         $this->zeiten()->jetztKommen($this->person($event, 922, ['datum' => '2026-10-02']), $this->akteur());
+        $this->zeiten()->jetztKommen($this->person($this->event(), 924), $this->akteur()); // andere Veranstaltung
         $this->person($event, 923); // eingeplant, nicht eingecheckt
-        $zweite = $this->person($event, 912);
+        $zweite = $this->person($event, 912, ['taetigkeit' => 'Koch']);
         $this->zeiten()->jetztKommen($zweite, $this->akteur());
 
-        $this->assertSame(0, RecZeitUeberhang::query()->count(), 'erst zwei Service-Leute da');
+        $this->assertSame(0, RecZeitUeberhang::query()->count(), 'erst zwei an dem Tag da');
     }
 
     public function test_zweite_schicht_derselben_person_zaehlt_nicht_neu(): void
