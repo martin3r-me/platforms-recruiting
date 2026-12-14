@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Log;
 use Platform\Recruiting\Models\RecApplicantSettings;
 use Platform\Recruiting\Models\RecDispoAssignment;
 use Platform\Recruiting\Models\RecDispoBedarf;
+use Platform\Recruiting\Models\RecDispoEvent;
 use Platform\Recruiting\Models\RecZeitUeberhang;
 use Platform\Recruiting\Zeit\ZeitAkteur;
 use Platform\Recruiting\Zeit\ZeitEintrag;
@@ -66,7 +67,9 @@ class DispoUeberhang
                 return false;
             }
 
-            return (bool) RecApplicantSettings::query()->where('team_id', $team)->first()?->getSetting(self::SETTING_AKTIV);
+            // Schalter an, aber migrate noch nicht gelaufen: wie aus.
+            return (bool) RecApplicantSettings::query()->where('team_id', $team)->first()?->getSetting(self::SETTING_AKTIV)
+                && self::tabelleDa();
         } catch (\Throwable) {
             return false;
         }
@@ -91,7 +94,8 @@ class DispoUeberhang
             $e = ZeitEintrag::finde($bezug->personTyp, $bezug->personId, $bezug->bezugTyp, $bezug->bezugId);
             $vorhanden = RecZeitUeberhang::query()->where('rec_dispo_assignment_id', (int) $a->id)->first();
 
-            // Zeile gehoert inzwischen einer anderen Person (ZAS-Personenwechsel): alte Vormerkung gilt nicht mehr.
+            // Notnagel: der Import zieht die Vormerkung beim Personenwechsel mit um (umhaengen/personUmschreiben).
+            // Haengt hier trotzdem noch eine fremde, gilt sie fuer die neue Person nicht.
             if ($vorhanden !== null && (int) $vorhanden->rec_employee_id !== $bezug->personId) {
                 $vorhanden->delete();
                 Log::info('Dispo Ueberhang: Vormerkung nach Personenwechsel entfernt', ['assignment' => (int) $a->id]);
@@ -117,50 +121,69 @@ class DispoUeberhang
             if ($taetigkeit === '') {
                 return;
             }
-            $bedarf = (int) RecDispoBedarf::query()
-                ->where('rec_dispo_event_id', (int) $a->rec_dispo_event_id)
-                ->whereDate('datum', $bezug->tag)
-                ->where('taetigkeit', $taetigkeit)
-                ->where('status_id', '!=', RecDispoBedarf::STATUS_STORNO)
-                ->whereNull('missing_since')
-                ->sum('anzahl');
-            if ($bedarf <= 0) {
-                return; // nicht zuordenbar: nicht nachfragen
-            }
+            $team = $this->teamId();
 
-            // Alle Einbuchungen derselben Taetigkeit an dem Tag; gezaehlt werden Koepfe mit Kommen.
-            $personen = [];
-            foreach (RecDispoAssignment::query()
-                ->where('rec_dispo_event_id', (int) $a->rec_dispo_event_id)
-                ->whereDate('datum', $bezug->tag)
-                ->where('taetigkeit', $taetigkeit)
-                ->whereNotNull('rec_employee_id')
-                ->get(['id', 'rec_employee_id']) as $k) {
-                $personen[(int) $k->id] = (int) $k->rec_employee_id;
-            }
-            $da = [];
-            foreach (ZeitEintrag::query()
-                ->where('person_typ', DispoZeitBezug::PERSON_TYP)
-                ->where('bezug_typ', DispoZeitBezug::BEZUG_TYP)
-                ->whereIn('bezug_id', array_keys($personen))
-                ->whereNotNull('kommen_at')
-                ->get(['id', 'person_id', 'bezug_id']) as $z) {
-                if (($personen[(int) $z->bezug_id] ?? null) !== (int) $z->person_id) {
-                    continue; // Rest einer anderen Person an der Zeile
+            // Zaehlen und Vormerken in einer Transaktion hinter der Sperre der Veranstaltung: checken zwei im
+            // selben Augenblick an der Bedarfsgrenze ein, wird nur einer vorgemerkt (Review 14.12.2026).
+            $e->getConnection()->transaction(function () use ($a, $e, $bezug, $taetigkeit, $team) {
+                RecDispoEvent::query()->whereKey((int) $a->rec_dispo_event_id)->lockForUpdate()->first(['id']);
+                if (RecZeitUeberhang::query()->where('rec_dispo_assignment_id', (int) $a->id)->exists()) {
+                    return;
                 }
-                if ((int) $z->bezug_id !== (int) $a->id && (int) $z->person_id === $bezug->personId) {
-                    return; // dieselbe Person ist ueber eine zweite Schicht schon gezaehlt
+                $bedarf = (int) RecDispoBedarf::query()
+                    ->where('rec_dispo_event_id', (int) $a->rec_dispo_event_id)
+                    ->whereDate('datum', $bezug->tag)
+                    ->where('taetigkeit', $taetigkeit)
+                    ->where('status_id', '!=', RecDispoBedarf::STATUS_STORNO)
+                    ->whereNull('missing_since')
+                    ->sum('anzahl');
+                if ($bedarf <= 0) {
+                    return; // nicht zuordenbar: nicht nachfragen
                 }
-                $da[(int) $z->person_id] = true;
-            }
-            $rang = count($da);
-            if ($rang <= $bedarf) {
-                return;
-            }
 
-            try {
+                // Einbuchungen derselben Taetigkeit an dem Tag, die es in ZAS noch gibt (nicht verschwunden,
+                // nicht abgesagt, nicht zum Loeschen markiert); gezaehlt werden Koepfe mit Kommen.
+                $personen = [];
+                foreach (RecDispoAssignment::query()
+                    ->where('rec_dispo_event_id', (int) $a->rec_dispo_event_id)
+                    ->whereDate('datum', $bezug->tag)
+                    ->where('taetigkeit', $taetigkeit)
+                    ->whereNotNull('rec_employee_id')
+                    ->whereNull('missing_since')
+                    ->whereNull('deletion_marked_at')
+                    ->whereNull('declined_at')
+                    ->get(['id', 'rec_employee_id']) as $k) {
+                    $personen[(int) $k->id] = (int) $k->rec_employee_id;
+                }
+                $personen[(int) $a->id] = $bezug->personId; // die eigene zaehlt immer: sie hat gerade eingecheckt
+                $da = [];
+                foreach (ZeitEintrag::query()
+                    ->where('person_typ', DispoZeitBezug::PERSON_TYP)
+                    ->where('bezug_typ', DispoZeitBezug::BEZUG_TYP)
+                    ->whereIn('bezug_id', array_keys($personen))
+                    ->whereNotNull('kommen_at')
+                    ->get(['id', 'person_id', 'bezug_id']) as $z) {
+                    if (($personen[(int) $z->bezug_id] ?? null) !== (int) $z->person_id) {
+                        continue; // Rest einer anderen Person an der Zeile
+                    }
+                    if ((int) $z->bezug_id !== (int) $a->id && (int) $z->person_id === $bezug->personId) {
+                        return; // dieselbe Person ist ueber eine zweite Schicht schon gezaehlt
+                    }
+                    $da[(int) $z->person_id] = true;
+                }
+                $rang = count($da);
+                if ($rang <= $bedarf) {
+                    return;
+                }
+                // Schon so viele vorgemerkt, wie ueber dem Bedarf da sind (gleichzeitiges Einchecken, oder ein
+                // anderer ist wieder gegangen): diese Person fuellt den Bedarf auf.
+                $vorgemerkt = RecZeitUeberhang::query()->whereIn('rec_dispo_assignment_id', array_keys($personen))->count();
+                if ($vorgemerkt >= $rang - $bedarf) {
+                    return;
+                }
+
                 RecZeitUeberhang::create([
-                    'team_id'                 => $this->teamId(),
+                    'team_id'                 => $team,
                     'rec_dispo_assignment_id' => (int) $a->id,
                     'rec_employee_id'         => $bezug->personId,
                     'rec_dispo_event_id'      => (int) $a->rec_dispo_event_id,
@@ -169,13 +192,54 @@ class DispoUeberhang
                     'bedarf'                  => min($bedarf, 65535),
                     'rang'                    => min($rang, 65535),
                 ]);
-            } catch (\Illuminate\Database\UniqueConstraintViolationException) {
-                return; // zweiter Aufruf im selben Augenblick: der erste hat vorgemerkt
-            }
-            $this->verlauf($e, null, self::rangText($rang, $bedarf), new ZeitAkteur('system', null, 'System'));
+                $this->verlauf($e, null, self::rangText($rang, $bedarf), new ZeitAkteur('system', null, 'System'));
+            });
         } catch (\Throwable $t) {
-            Log::warning('Dispo Ueberhang: Abgleich fehlgeschlagen', ['assignment' => (int) $a->id, 'fehler' => $t->getMessage()]);
+            try {
+                Log::warning('Dispo Ueberhang: Abgleich fehlgeschlagen', ['assignment' => (int) $a->id, 'fehler' => $t->getMessage()]);
+            } catch (\Throwable) {
+                // auch ohne Protokoll: das Stempeln steht
+            }
         }
+    }
+
+    /**
+     * ZAS-Import: dieselbe Person wechselt an der Zeile die Anstellung (RG ↔ MA) — die Vormerkung zieht
+     * mit dem Zeiteintrag mit, sonst ginge ein entschiedener Rabatt still verloren (Review 14.12.2026).
+     * Ohne Tabelle nichts; Fehler wirft der Aufrufer-Riegel (DispoPersonenwechsel::zeitFehler) weiter oder protokolliert.
+     */
+    public static function personUmschreiben(int $assignmentId, int $vonEmployeeId, int $nachEmployeeId): void
+    {
+        if (!self::tabelleDa()) {
+            return;
+        }
+        RecZeitUeberhang::query()
+            ->where('rec_dispo_assignment_id', $assignmentId)
+            ->where('rec_employee_id', $vonEmployeeId)
+            ->update(['rec_employee_id' => $nachEmployeeId]);
+    }
+
+    /**
+     * ZAS-Import: eine ANDERE Person uebernimmt die Zeile — Zeiteintrag und Vormerkung der alten Person
+     * ziehen auf die Ablage-Zeile (~altN) um; dort geht der Eintrag samt Rabatt weiter an ZAS.
+     */
+    public static function umhaengen(int $liveId, int $ablageId, int $employeeId): void
+    {
+        if (!self::tabelleDa()) {
+            return;
+        }
+        RecZeitUeberhang::query()
+            ->where('rec_dispo_assignment_id', $liveId)
+            ->where('rec_employee_id', $employeeId)
+            ->update(['rec_dispo_assignment_id' => $ablageId]);
+    }
+
+    /** Gibt es die Tabelle schon (Deploy vor migrate)? */
+    private static function tabelleDa(): bool
+    {
+        $modell = new RecZeitUeberhang();
+
+        return $modell->getConnection()->getSchemaBuilder()->hasTable($modell->getTable());
     }
 
     /** Vormerkung der Person, die AKTUELL an der Einbuchung haengt; null bei Schalter aus. */
@@ -333,8 +397,7 @@ class DispoUeberhang
         if ($assignmentIds === []) {
             return [];
         }
-        $modell = new RecZeitUeberhang();
-        if (!$modell->getConnection()->getSchemaBuilder()->hasTable($modell->getTable())) {
+        if (!self::tabelleDa()) {
             return [];
         }
 

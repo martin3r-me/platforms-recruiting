@@ -310,7 +310,7 @@ class DispoUeberhangTest extends ZeitTestCase
         try {
             $this->assertSame('ok', $this->zeiten()->jetztKommen($a2, $this->akteur()));
             $this->assertNotNull($this->eintrag($a2)->kommen_at);
-            $this->assertNull($this->zeiten()->fenster($a2, true, false)['ueberhang'] ?? null);
+            $this->assertNull($this->zeiten()->fenster($a2, true)['ueberhang'] ?? null);
         } finally {
             Capsule::schema()->rename('rec_zeit_ueberhaenge_weg', 'rec_zeit_ueberhaenge');
             Container::getInstance()->forgetInstance('log');
@@ -387,6 +387,105 @@ class DispoUeberhangTest extends ZeitTestCase
         $this->assertSame([(int) $a3->id => 913], $this->ueberhang()->ohneKunde([(int) $a3->id]), 'Export vergleicht selbst mit der Person des Zeiteintrags');
     }
 
+    public function test_anstellungswechsel_derselben_person_nimmt_die_vormerkung_mit(): void
+    {
+        // Review 14.12.: der Import schreibt Zeiteintrag und Einbuchung auf die andere Anstellung (RG ↔ MA) um.
+        [, , , $a3] = $this->dreiBeiZwei();
+        $this->zeiten()->jetztGehen($a3, $this->akteur());
+
+        $this->assertSame('ok', (new \Platform\Recruiting\Services\Zas\Dispo\DispoPersonenwechsel())->zeitPersonUmschreiben((int) $a3->id, 913, 955));
+        $a3->update(['rec_employee_id' => 955]);
+        $a3 = $a3->fresh();
+
+        $this->assertSame(955, (int) $this->vormerkung($a3)->rec_employee_id);
+        $this->assertSame('ueberhang_offen', $this->zeiten()->erledigt($a3, $this->akteur()), 'Entscheidung bleibt Pflicht');
+        $this->assertSame('ok', $this->ueberhang()->entscheiden($a3, $this->akteur(), RecZeitUeberhang::KUNDE_ZAHLT_NICHT));
+        $this->assertSame([(int) $a3->id => 955], $this->ueberhang()->ohneKunde([(int) $a3->id]), 'Rabatt geht mit der neuen Nummer raus');
+    }
+
+    public function test_echter_personenwechsel_zieht_die_vormerkung_mit_dem_zeiteintrag_in_die_ablage(): void
+    {
+        [, , , $a3] = $this->dreiBeiZwei();
+        $this->ueberhang()->entscheiden($a3, $this->akteur(), RecZeitUeberhang::KUNDE_ZAHLT_NICHT);
+
+        (new \Platform\Recruiting\Services\Zas\Dispo\DispoPersonenwechsel())->archivieren((string) $a3->ds_ref, 'RG999');
+
+        $ablage = RecDispoAssignment::query()->where('ds_ref', $a3->ds_ref . '~alt1')->firstOrFail();
+        $eintrag = ZeitEintrag::query()->where('person_id', 913)->firstOrFail();
+        $this->assertSame((int) $ablage->id, (int) $eintrag->bezug_id, 'Zeiteintrag liegt an der Ablage');
+        $this->assertNull($this->vormerkung($a3), 'Live-Zeile ist frei fuer die neue Person');
+        $this->assertSame([(int) $ablage->id => 913], $this->ueberhang()->ohneKunde([(int) $ablage->id]), 'Rabatt haengt weiter am Eintrag der alten Person');
+
+        // Die neue Person checkt an der Live-Zeile ein: die Entscheidung der alten bleibt unberuehrt.
+        $a3->update(['rec_employee_id' => 955]);
+        $this->zeiten()->jetztKommen($a3->fresh(), $this->akteur());
+        $this->assertSame(RecZeitUeberhang::KUNDE_ZAHLT_NICHT, $this->vormerkung($ablage)->entscheidung);
+    }
+
+    public function test_verschwundene_abgesagte_und_zum_loeschen_markierte_zeilen_zaehlen_nicht(): void
+    {
+        $event = $this->event();
+        $this->bedarf($event, 1);
+        foreach ([[921, ['missing_since' => '2026-10-01 11:00:00']], [922, ['declined_at' => '2026-10-01 11:00:00']], [923, ['deletion_marked_at' => '2026-10-01 11:00:00']]] as [$id, $attr]) {
+            $x = $this->person($event, $id);
+            $this->zeiten()->jetztKommen($x, $this->akteur());
+            $x->update($attr);
+        }
+        $einzige = $this->person($event, 911);
+
+        $this->zeiten()->jetztKommen($einzige, $this->akteur());
+
+        $this->assertSame(0, RecZeitUeberhang::query()->count(), 'nur eine Person an einer Zeile, die es in ZAS noch gibt');
+    }
+
+    public function test_neu_angelegte_zeile_derselben_person_wird_trotz_altem_eintrag_vorgemerkt(): void
+    {
+        $event = $this->event();
+        $this->bedarf($event, 1);
+        $this->zeiten()->jetztKommen($this->person($event, 911), $this->akteur());
+        $alt = $this->person($event, 912);
+        $alt->update(['missing_since' => '2026-10-01 11:00:00']); // ZAS hat die Zeile entfernt …
+        ZeitEintrag::create(['team_id' => self::TEAM, 'person_typ' => 'rec_employee', 'person_id' => 912, 'bezug_typ' => 'rec_dispo_assignment', 'bezug_id' => $alt->id, 'tag' => '2026-10-01', 'kommen_at' => '2026-10-01 11:30:00']);
+        $neu = $this->person($event, 912); // … und neu angelegt
+
+        $this->zeiten()->jetztKommen($neu, $this->akteur());
+
+        $this->assertSame([2, 1], [$this->vormerkung($neu)?->rang, $this->vormerkung($neu)?->bedarf]);
+    }
+
+    public function test_es_werden_nie_mehr_vorgemerkt_als_ueber_dem_bedarf_da_sind(): void
+    {
+        // Bedarf 2, drei da, die Dritte vorgemerkt. Geht die Erste wieder und kommt eine Vierte, sind wieder
+        // drei da und eine vorgemerkt — die Vierte fuellt den Bedarf auf.
+        [$event, $a1, , $a3] = $this->dreiBeiZwei();
+        $this->zeiten()->korrigieren($a1, $this->akteur(), ['kommen_at' => null], 'falsch eingecheckt');
+        $a4 = $this->person($event, 914);
+
+        $this->zeiten()->jetztKommen($a4, $this->akteur());
+        $this->assertNull($this->vormerkung($a4));
+        $this->assertNotNull($this->vormerkung($a3));
+
+        // Eine Fuenfte ist dann wirklich die Zweite ueber dem Bedarf.
+        $a5 = $this->person($event, 915);
+        $this->zeiten()->jetztKommen($a5, $this->akteur());
+        $this->assertSame([4, 2], [$this->vormerkung($a5)->rang, $this->vormerkung($a5)->bedarf]);
+    }
+
+    public function test_schalter_an_aber_tabelle_fehlt_ist_wie_aus(): void
+    {
+        [, , , $a3] = $this->dreiBeiZwei();
+        $this->zeiten()->jetztGehen($a3, $this->akteur());
+        Capsule::schema()->rename('rec_zeit_ueberhaenge', 'rec_zeit_ueberhaenge_weg');
+        try {
+            $this->assertFalse($this->ueberhang()->aktiv());
+            $this->assertSame([], $this->ueberhang()->ohneKunde([(int) $a3->id]));
+            $this->assertSame('ok', $this->zeiten()->erledigt($a3, $this->akteur()), 'Erledigt wirft nicht');
+            $this->assertSame(0, $this->zeiten()->alleErledigt([$a3], $this->akteur()));
+        } finally {
+            Capsule::schema()->rename('rec_zeit_ueberhaenge_weg', 'rec_zeit_ueberhaenge');
+        }
+    }
+
     // ---- Erledigt ----
 
     public function test_erledigt_geht_erst_nach_der_entscheidung(): void
@@ -428,15 +527,15 @@ class DispoUeberhangTest extends ZeitTestCase
         [, $a1, , $a3] = $this->dreiBeiZwei();
         $z = $this->zeiten();
 
-        $this->assertNull($z->fenster($a1, true, false)['ueberhang']);
-        $f = $z->fenster($a3, true, false)['ueberhang'];
+        $this->assertNull($z->fenster($a1, true)['ueberhang']);
+        $f = $z->fenster($a3, true)['ueberhang'];
         $this->assertSame([3, 2, 'Service', null, ''], [$f['rang'], $f['bedarf'], $f['taetigkeit'], $f['entscheidung'], $f['bis']]);
 
         $this->ueberhang()->entscheiden($a3, $this->akteur(), RecZeitUeberhang::KUNDE_ZAHLT_NICHT);
-        $f = $z->fenster($a3, true, false)['ueberhang'];
+        $f = $z->fenster($a3, true)['ueberhang'];
         $this->assertSame(['Kunde zahlt nicht (4 Stunden)', 'Dispo Test', '18:00'], [$f['text'], $f['von'], $f['bis']], 'Kommen 14:00 + 4 Stunden');
 
-        $zeilen = array_values(array_filter($z->fenster($a3, true, false)['verlauf'], fn ($v) => $v['feld'] === 'Über Bedarf'));
+        $zeilen = array_values(array_filter($z->fenster($a3, true)['verlauf'], fn ($v) => $v['feld'] === 'Über Bedarf'));
         $this->assertCount(2, $zeilen, 'Verlauf im Fenster zeigt Vormerkung und Entscheidung');
     }
 

@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\Schema;
 use Platform\Recruiting\Models\RecDispoAssignment;
 use Platform\Recruiting\Models\RecDispoDeclineCheck;
 use Platform\Recruiting\Models\RecDispoJobOfferShift;
+use Platform\Recruiting\Services\Zeit\DispoUeberhang;
 use Platform\Recruiting\Services\Zeit\DispoZeitBezug;
 use Platform\Recruiting\Zeit\Stempeluhr;
 use Platform\Recruiting\Zeit\ZeitAkteur;
@@ -295,6 +296,14 @@ class DispoPersonenwechsel
         if ($status === 'ziel_existiert') {
             Log::info('zeit_person_umschreiben_ziel_existiert', $kontext);
         }
+        if ($status === 'ok') {
+            // Vormerkung „ueber Bedarf“ gehoert zum Zeiteintrag und zieht mit — sonst ginge der Rabatt verloren.
+            try {
+                DispoUeberhang::personUmschreiben($assignmentId, $vonEmployeeId, $nachEmployeeId);
+            } catch (\Throwable $e) {
+                $this->zeitFehler($e, 'zeit_ueberhang_umschreiben_fehlgeschlagen', $kontext);
+            }
+        }
 
         return $status;
     }
@@ -454,6 +463,8 @@ class DispoPersonenwechsel
                 DispoZeitBezug::PERSON_TYP,
                 (int) $alt->rec_employee_id,
             );
+            // Vormerkung „ueber Bedarf“ der alten Person zieht mit ihrem Zeiteintrag in die Ablage.
+            DispoUeberhang::umhaengen($liveId, $ablageId, (int) $alt->rec_employee_id);
         } catch (\Throwable $e) {
             $this->zeitFehler($e, 'zeit_umhaengen_fehlgeschlagen', [
                 'live_id'  => $liveId,

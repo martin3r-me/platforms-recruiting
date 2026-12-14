@@ -303,6 +303,9 @@ class DispoTestVaCommand extends Command
                 \Illuminate\Support\Facades\DB::table('rec_zeit_eintraege')->whereIn('id', $zeitIds)->delete();
             }
         }
+        if ($assignmentIds !== [] && $schema->hasTable('rec_zeit_ueberhaenge')) {
+            \Illuminate\Support\Facades\DB::table('rec_zeit_ueberhaenge')->whereIn('rec_dispo_assignment_id', $assignmentIds)->delete();
+        }
         if ($assignmentIds !== [] && $schema->hasTable('rec_zeit_waesche')) {
             \Illuminate\Support\Facades\DB::table('rec_zeit_waesche')->whereIn('rec_dispo_assignment_id', $assignmentIds)->delete();
         }

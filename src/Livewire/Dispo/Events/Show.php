@@ -205,10 +205,10 @@ class Show extends Component
     #[Locked]
     public ?int $zeitAssignmentId = null;
 
-    /** Wäsche im Fenster „Zeit“ (Markus 18./20.11.2026): neuer Posten — fester Artikel oder „sonstiges“. */
     /** Ueber Bedarf eingecheckt: Name des Freigebenden beim Kunden („Kunde zahlt“). */
     public string $ueberhangFreigeber = '';
 
+    /** Wäsche im Fenster „Zeit“ (Markus 18./20.11.2026): neuer Posten — fester Artikel oder „sonstiges“. */
     public string $waescheArtikel = 'hemd';
     public string $waescheAnzahl = '1';
     public string $waescheName = '';
