@@ -163,7 +163,21 @@ class PortalStempeln
             return 'nicht_erlaubt';
         }
 
-        return $this->uhr->kommen($k['bezug'], $k['akteur'], Stempeluhr::ART_SELBST, $this->alsCarbon($jetzt));
+        $status = $this->uhr->kommen($k['bezug'], $k['akteur'], Stempeluhr::ART_SELBST, $this->alsCarbon($jetzt));
+        if ($status === 'ok') {
+            // Ueber dem Bedarf eingecheckt? Der Mitarbeiter merkt davon nichts; der Teamleiter sieht es
+            // auf der Veranstaltungsseite und entscheidet dort. Wirft nie (DispoUeberhang::abgleichen).
+            try {
+                $a = RecDispoAssignment::query()->find($assignmentId);
+                if ($a !== null && (int) $a->rec_employee_id === $k['bezug']->personId) {
+                    app(DispoUeberhang::class)->abgleichen($a);
+                }
+            } catch (\Throwable) {
+                // Stempel steht; die Vormerkung ist Beiwerk.
+            }
+        }
+
+        return $status;
     }
 
     /** ok | kein_kommen | schon | zu_spaet | gesperrt | ungueltig | aus | nicht_erlaubt */

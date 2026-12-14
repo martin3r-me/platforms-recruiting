@@ -1,5 +1,7 @@
 {{-- Stempel-Anzeige einer Einbuchung (Tabelle Desktop + Karte mobil nutzen denselben Aufbau).
-     Erwartet $assignment, $zelle (DispoZeiten::zelle) und $eventOnly. Vertragsfrei: keine $this-Aufrufe. --}}
+     Erwartet $assignment, $zelle (DispoZeiten::zelle) und $eventOnly. Vertragsfrei: keine $this-Aufrufe.
+     Optional $ueberhang (RecZeitUeberhang): ueber dem Bedarf eingecheckt — gelb, solange nicht entschieden ist,
+     ob der Kunde zahlt. --}}
 @php
     $zelleFarbe = match ($zelle['zustand']) {
         'eingecheckt' => 'text-green-700',
@@ -10,5 +12,14 @@
 @if ($assignment->rec_employee_id)
     <button type="button" wire:click="openZeit({{ $assignment->id }})" class="text-left text-xs {{ $zelleFarbe }} hover:underline" title="Zeit ansehen und korrigieren">
         @if ($zelle['gesperrt'])<span title="Erledigt und gesperrt">🔒</span> @endif{{ $zelle['text'] }}@if ($zelle['verspaetung'] > 0) <span class="ml-0.5 rounded bg-amber-100 px-1 text-[11px] font-medium text-amber-800" title="Verspätung gegenüber dem Schichtbeginn">+{{ $zelle['verspaetung'] }}</span>@endif
+        @if (($ueberhang ?? null) !== null)
+            @if ($ueberhang->entscheidung === null)
+                <span class="ml-0.5 rounded bg-amber-100 px-1 text-[11px] font-medium text-amber-800" title="Über dem Bedarf eingecheckt – bitte festhalten, ob der Kunde zahlt">über Bedarf: offen</span>
+            @elseif ($ueberhang->entscheidung === \Platform\Recruiting\Models\RecZeitUeberhang::KUNDE_ZAHLT_NICHT)
+                <span class="ml-0.5 rounded bg-gray-100 px-1 text-[11px] font-medium text-gray-700" title="Über dem Bedarf eingecheckt – Kunde zahlt nicht, 4 Stunden">über Bedarf: 4 Std.</span>
+            @else
+                <span class="ml-0.5 rounded bg-gray-100 px-1 text-[11px] font-medium text-gray-700" title="Über dem Bedarf eingecheckt – Kunde zahlt">über Bedarf: Kunde zahlt</span>
+            @endif
+        @endif
     </button>
 @endif

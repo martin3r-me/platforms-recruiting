@@ -128,7 +128,7 @@ class ZeitVerdrahtungTest extends TestCase
     public function test_dispo_seite_zeigt_die_stempel_zelle_in_tabelle_und_karte(): void
     {
         $show = self::blade('dispo/events/show.blade.php');
-        $einbindung = "@include('recruiting::livewire.dispo.events._stempel-zelle', ['assignment' => \$assignment, 'zelle' => \$zeitDienst->zelle(\$zeitKarte[(int) \$assignment->id] ?? null), 'eventOnly' => \$eventOnly])";
+        $einbindung = "@include('recruiting::livewire.dispo.events._stempel-zelle', ['assignment' => \$assignment, 'zelle' => \$zeitDienst->zelle(\$zeitKarte[(int) \$assignment->id] ?? null), 'eventOnly' => \$eventOnly, 'ueberhang' => \$zeitUeberhang[(int) \$assignment->id] ?? null])";
 
         $karteAb = strpos($show, '<div class="divide-y divide-gray-100 lg:hidden">');
         $tabelleAb = strpos($show, '<table class="w-full text-sm">');

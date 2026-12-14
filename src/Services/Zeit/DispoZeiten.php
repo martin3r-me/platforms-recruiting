@@ -25,6 +25,7 @@ class DispoZeiten
         'bemerkung' => 'Bemerkung',
         'gesperrt_at' => 'Sperre',
         'person_id' => 'Anstellung',
+        DispoUeberhang::FELD => 'Über Bedarf',
     ];
 
     private const ARTEN = [
@@ -33,12 +34,16 @@ class DispoZeiten
         Stempeluhr::ART_KORREKTUR => 'Korrektur',
         Stempeluhr::ART_SPERRE => 'Sperre',
         Stempeluhr::ART_UMZUG => 'Import',
+        DispoUeberhang::ART => 'Über Bedarf',
     ];
 
     /** Verlaufszeile des Imports, wenn die Einbuchung auf eine andere Anstellung derselben Person wechselt. */
     public const TEXT_UMZUG = 'Anstellung gewechselt (ZAS)';
 
     public const GRUND_ERLEDIGT = 'erledigt';
+
+    /** Beim letzten alleErledigt() uebersprungen, weil „ueber Bedarf“ noch nicht entschieden ist. */
+    public int $uebersprungen = 0;
 
     /** Zusatz am Namen, wenn ein Teamleiter am Eventzugang (Sammelkonto) bucht — so steht er im Verlauf. */
     public const EVENTZUGANG = ' (Eventzugang)';
@@ -47,7 +52,25 @@ class DispoZeiten
         private Stempeluhr $uhr,
         private ZeitSchalter $schalter,
         private ZeitRegeln $regeln,
+        private ?DispoUeberhang $ueberhang = null,
     ) {
+    }
+
+    /**
+     * Ueberhang beim Einchecken (DispoUeberhang). Ohne uebergebenen Dienst (aeltere Aufrufer,
+     * Tests) aus dem Container; scheitert das, gibt es die Funktion in diesem Aufruf nicht.
+     */
+    private function ueberhang(): ?DispoUeberhang
+    {
+        if ($this->ueberhang === null) {
+            try {
+                $this->ueberhang = app(DispoUeberhang::class);
+            } catch (\Throwable) {
+                return null;
+            }
+        }
+
+        return $this->ueberhang;
     }
 
     /**
@@ -166,8 +189,20 @@ class DispoZeiten
             'zustand' => $e?->zustand() ?? 'offen',
             'gesperrt' => $e?->istGesperrt() ?? false,
             'an_zas' => $e?->getAttribute('zas_exported_at') !== null,
+            // Nur fuers offene Fenster; der Schnappschuss (stand) braucht es nicht.
+            'ueberhang' => $mitVerlauf ? $this->ueberhangFenster($a) : null,
             'verlauf' => $verlauf,
         ];
+    }
+
+    /** Vormerkung „ueber Bedarf“ fuers Fenster; ein Fehler dort darf das Fenster nicht verhindern. */
+    private function ueberhangFenster(RecDispoAssignment $a): ?array
+    {
+        try {
+            return $this->ueberhang()?->fenster($a);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** ok | gesperrt | ungueltig | unveraendert | aus | ohne_person */
@@ -181,7 +216,13 @@ class DispoZeiten
             return 'ohne_person';
         }
 
-        return $this->uhr->korrigieren($bezug, $akteur, $werte, $grund);
+        $status = $this->uhr->korrigieren($bezug, $akteur, $werte, $grund);
+        if ($status === 'ok') {
+            // Kommen nachgetragen oder geleert: Vormerkung „ueber Bedarf“ nachziehen.
+            $this->ueberhang()?->abgleichen($a);
+        }
+
+        return $status;
     }
 
     /** ok | schon | gesperrt | aus | ohne_person (ohne Fenster-Pruefung) */
@@ -192,7 +233,15 @@ class DispoZeiten
         }
         $bezug = DispoZeitBezug::fuer($a, $this->teamId());
 
-        return $bezug === null ? 'ohne_person' : $this->uhr->kommen($bezug, $akteur, Stempeluhr::ART_STELLVERTRETEND);
+        if ($bezug === null) {
+            return 'ohne_person';
+        }
+        $status = $this->uhr->kommen($bezug, $akteur, Stempeluhr::ART_STELLVERTRETEND);
+        if ($status === 'ok') {
+            $this->ueberhang()?->abgleichen($a);
+        }
+
+        return $status;
     }
 
     /** ok | kein_kommen | schon | gesperrt | ungueltig | aus | ohne_person (ohne Fenster-Pruefung) */
@@ -212,7 +261,7 @@ class DispoZeiten
      * Kerns (am gesperrt gelesenen Stand); die Pruefung hier spart nur den Schreibweg.
      * Grund ist fest „erledigt“.
      *
-     * ok | schon | nicht_ausgecheckt | aus | ohne_person
+     * ok | schon | nicht_ausgecheckt | ueberhang_offen | aus | ohne_person
      */
     public function erledigt(RecDispoAssignment $a, ZeitAkteur $akteur): string
     {
@@ -233,6 +282,11 @@ class DispoZeiten
         if ($e->kommen_at === null || $e->gehen_at === null) {
             return 'nicht_ausgecheckt';
         }
+        // Ueber dem Bedarf eingecheckt und noch nicht entschieden, ob der Kunde zahlt: erst entscheiden —
+        // die Zeile geht nur einmal an ZAS, ein fehlender Rabatt liesse sich dort nur von Hand nachtragen.
+        if ($this->ueberhang()?->offen($a) ?? false) {
+            return 'ueberhang_offen';
+        }
 
         return $this->uhr->sperren($e, $akteur, self::GRUND_ERLEDIGT, true);
     }
@@ -248,6 +302,7 @@ class DispoZeiten
      */
     public function alleErledigt(iterable $assignments, ZeitAkteur $akteur): int
     {
+        $this->uebersprungen = 0;
         if (!$this->schalter->aktiv()) {
             return 0;
         }
@@ -259,9 +314,16 @@ class DispoZeiten
         }
 
         $n = 0;
+        $this->uebersprungen = 0;
         foreach (array_keys($events) as $eventId) {
+            $ueberhang = $this->ueberhang()?->fuerEvent($eventId) ?? [];
             foreach ($this->fuerEvent($eventId) as $id => $e) {
                 if (!isset($gewaehlt[$id]) || $e->zustand() !== 'ausgecheckt') {
+                    continue;
+                }
+                if (($ueberhang[$id] ?? null)?->offen()) {
+                    $this->uebersprungen++; // erst entscheiden, ob der Kunde zahlt
+
                     continue;
                 }
                 if ($this->uhr->sperren($e, $akteur, self::GRUND_ERLEDIGT, true) === 'ok') {

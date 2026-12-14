@@ -206,6 +206,9 @@ class Show extends Component
     public ?int $zeitAssignmentId = null;
 
     /** Wäsche im Fenster „Zeit“ (Markus 18./20.11.2026): neuer Posten — fester Artikel oder „sonstiges“. */
+    /** Ueber Bedarf eingecheckt: Name des Freigebenden beim Kunden („Kunde zahlt“). */
+    public string $ueberhangFreigeber = '';
+
     public string $waescheArtikel = 'hemd';
     public string $waescheAnzahl = '1';
     public string $waescheName = '';
@@ -2164,6 +2167,7 @@ class Show extends Component
         $this->zeitEmployeeId = (int) $a->rec_employee_id;
         $this->zeitMeldung = null;
         $this->zeitHinweis = null;
+        $this->ueberhangFreigeber = '';
         $this->resetErrorBag();
         $this->zeitFormFuellen($a);
         $this->showZeitModal = true;
@@ -2183,6 +2187,7 @@ class Show extends Component
         $this->waescheAnzahl = '1';
         $this->waescheName = '';
         $this->waescheEuro = '';
+        $this->ueberhangFreigeber = '';
         $this->resetErrorBag();
         unset($this->zeitFenster, $this->zeitWaesche);
     }
@@ -2448,11 +2453,18 @@ class Show extends Component
             return;
         }
         unset($this->filteredAssignments);
-        $n = app(\Platform\Recruiting\Services\Zeit\DispoZeiten::class)->alleErledigt($this->filteredAssignments, $akteur);
+        $dienst = app(\Platform\Recruiting\Services\Zeit\DispoZeiten::class);
+        $n = $dienst->alleErledigt($this->filteredAssignments, $akteur);
         unset($this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar, $this->filteredAssignments, $this->rowStempelOptions, $this->rowFilterCounts);
         $this->zeitHinweis = $n === 0
             ? 'Keine ausgecheckten Einträge zu markieren.'
             : ($n === 1 ? '1 Eintrag als erledigt markiert.' : $n . ' Einträge als erledigt markiert.');
+        if ($dienst->uebersprungen > 0) {
+            $this->zeitHinweis = ($n === 0 ? '' : $this->zeitHinweis . ' ')
+                . ($dienst->uebersprungen === 1 ? '1 Eintrag' : $dienst->uebersprungen . ' Einträge')
+                . ' über dem Bedarf: bitte erst festhalten, ob der Kunde zahlt.';
+        }
+        unset($this->zeitUeberhaenge);
         if ($this->showZeitModal && ($a = $this->zeitEinbuchung()) !== null) {
             $this->zeitFormFuellen($a, true);
         }
@@ -2481,6 +2493,73 @@ class Show extends Component
             $this->addError('zeitOeffnenGrund', 'Bitte einen Grund angeben.');
         }
         $this->zeitNachSchreiben($a, $status, 'oeffnen');
+    }
+
+    // ---- Über Bedarf eingecheckt (DispoUeberhang) ----
+
+    /**
+     * Vormerkungen „ueber Bedarf“ der Veranstaltung nach Einbuchungs-ID — fuer das Zeichen in der
+     * Stempel-Spalte. Leer ohne Abfrage bei Schalter aus; ein Fehler heisst „keine“.
+     *
+     * @return array<int, \Platform\Recruiting\Models\RecZeitUeberhang>
+     */
+    #[Computed]
+    public function zeitUeberhaenge(): array
+    {
+        if (!$this->zeitAktiv) {
+            return [];
+        }
+        try {
+            return app(\Platform\Recruiting\Services\Zeit\DispoUeberhang::class)->fuerEvent($this->eventId);
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    public function ueberhangKundeZahlt(): void
+    {
+        $this->ueberhangEntscheiden(\Platform\Recruiting\Models\RecZeitUeberhang::KUNDE_ZAHLT);
+    }
+
+    public function ueberhangKundeZahltNicht(): void
+    {
+        $this->ueberhangEntscheiden(\Platform\Recruiting\Models\RecZeitUeberhang::KUNDE_ZAHLT_NICHT);
+    }
+
+    /** Gleicher Riegel wie bei Zeit und Wäsche: Schalter, Einbuchung unveraendert, Name am Eventzugang. */
+    private function ueberhangEntscheiden(string $entscheidung): void
+    {
+        if (!$this->zeitAktiv) {
+            return;
+        }
+        $a = $this->zeitEinbuchung();
+        if ($a === null) {
+            $this->zeitWeg();
+
+            return;
+        }
+        $this->resetErrorBag();
+        $akteur = $this->zeitAkteur();
+        if ($akteur === null) {
+            $this->zeitFehler('zeitTeamleiter', self::ZEIT_NAME_FEHLT);
+
+            return;
+        }
+        $status = app(\Platform\Recruiting\Services\Zeit\DispoUeberhang::class)->entscheiden($a, $akteur, $entscheidung, $this->ueberhangFreigeber);
+        unset($this->zeitFenster, $this->zeitUeberhaenge);
+        if ($status === 'ungueltig') {
+            $this->addError('ueberhangFreigeber', 'Bitte den Namen der Person eintragen, die beim Kunden freigegeben hat.');
+        }
+        $this->zeitMeldung = match ($status) {
+            'ok', 'unveraendert' => null,
+            'ungueltig' => 'Für „Kunde zahlt“ bitte den Namen des Freigebenden eintragen.',
+            'gesperrt' => 'Der Eintrag ist erledigt und gesperrt.',
+            'keiner' => 'Für diese Person ist nichts zu entscheiden.',
+            default => 'Das geht gerade nicht.',
+        };
+        if ($status === 'ok') {
+            $this->ueberhangFreigeber = '';
+        }
     }
 
     // ---- Wäsche im Fenster „Zeit“ ----
@@ -2572,7 +2651,7 @@ class Show extends Component
     private function zeitNachSchreiben(RecDispoAssignment $a, string $status, string $aktion = 'speichern'): void
     {
         // Auch die gefilterten Zeilen und Zaehler: der Stempel-Filter haengt am Zustand, der sich gerade geaendert hat.
-        unset($this->zeitEintraege, $this->zeitFenster, $this->filteredAssignments, $this->rowStempelOptions, $this->zeitErledigbar, $this->rowFilterCounts);
+        unset($this->zeitEintraege, $this->zeitFenster, $this->filteredAssignments, $this->rowStempelOptions, $this->zeitErledigbar, $this->rowFilterCounts, $this->zeitUeberhaenge);
         $this->zeitMeldung = match (true) {
             $status === 'ok' => null,
             $status === 'ungueltig' && $aktion === 'oeffnen' => 'Bitte einen Grund angeben (höchstens 255 Zeichen).',
@@ -2581,6 +2660,7 @@ class Show extends Component
             $status === 'gesperrt' => 'Der Eintrag ist erledigt und gesperrt.',
             $status === 'schon' && $aktion === 'erledigt' => 'Schon erledigt.',
             $status === 'nicht_ausgecheckt' => 'Erledigt geht nur bei ausgecheckten Einträgen.',
+            $status === 'ueberhang_offen' => 'Über dem Bedarf eingecheckt – bitte erst festhalten, ob der Kunde zahlt.',
             $status === 'nicht_berechtigt' => 'Dazu fehlt die Berechtigung.',
             $status === 'nicht_gesperrt' => 'Der Eintrag ist nicht gesperrt.',
             $status === 'an_zas' => 'Schon an ZAS übergeben – bitte direkt in ZAS korrigieren.',

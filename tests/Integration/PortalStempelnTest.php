@@ -490,4 +490,45 @@ class PortalStempelnTest extends ZeitTestCase
         $this->assertFalse($z[0]['kann_gehen']);
         $this->assertSame('nicht_erlaubt', $this->dienst()->gehen($ma, $a->id, Carbon::now()));
     }
+
+    /**
+     * Ueberhang (Markus 18.11.2026): checkt der Mitarbeiter selbst als Person „Bedarf + 1“ ein, wird er
+     * vorgemerkt — er merkt davon nichts, der Teamleiter entscheidet auf der Veranstaltungsseite.
+     */
+    public function test_selbst_einchecken_ueber_bedarf_wird_vorgemerkt(): void
+    {
+        if (!Capsule::schema()->hasTable('rec_applicant_settings')) {
+            (require dirname(__DIR__, 2) . '/database/migrations/2026_02_09_000008_create_rec_applicant_settings_table.php')->up();
+        }
+        Capsule::table('rec_applicant_settings')->delete();
+        Capsule::table('rec_applicant_settings')->insert([
+            'team_id' => self::TEAM,
+            'settings' => json_encode([\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV => true]),
+        ]);
+        \Illuminate\Container\Container::getInstance()->instance(ZeitSchalter::class, $this->schalter);
+        try {
+            $event = $this->event(['name' => 'Gala Nacht']);
+            \Platform\Recruiting\Models\RecDispoBedarf::create([
+                'rec_dispo_event_id' => $event->id, 'dispoposten_id' => 'P-1', 'datum' => '2026-10-01',
+                'taetigkeit' => 'Service', 'anzahl' => 1, 'status_id' => 1,
+            ]);
+            $basis = ['datum' => '2026-10-01', 'von' => '14:00', 'bis' => '22:00', 'confirmed_at' => '2026-09-30 10:00:00', 'reminder_sent_at' => '2026-09-29 10:00:00'];
+            $erste = $this->ma(901);
+            $zweite = $this->ma(902);
+            $a1 = $this->assignment($event, $basis + ['rec_employee_id' => 901]);
+            $a2 = $this->assignment($event, $basis + ['rec_employee_id' => 902]);
+
+            $this->assertSame('ok', $this->dienst()->kommen($erste, $a1->id, Carbon::now()));
+            $this->assertSame(0, \Platform\Recruiting\Models\RecZeitUeberhang::query()->count(), 'im Bedarf');
+            $this->assertSame('ok', $this->dienst()->kommen($zweite, $a2->id, Carbon::now()));
+
+            $u = \Platform\Recruiting\Models\RecZeitUeberhang::query()->get();
+            $this->assertCount(1, $u);
+            $this->assertSame([(int) $a2->id, 902, 2, 1, null], [(int) $u[0]->rec_dispo_assignment_id, (int) $u[0]->rec_employee_id, $u[0]->rang, $u[0]->bedarf, $u[0]->entscheidung]);
+        } finally {
+            $c = \Illuminate\Container\Container::getInstance();
+            $c->forgetInstance(ZeitSchalter::class);
+            unset($c[ZeitSchalter::class]);
+        }
+    }
 }

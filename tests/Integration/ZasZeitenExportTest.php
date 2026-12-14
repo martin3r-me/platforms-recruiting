@@ -345,4 +345,113 @@ class ZasZeitenExportTest extends ZeitTestCase
 
         $this->assertSame(['RG20523'], array_column($zeilen, 'VID'), 'nur die echte Veranstaltung');
     }
+
+    // ---- Rabatt (Ueberhang, Olaf 11./14.12.2026) ----
+
+    private const KOPF = "PNr;VID;EDatum;VDatum;Start;Ende;Pause;Stunden;Fahrzeit;ZASID;erfasstvon;Bemerkung;Wäsche;Wgross;abgesagt;verspaetet;Wzurueck;WAbzug;WKunde;Wfehlt;WPreis";
+
+    private function ueberhangDienst(bool $an): \Platform\Recruiting\Services\Zeit\DispoUeberhang
+    {
+        return new class($an) extends \Platform\Recruiting\Services\Zeit\DispoUeberhang {
+            public function __construct(private bool $an)
+            {
+                parent::__construct(new \Platform\Recruiting\Services\Zeit\ZeitSchalter());
+            }
+
+            public function aktiv(): bool
+            {
+                return $this->an;
+            }
+        };
+    }
+
+    private function ueberhang(RecDispoAssignment $a, ?string $entscheidung, ?int $person = null): void
+    {
+        Capsule::table('rec_zeit_ueberhaenge')->insert([
+            'team_id' => self::TEAM, 'rec_dispo_assignment_id' => $a->id, 'rec_employee_id' => $person ?? $a->rec_employee_id,
+            'rec_dispo_event_id' => $a->rec_dispo_event_id, 'tag' => '2026-11-13', 'taetigkeit' => 'Service', 'bedarf' => 1, 'rang' => 2,
+            'entscheidung' => $entscheidung, 'freigeber_name' => $entscheidung === 'kunde_zahlt' ? 'Frau Beispiel' : null,
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
+    public function test_rabatt_100_nur_bei_kunde_zahlt_nicht_und_stunden_bleiben(): void
+    {
+        $va = $this->va();
+        $nicht = $this->assignment($va, ['ds_ref' => '1', 'rec_employee_id' => $this->ma(1, 'RG1'), 'datum' => '2026-11-13']);
+        $zahlt = $this->assignment($va, ['ds_ref' => '2', 'rec_employee_id' => $this->ma(2, 'RG2'), 'datum' => '2026-11-13']);
+        $offen = $this->assignment($va, ['ds_ref' => '3', 'rec_employee_id' => $this->ma(3, 'RG3'), 'datum' => '2026-11-13']);
+        $ohne = $this->assignment($va, ['ds_ref' => '4', 'rec_employee_id' => $this->ma(4, 'RG4'), 'datum' => '2026-11-13']);
+        foreach ([$nicht, $zahlt, $offen, $ohne] as $a) {
+            $this->eintrag($a);
+        }
+        $this->ueberhang($nicht, 'kunde_zahlt_nicht');
+        $this->ueberhang($zahlt, 'kunde_zahlt');
+        $this->ueberhang($offen, null);
+
+        $x = new ZasZeitenExport(ueberhang: $this->ueberhangDienst(true));
+        $zeilen = $x->ermitteln();
+        $csv = $x->csv($zeilen, new ZasCsvBuilder());
+
+        $this->assertSame(['1' => '100', '2' => '', '3' => '', '4' => ''], array_column($zeilen, 'Rabatt', 'ZASID'));
+        $this->assertSame(['6,00'], array_values(array_unique(array_column($zeilen, 'Stunden'))), 'Lohn bleibt voll (Olaf 14.12.)');
+        $teile = explode("\r\n", $csv);
+        $this->assertSame(self::KOPF . ';Rabatt|;', $teile[0]);
+        // Zeilen schliessen wie bisher jede Zelle mit „;“ ab, dann „|;“ (Olafs Beispiel) — Rabatt ist die 22. Zelle.
+        $this->assertSame('RG1;RG20523;14.11.2026;13.11.2026;17:30;00:00;0,5;6,00;;1;RG1;;;;;;;;;;;100;|;', $teile[1]);
+        $this->assertSame('RG2;RG20523;14.11.2026;13.11.2026;17:30;00:00;0,5;6,00;;2;RG2;;;;;;;;;;;;|;', $teile[2]);
+        $this->assertCount(6, $teile, 'Kopf, vier Zeilen, Abschluss');
+    }
+
+    public function test_ohne_schalter_und_ohne_rabatt_bleibt_die_datei_wie_bisher(): void
+    {
+        $va = $this->va();
+        $a = $this->assignment($va, ['ds_ref' => '1', 'rec_employee_id' => $this->ma(1, 'RG1'), 'datum' => '2026-11-13']);
+        $this->eintrag($a);
+        $this->ueberhang($a, 'kunde_zahlt');
+
+        $x = new ZasZeitenExport(ueberhang: $this->ueberhangDienst(false));
+        $csv = $x->csv($x->ermitteln(), new ZasCsvBuilder());
+
+        $this->assertStringStartsWith(self::KOPF . "|;\r\n", $csv);
+        $this->assertStringNotContainsString('Rabatt', $csv);
+    }
+
+    public function test_schalter_aus_aber_rabatt_entschieden_liefert_die_spalte_trotzdem(): void
+    {
+        $va = $this->va();
+        $a = $this->assignment($va, ['ds_ref' => '1', 'rec_employee_id' => $this->ma(1, 'RG1'), 'datum' => '2026-11-13']);
+        $this->eintrag($a);
+        $this->ueberhang($a, 'kunde_zahlt_nicht');
+
+        $x = new ZasZeitenExport(ueberhang: $this->ueberhangDienst(false));
+        $csv = $x->csv($x->ermitteln(), new ZasCsvBuilder());
+
+        $this->assertStringStartsWith(self::KOPF . ";Rabatt|;\r\n", $csv, 'eine getroffene Entscheidung geht nie verloren');
+        $this->assertStringEndsWith(";;100;|;\r\n", $csv);
+    }
+
+    public function test_schalter_an_ohne_rabatt_liefert_die_leere_spalte(): void
+    {
+        $va = $this->va();
+        $this->eintrag($this->assignment($va, ['ds_ref' => '1', 'rec_employee_id' => $this->ma(1, 'RG1'), 'datum' => '2026-11-13']));
+
+        $x = new ZasZeitenExport(ueberhang: $this->ueberhangDienst(true));
+        $csv = $x->csv($x->ermitteln(), new ZasCsvBuilder());
+
+        $this->assertStringStartsWith(self::KOPF . ";Rabatt|;\r\n", $csv);
+        $this->assertSame(self::KOPF . ";Rabatt|;\r\nRG1;RG20523;14.11.2026;13.11.2026;17:30;00:00;0,5;6,00;;1;RG1;;;;;;;;;;;;|;\r\n", $csv);
+    }
+
+    public function test_rabatt_gilt_nicht_fuer_eine_andere_person_an_derselben_zeile(): void
+    {
+        $va = $this->va();
+        $a = $this->assignment($va, ['ds_ref' => '1', 'rec_employee_id' => $this->ma(1, 'RG1'), 'datum' => '2026-11-13']);
+        $this->eintrag($a);
+        $this->ueberhang($a, 'kunde_zahlt_nicht', 99); // Entscheidung galt dem Vorgaenger an der Zeile
+
+        $zeilen = (new ZasZeitenExport(ueberhang: $this->ueberhangDienst(true)))->ermitteln();
+
+        $this->assertSame([''], array_column($zeilen, 'Rabatt'));
+    }
 }

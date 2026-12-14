@@ -1,0 +1,384 @@
+<?php
+
+namespace Platform\Recruiting\Services\Zeit;
+
+use Illuminate\Support\Facades\Log;
+use Platform\Recruiting\Models\RecApplicantSettings;
+use Platform\Recruiting\Models\RecDispoAssignment;
+use Platform\Recruiting\Models\RecDispoBedarf;
+use Platform\Recruiting\Models\RecZeitUeberhang;
+use Platform\Recruiting\Zeit\ZeitAkteur;
+use Platform\Recruiting\Zeit\ZeitEintrag;
+use Platform\Recruiting\Zeit\ZeitVerlauf;
+
+/**
+ * Ueberhang beim Einchecken (Markus 18.11. + 02.12.2026, Olaf 14.12.2026).
+ *
+ * Markus plant bei manchen Veranstaltungen mehr Leute ein, als der Kunde bestellt hat
+ * (z. B. 28 benoetigt, 32 eingeplant). Wer ueber dem Bedarf eincheckt, wird hier
+ * vorgemerkt; der Teamleiter haelt dann fest:
+ *  - „Kunde zahlt“ (mit Namen des Freigebenden beim Kunden) oder
+ *  - „Kunde zahlt nicht“ (Markus 02.12.: „wird für 4h eingesetzt und muss dann
+ *    ausgecheckt werden“) → in der Zeiten-Datei an ZAS steht Rabatt 100, der Lohn
+ *    bleibt voll (Olaf 14.12.: „Für den Lohn hat es keinen Einfluss“).
+ *
+ * Gezaehlt wird je Veranstaltung + Tag + Taetigkeit: ZAS haengt die Einbuchungen an
+ * keine Bedarfszeile (Prod-Rohdaten 11.12.2026), also laesst sich nur so zuordnen.
+ * Der Bedarf ist die Summe der aktiven Bedarfszeilen dieser Taetigkeit an dem Tag.
+ * Gibt es dafuer keinen Bedarf (Person unter anderer Taetigkeit eingeplant als
+ * bestellt, stornierte Zeile), wird NICHT nachgefragt — lieber keine Frage als eine
+ * falsche.
+ *
+ * Bedarf und Rang sind ein Schnappschuss vom Einchecken und bleiben stehen: kommt
+ * danach jemand dazu oder aendert ZAS den Bedarf, rechnet nichts um. Erst wenn das
+ * Kommen wieder geleert wird, faellt die Vormerkung weg.
+ *
+ * Eigener Schalter (`zeit_ueberhang_aktiv`), zusaetzlich zum Schalter der
+ * Zeiterfassung. Aus heisst: nichts wird vorgemerkt, nichts gefragt, nichts gesperrt;
+ * schon getroffene Entscheidungen gehen trotzdem an ZAS.
+ */
+class DispoUeberhang
+{
+    public const SETTING_AKTIV = 'zeit_ueberhang_aktiv';
+
+    /** Feld und Art der Verlaufszeilen in rec_zeit_verlauf. */
+    public const FELD = 'ueberhang';
+    public const ART = 'ueberhang';
+
+    /** Markus 02.12.2026: ohne Kundenfreigabe wird die Person 4 Stunden eingesetzt. */
+    public const STUNDEN_OHNE_KUNDE = 4;
+
+    public const TEXT_ZAHLT_NICHT = 'Kunde zahlt nicht (4 Stunden)';
+
+    public function __construct(private ZeitSchalter $schalter)
+    {
+    }
+
+    /** Beide Schalter an; jeder Fehler heisst „aus“. */
+    public function aktiv(): bool
+    {
+        try {
+            if (!$this->schalter->aktiv()) {
+                return false;
+            }
+            $team = $this->schalter->teamId();
+            if ($team === 0) {
+                return false;
+            }
+
+            return (bool) RecApplicantSettings::query()->where('team_id', $team)->first()?->getSetting(self::SETTING_AKTIV);
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
+    /**
+     * Nach jedem erfolgreichen Einchecken oder Korrigieren aufrufen. Merkt die Person
+     * vor, wenn sie ueber dem Bedarf eingecheckt ist, und nimmt die Vormerkung zurueck,
+     * wenn es kein Kommen mehr gibt. Wirft nie: das Stempeln selbst darf daran nicht
+     * scheitern.
+     */
+    public function abgleichen(RecDispoAssignment $a): void
+    {
+        try {
+            if (!$this->aktiv()) {
+                return;
+            }
+            $bezug = DispoZeitBezug::fuer($a, $this->teamId());
+            if ($bezug === null) {
+                return;
+            }
+            $e = ZeitEintrag::finde($bezug->personTyp, $bezug->personId, $bezug->bezugTyp, $bezug->bezugId);
+            $vorhanden = RecZeitUeberhang::query()->where('rec_dispo_assignment_id', (int) $a->id)->first();
+
+            // Zeile gehoert inzwischen einer anderen Person (ZAS-Personenwechsel): alte Vormerkung gilt nicht mehr.
+            if ($vorhanden !== null && (int) $vorhanden->rec_employee_id !== $bezug->personId) {
+                $vorhanden->delete();
+                Log::info('Dispo Ueberhang: Vormerkung nach Personenwechsel entfernt', ['assignment' => (int) $a->id]);
+                $vorhanden = null;
+            }
+
+            if ($e === null || $e->kommen_at === null) {
+                if ($vorhanden !== null && ($e === null || !$e->istGesperrt())) {
+                    $alt = self::text($vorhanden);
+                    $vorhanden->delete();
+                    if ($e !== null) {
+                        $this->verlauf($e, $alt ?? self::rangText((int) $vorhanden->rang, (int) $vorhanden->bedarf), 'aufgehoben (kein Kommen mehr)', new ZeitAkteur('system', null, 'System'));
+                    }
+                }
+
+                return;
+            }
+            if ($vorhanden !== null || $e->istGesperrt()) {
+                return;
+            }
+
+            $taetigkeit = trim((string) $a->taetigkeit);
+            if ($taetigkeit === '') {
+                return;
+            }
+            $bedarf = (int) RecDispoBedarf::query()
+                ->where('rec_dispo_event_id', (int) $a->rec_dispo_event_id)
+                ->whereDate('datum', $bezug->tag)
+                ->where('taetigkeit', $taetigkeit)
+                ->where('status_id', '!=', RecDispoBedarf::STATUS_STORNO)
+                ->whereNull('missing_since')
+                ->sum('anzahl');
+            if ($bedarf <= 0) {
+                return; // nicht zuordenbar: nicht nachfragen
+            }
+
+            // Alle Einbuchungen derselben Taetigkeit an dem Tag; gezaehlt werden Koepfe mit Kommen.
+            $personen = [];
+            foreach (RecDispoAssignment::query()
+                ->where('rec_dispo_event_id', (int) $a->rec_dispo_event_id)
+                ->whereDate('datum', $bezug->tag)
+                ->where('taetigkeit', $taetigkeit)
+                ->whereNotNull('rec_employee_id')
+                ->get(['id', 'rec_employee_id']) as $k) {
+                $personen[(int) $k->id] = (int) $k->rec_employee_id;
+            }
+            $da = [];
+            foreach (ZeitEintrag::query()
+                ->where('person_typ', DispoZeitBezug::PERSON_TYP)
+                ->where('bezug_typ', DispoZeitBezug::BEZUG_TYP)
+                ->whereIn('bezug_id', array_keys($personen))
+                ->whereNotNull('kommen_at')
+                ->get(['id', 'person_id', 'bezug_id']) as $z) {
+                if (($personen[(int) $z->bezug_id] ?? null) !== (int) $z->person_id) {
+                    continue; // Rest einer anderen Person an der Zeile
+                }
+                if ((int) $z->bezug_id !== (int) $a->id && (int) $z->person_id === $bezug->personId) {
+                    return; // dieselbe Person ist ueber eine zweite Schicht schon gezaehlt
+                }
+                $da[(int) $z->person_id] = true;
+            }
+            $rang = count($da);
+            if ($rang <= $bedarf) {
+                return;
+            }
+
+            try {
+                RecZeitUeberhang::create([
+                    'team_id'                 => $this->teamId(),
+                    'rec_dispo_assignment_id' => (int) $a->id,
+                    'rec_employee_id'         => $bezug->personId,
+                    'rec_dispo_event_id'      => (int) $a->rec_dispo_event_id,
+                    'tag'                     => $bezug->tag,
+                    'taetigkeit'              => mb_substr($taetigkeit, 0, 190),
+                    'bedarf'                  => min($bedarf, 65535),
+                    'rang'                    => min($rang, 65535),
+                ]);
+            } catch (\Illuminate\Database\UniqueConstraintViolationException) {
+                return; // zweiter Aufruf im selben Augenblick: der erste hat vorgemerkt
+            }
+            $this->verlauf($e, null, self::rangText($rang, $bedarf), new ZeitAkteur('system', null, 'System'));
+        } catch (\Throwable $t) {
+            Log::warning('Dispo Ueberhang: Abgleich fehlgeschlagen', ['assignment' => (int) $a->id, 'fehler' => $t->getMessage()]);
+        }
+    }
+
+    /** Vormerkung der Person, die AKTUELL an der Einbuchung haengt; null bei Schalter aus. */
+    public function fuer(RecDispoAssignment $a): ?RecZeitUeberhang
+    {
+        if (!$this->aktiv() || empty($a->rec_employee_id)) {
+            return null;
+        }
+
+        return RecZeitUeberhang::query()
+            ->where('rec_dispo_assignment_id', (int) $a->id)
+            ->where('rec_employee_id', (int) $a->rec_employee_id)
+            ->first();
+    }
+
+    /**
+     * Vormerkungen der Veranstaltung nach Einbuchungs-ID (nur die der aktuell eingebuchten
+     * Person). Leer ohne Abfrage bei Schalter aus.
+     *
+     * @return array<int, RecZeitUeberhang>
+     */
+    public function fuerEvent(int $eventId): array
+    {
+        if (!$this->aktiv()) {
+            return [];
+        }
+        $zeilen = RecZeitUeberhang::query()->where('rec_dispo_event_id', $eventId)->get();
+        if ($zeilen->isEmpty()) {
+            return [];
+        }
+        $personen = RecDispoAssignment::query()
+            ->whereIn('id', $zeilen->pluck('rec_dispo_assignment_id')->all())
+            ->pluck('rec_employee_id', 'id');
+        $aus = [];
+        foreach ($zeilen as $u) {
+            if ((int) ($personen[(int) $u->rec_dispo_assignment_id] ?? 0) === (int) $u->rec_employee_id) {
+                $aus[(int) $u->rec_dispo_assignment_id] = $u;
+            }
+        }
+
+        return $aus;
+    }
+
+    /** Muss vor „Erledigt“ noch entschieden werden? Bei Schalter aus nie. */
+    public function offen(RecDispoAssignment $a): bool
+    {
+        return $this->fuer($a)?->offen() ?? false;
+    }
+
+    /**
+     * Daten fuers Fenster „Zeit“; null ohne Vormerkung.
+     *
+     * @return array{rang:int,bedarf:int,taetigkeit:string,entscheidung:?string,freigeber:string,text:?string,von:string,am:string,bis:string}|null
+     */
+    public function fenster(RecDispoAssignment $a): ?array
+    {
+        $u = $this->fuer($a);
+        if ($u === null) {
+            return null;
+        }
+        $bis = '';
+        if ($u->entscheidung === RecZeitUeberhang::KUNDE_ZAHLT_NICHT) {
+            $bezug = DispoZeitBezug::fuer($a, $this->teamId());
+            $e = $bezug === null ? null : ZeitEintrag::finde($bezug->personTyp, $bezug->personId, $bezug->bezugTyp, $bezug->bezugId);
+            if ($e?->kommen_at !== null) {
+                $bis = ZeitAnzeige::uhrzeit(\Carbon\CarbonImmutable::instance($e->kommen_at)->addHours(self::STUNDEN_OHNE_KUNDE));
+            }
+        }
+
+        return [
+            'rang'         => (int) $u->rang,
+            'bedarf'       => (int) $u->bedarf,
+            'taetigkeit'   => (string) $u->taetigkeit,
+            'entscheidung' => $u->entscheidung,
+            'freigeber'    => (string) ($u->freigeber_name ?? ''),
+            'text'         => self::text($u),
+            'von'          => (string) ($u->entschieden_von ?? ''),
+            'am'           => ZeitAnzeige::ortszeit($u->entschieden_at)?->format('d.m. H:i') ?? '',
+            'bis'          => $bis,
+        ];
+    }
+
+    /**
+     * Entscheidung des Teamleiters. Aendern geht, solange die Zeit nicht erledigt ist;
+     * jede Aenderung steht im Verlauf.
+     *
+     * ok | unveraendert | ungueltig | gesperrt | keiner | aus
+     */
+    public function entscheiden(RecDispoAssignment $a, ZeitAkteur $akteur, string $entscheidung, string $freigeber = ''): string
+    {
+        if (!$this->aktiv()) {
+            return 'aus';
+        }
+        if (!in_array($entscheidung, [RecZeitUeberhang::KUNDE_ZAHLT, RecZeitUeberhang::KUNDE_ZAHLT_NICHT], true)) {
+            return 'ungueltig';
+        }
+        $name = null;
+        if ($entscheidung === RecZeitUeberhang::KUNDE_ZAHLT) {
+            $name = trim((string) preg_replace('/\s+/u', ' ', (string) preg_replace('/[\p{C}\p{Zl}\p{Zp}]+/u', ' ', $freigeber)));
+            if (mb_strlen($name) < 2 || mb_strlen($name) > 120) {
+                return 'ungueltig';
+            }
+        }
+        $bezug = DispoZeitBezug::fuer($a, $this->teamId());
+        if ($bezug === null) {
+            return 'keiner';
+        }
+        $roh = ZeitEintrag::finde($bezug->personTyp, $bezug->personId, $bezug->bezugTyp, $bezug->bezugId);
+        if ($roh === null) {
+            return 'keiner';
+        }
+
+        return $roh->getConnection()->transaction(function () use ($a, $akteur, $entscheidung, $name, $roh, $bezug) {
+            // Gesperrt gelesen: „Erledigt“ und der ZAS-Abruf schreiben dieselbe Zeile.
+            $e = ZeitEintrag::query()->whereKey($roh->getKey())->lockForUpdate()->first();
+            if ($e === null) {
+                return 'keiner';
+            }
+            if ($e->istGesperrt()) {
+                return 'gesperrt';
+            }
+            $u = RecZeitUeberhang::query()
+                ->where('rec_dispo_assignment_id', (int) $a->id)
+                ->where('rec_employee_id', $bezug->personId)
+                ->lockForUpdate()->first();
+            if ($u === null) {
+                return 'keiner';
+            }
+            if ($u->entscheidung === $entscheidung && (string) ($u->freigeber_name ?? '') === (string) ($name ?? '')) {
+                return 'unveraendert';
+            }
+            $alt = self::text($u);
+            $u->entscheidung = $entscheidung;
+            $u->freigeber_name = $name;
+            $u->entschieden_von = mb_substr($akteur->name, 0, 255);
+            $u->entschieden_at = now();
+            $u->save();
+            $this->verlauf($e, $alt, self::text($u), $akteur);
+
+            return 'ok';
+        });
+    }
+
+    /**
+     * Fuer die Zeiten-Datei an ZAS: Einbuchungs-ID => Mitarbeiter-ID derer, die der Kunde
+     * nicht zahlt. Gilt unabhaengig vom Schalter — eine getroffene Entscheidung geht raus.
+     * Ohne die Tabelle (Deploy vor migrate) leer; jeder andere Fehler bricht den Abruf ab,
+     * damit kein Rabatt still verloren geht (die Zeile geht nur einmal an ZAS).
+     *
+     * @param list<int> $assignmentIds
+     * @return array<int, int>
+     */
+    public function ohneKunde(array $assignmentIds): array
+    {
+        if ($assignmentIds === []) {
+            return [];
+        }
+        $modell = new RecZeitUeberhang();
+        if (!$modell->getConnection()->getSchemaBuilder()->hasTable($modell->getTable())) {
+            return [];
+        }
+
+        return RecZeitUeberhang::query()
+            ->whereIn('rec_dispo_assignment_id', $assignmentIds)
+            ->where('entscheidung', RecZeitUeberhang::KUNDE_ZAHLT_NICHT)
+            ->pluck('rec_employee_id', 'rec_dispo_assignment_id')
+            ->map(fn ($id) => (int) $id)->all();
+    }
+
+    public static function rangText(int $rang, int $bedarf): string
+    {
+        return 'als ' . $rang . '. eingecheckt, benötigt ' . $bedarf;
+    }
+
+    /** Entscheidung als Text fuer Fenster und Verlauf; null solange offen. */
+    public static function text(RecZeitUeberhang $u): ?string
+    {
+        return match ($u->entscheidung) {
+            RecZeitUeberhang::KUNDE_ZAHLT => 'Kunde zahlt (Freigabe: ' . ($u->freigeber_name ?? '') . ')',
+            RecZeitUeberhang::KUNDE_ZAHLT_NICHT => self::TEXT_ZAHLT_NICHT,
+            default => null,
+        };
+    }
+
+    private function verlauf(ZeitEintrag $e, ?string $alt, ?string $neu, ZeitAkteur $akteur): void
+    {
+        ZeitVerlauf::create([
+            'rec_zeit_eintrag_id' => $e->getKey(),
+            'feld'                => self::FELD,
+            'alt'                 => $alt,
+            'neu'                 => $neu,
+            'art'                 => self::ART,
+            'akteur_typ'          => $akteur->typ,
+            'akteur_id'           => $akteur->id,
+            'akteur_name'         => mb_substr($akteur->name, 0, 255),
+            'grund'               => null,
+        ]);
+    }
+
+    private function teamId(): ?int
+    {
+        $t = $this->schalter->teamId();
+
+        return $t > 0 ? $t : null;
+    }
+}

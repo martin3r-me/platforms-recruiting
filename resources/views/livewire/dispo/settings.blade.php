@@ -311,6 +311,13 @@
                 <span class="block text-xs text-gray-500">Selbst ein- und auschecken können nur Mitarbeiter im neuen Portal; die Disposition trägt Zeiten für alle ein. Erledigte Zeiten holt ZAS ab.</span>
             </span>
         </label>
+        <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" wire:model="zeitUeberhangAktiv" class="mt-0.5 rounded border-gray-300" {{ $zeitGesperrt ? 'disabled' : '' }}>
+            <span>
+                <span class="block font-medium text-gray-700">Über Bedarf eingecheckt: nachfragen, ob der Kunde zahlt</span>
+                <span class="block text-xs text-gray-500">Checkt jemand ein, obwohl der Bedarf für seine Tätigkeit an dem Tag schon erreicht ist, hält der Teamleiter fest: „Kunde zahlt“ (mit Namen) oder „Kunde zahlt nicht“ (4 Stunden). Bei „zahlt nicht“ bekommt ZAS in der Zeiten-Datei die Spalte „Rabatt“ mit 100; der Lohn bleibt voll. Wirkt nur, wenn die Zeiterfassung an ist.</span>
+            </span>
+        </label>
         @if ($zeitGesperrt)
             <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
         @else

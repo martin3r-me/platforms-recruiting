@@ -70,6 +70,47 @@
                     <p class="text-xs text-gray-500">Zeiten werden auf die nächste Viertelstunde gerundet.</p>
                 @endif
 
+                @php $zu = $zf['ueberhang'] ?? null; @endphp
+                @if ($zu !== null)
+                    <div class="rounded-lg border {{ $zu['entscheidung'] === null ? 'border-amber-300 bg-amber-50' : 'border-gray-200' }} p-3">
+                        <h3 class="text-sm font-medium text-gray-800">Über dem Bedarf eingecheckt</h3>
+                        <p class="mt-0.5 text-sm text-gray-700">
+                            Benötigt {{ $zu['bedarf'] }} × {{ $zu['taetigkeit'] }}, eingecheckt als {{ $zu['rang'] }}. Person.
+                        </p>
+                        @if ($zu['entscheidung'] !== null)
+                            <p class="mt-1 text-sm font-medium text-gray-800">{{ $zu['text'] }}</p>
+                            @if ($zu['von'] !== '')
+                                <p class="text-xs text-gray-500">Festgehalten von {{ $zu['von'] }}@if ($zu['am'] !== ''), {{ $zu['am'] }}@endif</p>
+                            @endif
+                            @if ($zu['bis'] !== '')
+                                <p class="mt-1 text-sm text-amber-800">Bitte nach 4 Stunden auschecken, also um {{ $zu['bis'] }} Uhr.</p>
+                            @endif
+                        @else
+                            <p class="mt-1 text-sm text-gray-700">Zahlt der Kunde diese Person?</p>
+                        @endif
+                        @if (!$zfNurLesen)
+                            <div class="mt-2 space-y-2 border-t border-gray-200/70 pt-2">
+                                @if ($zu['entscheidung'] !== null)
+                                    <p class="text-xs text-gray-500">Ändern geht, bis die Zeit erledigt ist.</p>
+                                @endif
+                                <div class="flex flex-wrap items-end gap-2">
+                                    <label class="block text-xs text-gray-600">
+                                        Freigegeben durch (Name beim Kunden)
+                                        <input type="text" wire:model="ueberhangFreigeber" maxlength="120" placeholder="z. B. Frau Beispiel"
+                                               class="mt-0.5 block w-56 rounded border border-gray-300 px-2 py-1 text-sm">
+                                    </label>
+                                    <button type="button" wire:click="ueberhangKundeZahlt" class="rounded border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50">Kunde zahlt</button>
+                                </div>
+                                @error('ueberhangFreigeber') <span class="block text-xs text-red-600">{{ $message }}</span> @enderror
+                                <div>
+                                    <button type="button" wire:click="ueberhangKundeZahltNicht" class="rounded border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50"
+                                            title="Die Person wird 4 Stunden eingesetzt und bekommt sie bezahlt. Der Kunde bekommt sie nicht berechnet.">Kunde zahlt nicht (4 Stunden)</button>
+                                </div>
+                            </div>
+                        @endif
+                    </div>
+                @endif
+
                 @php
                     $zw = $this->zeitWaesche;
                     $zwArtikel = \Platform\Recruiting\Services\Zeit\Waesche\WaescheArtikel::fest();

@@ -194,6 +194,22 @@ class DispoSettingsVersandwegTest extends TestCase
         $this->assertSame("chef@rg.de\nanna@rg.de", $neu->zeitEntsperrenEmails);
     }
 
+    public function test_ueberhang_schalter_wird_gespeichert_geladen_und_bleibt_sonst_aus(): void
+    {
+        self::einstellungen();
+        $c = self::komponente('anna@rg.de', ['zeitStempelnAktiv' => '1']);
+        $c->save();
+        $this->assertFalse((bool) self::frisch()->getSetting(\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV), 'Standard: aus');
+
+        $c = self::komponente('anna@rg.de', ['zeitStempelnAktiv' => '1', 'zeitUeberhangAktiv' => '1']);
+        $c->save();
+        $this->assertTrue(self::frisch()->getSetting(\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV));
+
+        $neu = self::komponente('anna@rg.de');
+        $neu->mount();
+        $this->assertSame('1', $neu->zeitUeberhangAktiv);
+    }
+
     public function test_speichern_aus_einem_teilbereich_laesst_den_rest_stehen(): void
     {
         self::einstellungen([

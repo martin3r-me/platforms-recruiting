@@ -6,6 +6,7 @@ use Illuminate\Support\Facades\Log;
 use Platform\Recruiting\Models\RecDispoAssignment;
 use Platform\Recruiting\Models\RecEmployee;
 use Platform\Recruiting\Services\Zas\ZasCsvBuilder;
+use Platform\Recruiting\Services\Zeit\DispoUeberhang;
 use Platform\Recruiting\Services\Zeit\DispoWaesche;
 use Platform\Recruiting\Services\Zeit\DispoZeitBezug;
 use Platform\Recruiting\Services\Zeit\DispoZeiten;
@@ -49,6 +50,17 @@ class ZasZeitenExport
         'WAbzug', 'WKunde', 'Wfehlt', 'WPreis',
     ];
 
+    /**
+     * Rabatt in Prozent (Olaf 11.12.2026: „ein Feld Rabatt einzufügen“, 14.12.: „ich habe es bereits
+     * eingebaut … Bei der Rechnungserstellung wird der Rabatt berücksichtigt. Für den Lohn hat es keinen
+     * Einfluss.“). Von uns nur leer oder 100: der Teamleiter haelt beim Einchecken einer Person ueber
+     * dem Bedarf fest, ob der Kunde sie zahlt (DispoUeberhang). Die Stunden bleiben unveraendert.
+     * Die Spalte haengt ganz hinten und kommt erst, wenn der Schalter „Über Bedarf“ an ist oder eine
+     * Zeile der Lieferung einen Rabatt traegt — vorher bleibt die Datei byteweise wie bisher.
+     */
+    public const SPALTE_RABATT = 'Rabatt';
+    public const RABATT_KUNDE_ZAHLT_NICHT = '100';
+
     private const ZEITFELDER = ['kommen_at', 'gehen_at'];
 
     /** @var array<int, string> Mitarbeiter-ID => Personalnummer (je Abruf) */
@@ -60,6 +72,7 @@ class ZasZeitenExport
     public function __construct(
         private readonly RheingedeckZeitRegeln $regeln = new RheingedeckZeitRegeln(),
         private readonly ?DispoWaesche $waesche = null,
+        private readonly ?DispoUeberhang $ueberhang = null,
     ) {}
 
     /**
@@ -96,6 +109,9 @@ class ZasZeitenExport
         $waesche = ($this->waesche ?? app(DispoWaesche::class))->rechnungen(
             $assignments->filter(fn ($a) => $a->rec_employee_id !== null)->map(fn ($a) => (int) $a->rec_employee_id)->all()
         );
+
+        // Einbuchung => Mitarbeiter, den der Kunde nicht zahlt (Rabatt 100).
+        $ohneKunde = ($this->ueberhang ?? app(DispoUeberhang::class))->ohneKunde($assignments->keys()->map(fn ($id) => (int) $id)->all());
 
         $zeilen = [];
         foreach ($eintraege as $e) {
@@ -137,6 +153,8 @@ class ZasZeitenExport
                 'erfasstvon' => $this->erfasstVon($verlauf[(int) $e->id] ?? null, $a),
                 'Bemerkung'  => self::freitext((string) $e->bemerkung),
                 '_gesperrt'  => $e->getRawOriginal('gesperrt_at'),
+                // Nur fuer genau die Person, fuer die entschieden wurde (nach einem Personenwechsel nicht).
+                self::SPALTE_RABATT => ($ohneKunde[(int) $a->id] ?? null) === (int) $e->person_id ? self::RABATT_KUNDE_ZAHLT_NICHT : '',
             ] + self::waescheSpalten($waesche[(int) $a->id] ?? null);
         }
 
@@ -177,12 +195,40 @@ class ZasZeitenExport
     /** @param list<array<string, mixed>> $zeilen */
     public function csv(array $zeilen, ZasCsvBuilder $builder): string
     {
-        $out = implode(ZasCsvBuilder::SEPARATOR, self::COLUMNS) . "|;\r\n";
+        $spalten = $this->spalten($zeilen);
+        $out = implode(ZasCsvBuilder::SEPARATOR, $spalten) . "|;\r\n";
         foreach ($zeilen as $z) {
-            $out .= substr($builder->buildRow($z, self::COLUMNS), 0, -1) . "\r\n";
+            $out .= substr($builder->buildRow($z, $spalten), 0, -1) . "\r\n";
         }
 
         return $out;
+    }
+
+    /**
+     * Spalten dieser Lieferung: die bisherigen, dazu hinten „Rabatt“, sobald der Schalter
+     * „Über Bedarf“ an ist oder eine Zeile einen Rabatt traegt (dann darf er nie fehlen).
+     *
+     * @param list<array<string, mixed>> $zeilen
+     * @return list<string>
+     */
+    public function spalten(array $zeilen): array
+    {
+        $mit = false;
+        foreach ($zeilen as $z) {
+            if (($z[self::SPALTE_RABATT] ?? '') !== '') {
+                $mit = true;
+                break;
+            }
+        }
+        if (!$mit) {
+            try {
+                $mit = ($this->ueberhang ?? app(DispoUeberhang::class))->aktiv();
+            } catch (\Throwable) {
+                $mit = false;
+            }
+        }
+
+        return $mit ? [...self::COLUMNS, self::SPALTE_RABATT] : self::COLUMNS;
     }
 
     /**

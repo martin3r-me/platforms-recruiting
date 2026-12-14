@@ -12,6 +12,7 @@
         // Zeiterfassung: Spalte „Stempel“ nur bei Schalter an; Datensaetze einmal je Seite geladen.
         $zeitAktiv = $this->zeitAktiv;
         $zeitKarte = $this->zeitEintraege;
+        $zeitUeberhang = $this->zeitUeberhaenge;
         $zeitDienst = $zeitAktiv ? app(\Platform\Recruiting\Services\Zeit\DispoZeiten::class) : null;
         $zeitErledigbar = $this->zeitErledigbar;
         $statusLabels = [0 => 'Angebot', 1 => 'Auftrag', 2 => 'Beendet', 3 => 'Storno'];
@@ -421,7 +422,7 @@
                         </div>
                         @if ($zeitAktiv && $assignment->rec_employee_id)
                             <div class="mt-1.5">
-                                @include('recruiting::livewire.dispo.events._stempel-zelle', ['assignment' => $assignment, 'zelle' => $zeitDienst->zelle($zeitKarte[(int) $assignment->id] ?? null), 'eventOnly' => $eventOnly])
+                                @include('recruiting::livewire.dispo.events._stempel-zelle', ['assignment' => $assignment, 'zelle' => $zeitDienst->zelle($zeitKarte[(int) $assignment->id] ?? null), 'eventOnly' => $eventOnly, 'ueberhang' => $zeitUeberhang[(int) $assignment->id] ?? null])
                             </div>
                         @endif
                         @if ($noteM !== '' || $attListM !== [])
@@ -554,7 +555,7 @@
                         </td>
                         @if ($zeitAktiv)
                             <td class="px-4 py-2 whitespace-nowrap">
-                                @include('recruiting::livewire.dispo.events._stempel-zelle', ['assignment' => $assignment, 'zelle' => $zeitDienst->zelle($zeitKarte[(int) $assignment->id] ?? null), 'eventOnly' => $eventOnly])
+                                @include('recruiting::livewire.dispo.events._stempel-zelle', ['assignment' => $assignment, 'zelle' => $zeitDienst->zelle($zeitKarte[(int) $assignment->id] ?? null), 'eventOnly' => $eventOnly, 'ueberhang' => $zeitUeberhang[(int) $assignment->id] ?? null])
                             </td>
                         @endif
                         <td class="px-4 py-2">
