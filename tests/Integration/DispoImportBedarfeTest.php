@@ -254,10 +254,14 @@ final class DispoImportBedarfeTest extends TestCase
         $this->assertCount(2, $neu->zeiten);
     }
 
-    /** @return array{0:string,1:string,2:string,3:string,4:string,5:int} */
-    private static function bedarf(string $posten, string $datum, string $taet, string $von, string $bis, int $anzahl): array
+    /**
+     * $soll = bestellte Menge als zusaetzliche Zelle am Zeilenende (Olaf 15.12.2026); null = alte Zeile ohne die Zelle.
+     *
+     * @return array{0:string,1:string,2:string,3:string,4:string,5:int,6:?int}
+     */
+    private static function bedarf(string $posten, string $datum, string $taet, string $von, string $bis, int $anzahl, ?int $soll = null): array
     {
-        return [$posten, $datum, $taet, $von, $bis, $anzahl];
+        return [$posten, $datum, $taet, $von, $bis, $anzahl, $soll];
     }
 
     /**
@@ -271,8 +275,9 @@ final class DispoImportBedarfeTest extends TestCase
             $zeilen[] = '{Dispo2}';
             // datum;text;einsatz_id;taetigkeit_von_bis;anzahl;dispoposten_id;projektbezeichnung;filiale;filial_nr;
             // taetigk_id;von;bis;ort;einsatzfirma;mitarbeiter_info;status_id;taetigkeit;interne_bem;id_firma
-            foreach ($bedarfe as [$posten, $datum, $taet, $von, $bis, $anzahl]) {
-                $zeilen[] = "{$datum};Halle;RG20407;{$taet} {$von}-{$bis};{$anzahl};{$posten};Broich Connected;DUS;100;RG78;{$von};{$bis};;BHG;;1;{$taet};;1";
+            foreach ($bedarfe as [$posten, $datum, $taet, $von, $bis, $anzahl, $soll]) {
+                $zeilen[] = "{$datum};Halle;RG20407;{$taet} {$von}-{$bis};{$anzahl};{$posten};Broich Connected;DUS;100;RG78;{$von};{$bis};;BHG;;1;{$taet};;1"
+                    . ($soll === null ? ';' : ";{$soll};"); // echte Zeilen enden mit `;`
             }
         }
         $zeilen[] = '{Dispo}';
@@ -307,6 +312,54 @@ final class DispoImportBedarfeTest extends TestCase
             } catch (\Throwable) {
                 // welche Migration hier nicht laufen kann, haelt MassenzuweisungGeschlosseneWeltTest fest
             }
+        }
+    }
+
+    // ---- Bestellte Menge („Soll-Dispo-Zahl“, Olaf 15.12.2026) ----
+
+    public function test_bestellte_menge_wird_neben_der_anzahl_gespeichert(): void
+    {
+        $this->importiere([
+            self::bedarf('128460', '15.12.2026', 'Supervisor', '18:00', '22:00', 2, 1),
+            self::bedarf('124511', '15.12.2026', 'Service', '12:30', '18:45', 11, 13),
+            self::bedarf('124512', '15.12.2026', 'Koch', '12:30', '18:45', 3, 0),
+        ]);
+
+        $rows = DB::table('rec_dispo_bedarfe')->get()->keyBy('dispoposten_id');
+        $this->assertSame([2, 1], [(int) $rows['128460']->anzahl, (int) $rows['128460']->soll_anzahl]);
+        $this->assertSame([11, 13], [(int) $rows['124511']->anzahl, (int) $rows['124511']->soll_anzahl]);
+        $this->assertSame(0, $rows['124512']->soll_anzahl === null ? -1 : (int) $rows['124512']->soll_anzahl, '0 ist ein echter Wert');
+    }
+
+    public function test_alte_lieferung_ohne_die_zelle_speichert_keine_bestellte_menge(): void
+    {
+        $this->importiere([self::bedarf('126159', '03.11.2026', 'Servicekräfte', '14:00', '23:30', 6)]);
+
+        $this->assertSame(6, (int) DB::table('rec_dispo_bedarfe')->value('anzahl'));
+        $this->assertNull(DB::table('rec_dispo_bedarfe')->value('soll_anzahl'));
+    }
+
+    public function test_bestellte_menge_folgt_der_lieferung_auch_zurueck_auf_leer(): void
+    {
+        $this->importiere([self::bedarf('126159', '03.11.2026', 'Servicekräfte', '14:00', '23:30', 6, 4)]);
+        $this->importiere([self::bedarf('126159', '03.11.2026', 'Servicekräfte', '14:00', '23:30', 6, 5)]);
+        $this->assertSame(5, (int) DB::table('rec_dispo_bedarfe')->value('soll_anzahl'));
+
+        $this->importiere([self::bedarf('126159', '03.11.2026', 'Servicekräfte', '14:00', '23:30', 6)]);
+        $this->assertNull(DB::table('rec_dispo_bedarfe')->value('soll_anzahl'), 'kein alter Wert, gegen den der Ueberhang zaehlt');
+    }
+
+    /** Deploy vor migrate: der Import laeuft weiter, nur ohne die bestellte Menge. */
+    public function test_ohne_die_spalte_laeuft_der_import_weiter(): void
+    {
+        \Illuminate\Support\Facades\Schema::table('rec_dispo_bedarfe', fn ($t) => $t->dropColumn('soll_anzahl'));
+        try {
+            $z = $this->importiere([self::bedarf('126159', '03.11.2026', 'Servicekräfte', '14:00', '23:30', 6, 4)]);
+
+            $this->assertSame(1, $z['bedarfe_created']);
+            $this->assertSame(6, (int) DB::table('rec_dispo_bedarfe')->value('anzahl'));
+        } finally {
+            (require dirname(__DIR__, 2) . '/database/migrations/2026_12_16_000001_add_soll_anzahl_to_rec_dispo_bedarfe.php')->up();
         }
     }
 }

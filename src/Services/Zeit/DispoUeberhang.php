@@ -27,9 +27,12 @@ use Platform\Recruiting\Zeit\ZeitVerlauf;
  * (Markus 14.12.2026: „du musst bitte nur die Gesamtmenge prüfen lassen. Es ist egal
  * in welcher Stückelung der Qualifikationen wir das Projekt disponieren. Wenn 50
  * Mitarbeiter gemischt bestellt sind, muss ab dem 51 Mitarbeiter der den Check in
- * auslöst der Prozess starten.“). Der Bedarf ist die Summe aller aktiven Bedarfszeilen
- * der Veranstaltung an dem Tag. Gibt es an dem Tag gar keinen Bedarf, wird NICHT
- * nachgefragt — lieber keine Frage als eine falsche.
+ * auslöst der Prozess starten.“). Der Bedarf ist die Summe der BESTELLTEN Menge
+ * (`soll_anzahl`, Olafs „Soll-Dispo-Zahl“ vom 15.12.2026) aller aktiven Bedarfszeilen
+ * der Veranstaltung an dem Tag — nicht `anzahl`, das ist die „Anzahl der Disponierten“
+ * und enthaelt die zusaetzlich Eingeplanten schon. Gibt es an dem Tag gar keinen Bedarf
+ * oder fehlt die bestellte Menge an einem Posten, wird NICHT nachgefragt — lieber keine
+ * Frage als eine falsche.
  *
  * Bedarf und Rang sind ein Schnappschuss vom Einchecken und bleiben stehen: kommt
  * danach jemand dazu oder aendert ZAS den Bedarf, rechnet nichts um. Erst wenn das
@@ -128,12 +131,19 @@ class DispoUeberhang
                 if (RecZeitUeberhang::query()->where('rec_dispo_assignment_id', (int) $a->id)->exists()) {
                     return;
                 }
-                $bedarf = (int) RecDispoBedarf::query()
+                // Gezaehlt wird gegen die BESTELLTE Menge (`soll_anzahl`), nie gegen `anzahl`: das ist laut Olaf
+                // (15.12.2026) die „Anzahl der Disponierten“ und enthaelt die zusaetzlich Eingeplanten schon.
+                // Fehlt die bestellte Menge an auch nur einem Posten des Tages, ist die Summe nicht belastbar.
+                $posten = RecDispoBedarf::query()
                     ->where('rec_dispo_event_id', (int) $a->rec_dispo_event_id)
                     ->whereDate('datum', $bezug->tag)
                     ->where('status_id', '!=', RecDispoBedarf::STATUS_STORNO)
                     ->whereNull('missing_since')
-                    ->sum('anzahl');
+                    ->pluck('soll_anzahl');
+                if ($posten->isEmpty() || $posten->contains(null)) {
+                    return; // kein Bedarf oder bestellte Menge nicht geliefert: nicht nachfragen
+                }
+                $bedarf = (int) $posten->sum();
                 if ($bedarf <= 0) {
                     return; // nicht zuordenbar: nicht nachfragen
                 }

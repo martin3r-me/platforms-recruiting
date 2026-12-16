@@ -510,7 +510,7 @@ class PortalStempelnTest extends ZeitTestCase
             $event = $this->event(['name' => 'Gala Nacht']);
             \Platform\Recruiting\Models\RecDispoBedarf::create([
                 'rec_dispo_event_id' => $event->id, 'dispoposten_id' => 'P-1', 'datum' => '2026-10-01',
-                'taetigkeit' => 'Service', 'anzahl' => 1, 'status_id' => 1,
+                'taetigkeit' => 'Service', 'anzahl' => 2, 'soll_anzahl' => 1, 'status_id' => 1,
             ]);
             $basis = ['datum' => '2026-10-01', 'von' => '14:00', 'bis' => '22:00', 'confirmed_at' => '2026-09-30 10:00:00', 'reminder_sent_at' => '2026-09-29 10:00:00'];
             $erste = $this->ma(901);

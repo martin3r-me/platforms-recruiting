@@ -28,6 +28,10 @@ class ZasDispoBlockSplitter
             'dispoposten_id', 'projektbezeichnung', 'filiale', 'filial_nr',
             'taetigk_id', 'von', 'bis', 'ort', 'einsatzfirma', 'mitarbeiter_info',
             'status_id', 'taetigkeit', 'interne_bem', 'id_firma',
+            // Bestellte Menge des Postens („Soll-Dispo-Zahl“, ZAS-Feld „Anzahl“), von Olaf am 15.12.2026
+            // hinten angehaengt. `anzahl` weiter vorn ist die „Anzahl der Disponierten“ (Olaf 15.12.2026).
+            // Aeltere Lieferungen haben die Zelle nicht — dann ist sie hier ''.
+            'soll_anzahl',
         ],
         // Taetigkeiten-Katalog (Mail Olaf Michel 06.10.2026). Zeilenform
         // "1;Kuechenchef;RG1;" — die vierte Zelle ist immer leer. Schluessel

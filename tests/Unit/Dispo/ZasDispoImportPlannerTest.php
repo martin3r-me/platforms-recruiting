@@ -296,4 +296,48 @@ class ZasDispoImportPlannerTest extends TestCase
         $this->assertSame(['120988', '55'], array_map('strval', array_keys($plan['bedarfe'])), 'Reihenfolge wie geliefert');
         $this->assertSame(4, $plan['bedarfe']['55']['anzahl']);
     }
+
+    // ---- Bestellte Menge („Soll-Dispo-Zahl“, Olaf 15.12.2026) ----
+
+    public function test_bedarf_bestellte_menge_kommt_aus_der_zusatzzelle_und_laesst_die_anzahl_in_ruhe(): void
+    {
+        // Echte Werte vom 15.12.2026: RG20768 disponiert 2 / bestellt 1; RG20470 disponiert 11 / bestellt 13.
+        $plan = $this->planner->plan([], [
+            self::dispo2Zeile(['dispoposten_id' => '128460', 'anzahl' => '2', 'soll_anzahl' => '1']),
+            self::dispo2Zeile(['dispoposten_id' => '124511', 'anzahl' => '11', 'soll_anzahl' => '13', 'von' => '12:30']),
+            self::dispo2Zeile(['dispoposten_id' => '124511', 'anzahl' => '11', 'soll_anzahl' => '13', 'von' => '12:45']),
+        ], [], '2026-09-01');
+
+        $this->assertSame([2, 1], [$plan['bedarfe']['128460']['anzahl'], $plan['bedarfe']['128460']['soll_anzahl']]);
+        $this->assertSame([11, 13], [$plan['bedarfe']['124511']['anzahl'], $plan['bedarfe']['124511']['soll_anzahl']]);
+    }
+
+    public function test_bedarf_ohne_bestellte_menge_ist_null_nicht_null_stueck(): void
+    {
+        $plan = $this->planner->plan([], [
+            self::dispo2Zeile(['dispoposten_id' => '1']),                          // alte Lieferung: Zelle fehlt
+            self::dispo2Zeile(['dispoposten_id' => '2', 'soll_anzahl' => '']),     // leer
+            self::dispo2Zeile(['dispoposten_id' => '3', 'soll_anzahl' => 'x']),    // keine Zahl
+            self::dispo2Zeile(['dispoposten_id' => '4', 'soll_anzahl' => '-1']),   // negativ
+            self::dispo2Zeile(['dispoposten_id' => '5', 'soll_anzahl' => '0']),    // echte Null
+        ], [], '2026-09-01');
+
+        $this->assertNull($plan['bedarfe']['1']['soll_anzahl']);
+        $this->assertNull($plan['bedarfe']['2']['soll_anzahl']);
+        $this->assertNull($plan['bedarfe']['3']['soll_anzahl']);
+        $this->assertNull($plan['bedarfe']['4']['soll_anzahl']);
+        $this->assertSame(0, $plan['bedarfe']['5']['soll_anzahl']);
+    }
+
+    public function test_bedarf_bestellte_menge_nur_vom_haupttag(): void
+    {
+        $plan = $this->planner->plan([], [
+            self::dispo2Zeile(['datum' => '10.11.2026', 'anzahl' => '1', 'soll_anzahl' => '40']),
+            self::dispo2Zeile(['datum' => '19.11.2026', 'anzahl' => '28', 'soll_anzahl' => '']),
+            self::dispo2Zeile(['datum' => '19.11.2026', 'anzahl' => '28', 'soll_anzahl' => '25', 'von' => '09:00']),
+        ], [], '2026-09-01');
+
+        $b = $plan['bedarfe']['120988'];
+        $this->assertSame(['2026-11-19', 28, 25], [$b['datum'], $b['anzahl'], $b['soll_anzahl']]);
+    }
 }

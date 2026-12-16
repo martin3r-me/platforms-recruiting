@@ -342,13 +342,18 @@ class ZasDispoWebexportImporter
                 // Bedarfsliste: Upsert je Posten; verschwundene zukuenftige Posten
                 // markieren — aber nur, wenn die Lieferung mindestens einen brauchbaren
                 // Posten hatte (sonst wuerde eine Teillieferung alles leeren, Review M-1).
+                // Bestellte Menge (Olaf 15.12.2026): nur schreiben, wenn die Spalte schon da ist — ein Deploy
+                // vor migrate darf den Import nicht anhalten. Fehlt die Zahl in der Lieferung, wird sie geleert:
+                // der Ueberhang fragt dann nicht nach, statt gegen einen alten Wert zu zaehlen.
+                $mitSoll = $plan['bedarfe'] !== []
+                    && (new RecDispoBedarf())->getConnection()->getSchemaBuilder()->hasColumn('rec_dispo_bedarfe', 'soll_anzahl');
                 foreach ($plan['bedarfe'] as $b) {
                     if (!isset($eventIds[$b['einsatz_ref']])) {
                         continue; // kann nicht passieren: jede Dispo2-Zeile mit Einsatz-ID erzeugt ihr Event
                     }
                     RecDispoBedarf::updateOrCreate(
                         ['dispoposten_id' => $b['dispoposten_id']],
-                        [
+                        ($mitSoll ? ['soll_anzahl' => $b['soll_anzahl'] ?? null] : []) + [
                             'rec_dispo_event_id' => $eventIds[$b['einsatz_ref']],
                             'datum'              => $b['datum'],
                             'von'                => $b['von'],

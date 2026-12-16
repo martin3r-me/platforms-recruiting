@@ -107,8 +107,22 @@ class ZasDispoBlockSplitterTest extends TestCase
     public function test_columns_constant_shape(): void
     {
         $this->assertCount(15, ZasDispoBlockSplitter::COLUMNS['Dispo']); // 15. = Lohn je Einsatz (Olaf 01.12.2026)
-        $this->assertCount(19, ZasDispoBlockSplitter::COLUMNS['Dispo2']);
+        $this->assertCount(20, ZasDispoBlockSplitter::COLUMNS['Dispo2']); // 20. = bestellte Menge (Olaf 15.12.2026)
+        $this->assertSame('soll_anzahl', ZasDispoBlockSplitter::COLUMNS['Dispo2'][19]);
+        $this->assertSame('anzahl', ZasDispoBlockSplitter::COLUMNS['Dispo2'][4]);
         $this->assertSame('ds_id', ZasDispoBlockSplitter::COLUMNS['Dispo'][6]);
         $this->assertSame('projektbezeichnung', ZasDispoBlockSplitter::COLUMNS['Dispo2'][6]);
+    }
+
+    /** Echte Zeilen vom 14.12. (ohne) und 15.12.2026 (mit bestellter Menge am Ende). */
+    public function test_dispo2_bestellte_menge_steht_hinter_id_firma_und_fehlt_in_alten_zeilen(): void
+    {
+        $alt = '15.12.2026;Abfahrt Halle 18;RG20768;Supervisor 18:00-22:00;2;128460;Broich- Test;DUS & ES;100;RG26;18:00;22:00;;BHG. BROICHCATERING GMBH ;;1;Supervisor;_;1;';
+        $result = $this->splitter->split("{Dispo2}\r\n{$alt}\r\n{$alt}1;\r\n");
+
+        [$ohne, $mit] = $result['known']['Dispo2'];
+        $this->assertSame(['2', '1', ''], [$ohne['anzahl'], $ohne['id_firma'], $ohne['soll_anzahl']]);
+        $this->assertSame(['2', '1', '1'], [$mit['anzahl'], $mit['id_firma'], $mit['soll_anzahl']]);
+        $this->assertSame('128460', $mit['dispoposten_id']);
     }
 }

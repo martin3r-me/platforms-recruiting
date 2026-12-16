@@ -134,14 +134,19 @@ class DispoUeberhangTest extends ZeitTestCase
         return new DispoUeberhang($this->schalter);
     }
 
-    private function bedarf(RecDispoEvent $event, int $anzahl, array $attrs = []): RecDispoBedarf
+    /**
+     * $bestellt = bestellte Menge (`soll_anzahl`). `anzahl` (Olaf 15.12.2026: „Anzahl der Disponierten“)
+     * steht absichtlich weit darueber: zaehlte der Dienst dagegen, wuerde hier nie jemand vorgemerkt.
+     */
+    private function bedarf(RecDispoEvent $event, int $bestellt, array $attrs = []): RecDispoBedarf
     {
         static $n = 0;
         $n++;
 
         return RecDispoBedarf::create(array_merge([
             'rec_dispo_event_id' => $event->id, 'dispoposten_id' => 'B' . $n, 'datum' => '2026-10-01',
-            'von' => '14:00', 'bis' => '22:00', 'taetigkeit' => 'Service', 'anzahl' => $anzahl, 'status_id' => 1,
+            'von' => '14:00', 'bis' => '22:00', 'taetigkeit' => 'Service', 'anzahl' => $bestellt + 50,
+            'soll_anzahl' => $bestellt, 'status_id' => 1,
         ], $attrs));
     }
 
@@ -622,5 +627,70 @@ class DispoUeberhangTest extends ZeitTestCase
         }
         $this->assertStringContainsString('über Bedarf: offen', file_get_contents($basis . '_stempel-zelle.blade.php'));
         $this->assertSame(2, substr_count(file_get_contents($basis . 'show.blade.php'), "'ueberhang' => \$zeitUeberhang[(int) \$assignment->id] ?? null"));
+    }
+
+    // ---- Bestellte Menge statt „Anzahl der Disponierten“ (Olaf 15.12.2026) ----
+
+    /** Das Testprojekt RG20768: in ZAS Anzahl 1, Über-Dispo 1 — geliefert wird disponiert 2, bestellt 1. */
+    public function test_gezaehlt_wird_gegen_die_bestellte_menge_nicht_gegen_die_disponierten(): void
+    {
+        $event = $this->event();
+        $this->bedarf($event, 1, ['anzahl' => 2, 'taetigkeit' => 'Supervisor']);
+        $erste = $this->person($event, 911);
+        $zweite = $this->person($event, 912);
+        $this->zeiten()->jetztKommen($erste, $this->akteur());
+        $this->zeiten()->jetztKommen($zweite, $this->akteur());
+
+        $this->assertNull($this->vormerkung($erste));
+        $u = $this->vormerkung($zweite);
+        $this->assertNotNull($u, 'die Zweite ist ueber der Bestellung');
+        $this->assertSame([2, 1], [$u->rang, $u->bedarf]);
+    }
+
+    public function test_ohne_gelieferte_bestellmenge_wird_nicht_nachgefragt(): void
+    {
+        $event = $this->event();
+        $this->bedarf($event, 1, ['anzahl' => 1, 'soll_anzahl' => null]);
+        foreach ([911, 912, 913] as $id) {
+            $this->zeiten()->jetztKommen($this->person($event, $id), $this->akteur());
+        }
+
+        $this->assertSame(0, RecZeitUeberhang::query()->count(), 'kein Rueckfall auf die Anzahl der Disponierten');
+    }
+
+    public function test_fehlt_die_bestellmenge_an_einem_posten_des_tages_wird_nicht_nachgefragt(): void
+    {
+        $event = $this->event();
+        $this->bedarf($event, 1, ['taetigkeit' => 'Service']);
+        $this->bedarf($event, 1, ['taetigkeit' => 'Koch', 'soll_anzahl' => null]);
+        foreach ([911, 912, 913] as $id) {
+            $this->zeiten()->jetztKommen($this->person($event, $id), $this->akteur());
+        }
+
+        $this->assertSame(0, RecZeitUeberhang::query()->count(), 'Summe waere zu klein — lieber keine Frage');
+    }
+
+    /** Ein storniertes oder verschwundenes Posten ohne Bestellmenge stoert die Summe der uebrigen nicht. */
+    public function test_posten_ohne_bestellmenge_die_nicht_zaehlen_stoeren_nicht(): void
+    {
+        $event = $this->event();
+        $this->bedarf($event, 1);
+        $this->bedarf($event, 5, ['soll_anzahl' => null, 'status_id' => RecDispoBedarf::STATUS_STORNO]);
+        $this->bedarf($event, 5, ['soll_anzahl' => null, 'missing_since' => '2026-09-30 10:00:00']);
+        $this->bedarf($event, 5, ['soll_anzahl' => null, 'datum' => '2026-10-02']);
+        $this->zeiten()->jetztKommen($this->person($event, 911), $this->akteur());
+        $zweite = $this->person($event, 912);
+        $this->zeiten()->jetztKommen($zweite, $this->akteur());
+
+        $this->assertNotNull($this->vormerkung($zweite));
+    }
+
+    public function test_bestellmenge_null_stueck_fragt_nicht_nach(): void
+    {
+        $event = $this->event();
+        $this->bedarf($event, 0);
+        $this->zeiten()->jetztKommen($this->person($event, 911), $this->akteur());
+
+        $this->assertSame(0, RecZeitUeberhang::query()->count());
     }
 }

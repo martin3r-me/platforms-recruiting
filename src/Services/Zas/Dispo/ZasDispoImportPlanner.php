@@ -143,6 +143,8 @@ class ZasDispoImportPlanner
                 'von'    => ZasDispoFieldParser::time($row['von'] ?? null) ?? '',
                 'bis'    => ZasDispoFieldParser::time($row['bis'] ?? null) ?? '',
                 'anzahl' => max(0, ZasDispoFieldParser::int($row['anzahl'] ?? null) ?? 0),
+                // Bestellte Menge (Olaf 15.12.2026); null = nicht geliefert oder keine Zahl.
+                'soll'   => self::soll($row['soll_anzahl'] ?? null),
                 'row'    => $row,
             ];
         }
@@ -152,8 +154,11 @@ class ZasDispoImportPlanner
             // Je Tag: groesste Anzahl, Zeilenzahl, Reihenfolge des ersten Auftretens.
             $tage = [];
             foreach ($zeilen as $i => $z) {
-                $t = $tage[$z['datum']] ?? ['anzahl' => 0, 'zeilen' => 0, 'erst' => $i];
+                $t = $tage[$z['datum']] ?? ['anzahl' => 0, 'soll' => null, 'zeilen' => 0, 'erst' => $i];
                 $t['anzahl'] = max($t['anzahl'], $z['anzahl']);
+                if ($z['soll'] !== null) {
+                    $t['soll'] = max($t['soll'] ?? 0, $z['soll']);
+                }
                 $t['zeilen']++;
                 $tage[$z['datum']] = $t;
             }
@@ -185,6 +190,8 @@ class ZasDispoImportPlanner
                     'taetigkeit'    => ZasDispoFieldParser::text($z['row']['taetigkeit'] ?? null) ?? '',
                     'taetigkeit_id' => ZasDispoFieldParser::text($z['row']['taetigk_id'] ?? null),
                     'anzahl'        => $tage[$haupttag]['anzahl'],
+                    // Wie `anzahl` steht die Zahl in jeder Zeitvariante des Postens; nur vom Haupttag.
+                    'soll_anzahl'   => $tage[$haupttag]['soll'],
                     'status_id'     => ZasDispoFieldParser::int($z['row']['status_id'] ?? null) ?? 0,
                 ];
                 if ($z['von'] !== '' || $z['bis'] !== '') {
@@ -215,5 +222,13 @@ class ZasDispoImportPlanner
             'missing_ds_refs' => $missing,
             'stats' => $stats,
         ];
+    }
+
+    /** Bestellte Menge aus der Zusatzzelle: nur eine nicht negative ganze Zahl zaehlt, sonst null. */
+    private static function soll(?string $roh): ?int
+    {
+        $n = ZasDispoFieldParser::int($roh);
+
+        return $n !== null && $n >= 0 ? min($n, 65535) : null;
     }
 }
