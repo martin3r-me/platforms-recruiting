@@ -18,8 +18,8 @@ Mitarbeiter im neuen Portal checken am Einsatztag selbst ein und aus. Als Verant
 
 ## Dispo · Zeiten | Die Spalte „Stempel“
 
-![Veranstaltung mit der Spalte „Stempel“: eingecheckt, ausgecheckt, nicht eingecheckt](spalte-stempel.png)
-<!-- shot: manuell -->
+![Veranstaltung mit der Spalte „Stempel“, daneben das Zeichen „über Bedarf“](spalte-stempel.png)
+<!-- shot: seite=/recruiting/dispo-events/2274 ausschnitt="css:table" markieren="über Bedarf" verdecken="css:button[wire\:click^=openCrew]" -->
 
 1. In der Veranstaltung steht je Mitarbeiter in der Spalte **„Stempel“**, wie weit er ist.
 2. **„nicht eingecheckt“** (grau): Es gibt noch keine Zeit.
@@ -69,9 +69,6 @@ Sind an dem Tag schon so viele Mitarbeiter eingecheckt, wie der Kunde bestellt h
 
 ## Dispo · Zeiten | Wäsche festhalten
 
-![Fenster „Zeit“, Bereich „Wäsche“ mit Artikel, Anzahl und „Ausgeben“](waesche.png)
-<!-- shot: manuell -->
-
 1. Im Fenster **„Zeit“** unter **„Wäsche“** den Artikel und die Anzahl wählen und auf **„Ausgeben“** klicken.
 2. Kommt die Wäsche zurück, bei dem Posten unter **„zurück“** die Anzahl einstellen.
 3. Oben im Kasten steht, was dem Mitarbeiter vom Lohn abgezogen wird.
@@ -80,8 +77,8 @@ Sind an dem Tag schon so viele Mitarbeiter eingecheckt, wie der Kunde bestellt h
 
 ## Dispo · Zeiten | Abschließen mit „Erledigt“
 
-![Veranstaltung mit dem Knopf „Alle ausgecheckten als erledigt markieren“](alle-erledigt.png)
-<!-- shot: manuell -->
+![Fenster „Zeit“ einer erledigten Zeit: gesperrt, mit der Entscheidung und dem Verlauf](fenster-erledigt.png)
+<!-- shot: seite=/recruiting/dispo-events/2274 klicks="über Bedarf" ausschnitt="css:div.max-w-lg" verdecken="css:div.max-w-lg h2; css:div.max-w-lg li span.font-medium; css:div.max-w-lg p.text-xs.text-gray-500" -->
 
 1. Prüfen, ob bei jedem Mitarbeiter Kommen und Gehen stimmen.
 2. Einzeln: im Fenster **„Zeit“** unten auf **„Erledigt“** klicken. Den Knopf gibt es erst, wenn Kommen und Gehen eingetragen sind.

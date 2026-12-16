@@ -42,7 +42,7 @@ Mitarbeiter im neuen Portal können sich einen Teil ihres Lohns für den laufend
 ## Mitarbeiter · Vorschuss | Anforderungen freigeben
 
 ![Seite „Vorschüsse“, Reiter „Offen“ mit Betragsfeld, „Freigeben“ und „Ablehnen“](offen-freigeben.png)
-<!-- shot: seite=/recruiting/vorschuss ausschnitt="css:table" markieren="Freigeben" verdecken="css:tbody td:first-child" -->
+<!-- shot: manuell -->
 
 1. Die Seite **„Vorschüsse“** öffnen. Im Reiter **„Offen“** stehen die Anforderungen, die auf eine Entscheidung warten.
 2. Passt der Betrag: auf **„Freigeben“** klicken.
@@ -64,7 +64,7 @@ Zum Beispiel für eine Nachbuchung aus dem Vormonat.
 ## Mitarbeiter · Vorschuss | Die SEPA-Datei
 
 ![Seite „Vorschüsse“, Reiter „SEPA-Dateien“ mit „Herunterladen“](sepa-dateien.png)
-<!-- shot: seite=/recruiting/vorschuss klicks="SEPA-Dateien" ausschnitt="css:table" markieren="Herunterladen" -->
+<!-- shot: seite=/recruiting/vorschuss klicks="SEPA-Dateien" ausschnitt="css:table" markieren="Herunterladen" verdecken="css:tbody td:nth-child(3); css:tbody td:nth-child(4); css:tbody td:nth-child(5)" -->
 
 1. Täglich um 17 Uhr entsteht je Firma eine Datei mit allen freigegebenen Vorschüssen. Wer in den Einstellungen eingetragen ist, bekommt dazu eine Mail mit dem Link.
 2. Im Reiter **„SEPA-Dateien“** auf **„Herunterladen“** klicken.
