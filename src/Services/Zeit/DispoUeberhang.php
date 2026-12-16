@@ -140,7 +140,8 @@ class DispoUeberhang
                     ->where('status_id', '!=', RecDispoBedarf::STATUS_STORNO)
                     ->whereNull('missing_since')
                     ->pluck('soll_anzahl');
-                if ($posten->isEmpty() || $posten->contains(null)) {
+                // Streng vergleichen: 0 ist eine echte bestellte Menge und darf nicht als „fehlt“ gelten (Review 16.12.2026).
+                if ($posten->isEmpty() || $posten->containsStrict(null)) {
                     return; // kein Bedarf oder bestellte Menge nicht geliefert: nicht nachfragen
                 }
                 $bedarf = (int) $posten->sum();

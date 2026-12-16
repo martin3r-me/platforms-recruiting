@@ -144,7 +144,7 @@ class ZasDispoImportPlanner
                 'bis'    => ZasDispoFieldParser::time($row['bis'] ?? null) ?? '',
                 'anzahl' => max(0, ZasDispoFieldParser::int($row['anzahl'] ?? null) ?? 0),
                 // Bestellte Menge (Olaf 15.12.2026); null = nicht geliefert oder keine Zahl.
-                'soll'   => self::soll($row['soll_anzahl'] ?? null),
+                'soll'   => self::soll($row),
                 'row'    => $row,
             ];
         }
@@ -224,10 +224,23 @@ class ZasDispoImportPlanner
         ];
     }
 
-    /** Bestellte Menge aus der Zusatzzelle: nur eine nicht negative ganze Zahl zaehlt, sonst null. */
-    private static function soll(?string $roh): ?int
+    /**
+     * Bestellte Menge aus der Zusatzzelle: nur eine nicht negative ganze Zahl zaehlt, sonst null.
+     *
+     * Die Zelle steht ganz hinten, dahinter kommt nur noch das leere Zeilenende. Steht dahinter noch etwas,
+     * hat ein `;` in einem Freitext (z. B. interne Bemerkung) die Zellen verschoben — an der Stelle stuende
+     * dann die Firmen-ID und der Bedarf waere viel zu klein. Dann lieber keine Zahl (Review 16.12.2026).
+     *
+     * @param array<string, string> $row
+     */
+    private static function soll(array $row): ?int
     {
-        $n = ZasDispoFieldParser::int($roh);
+        foreach ($row as $key => $wert) {
+            if (preg_match('/^col_(\d+)$/', (string) $key, $m) && ((int) $m[1] > 20 || trim((string) $wert) !== '')) {
+                return null;
+            }
+        }
+        $n = ZasDispoFieldParser::int($row['soll_anzahl'] ?? null);
 
         return $n !== null && $n >= 0 ? min($n, 65535) : null;
     }

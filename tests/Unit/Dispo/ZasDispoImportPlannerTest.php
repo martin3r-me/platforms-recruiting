@@ -340,4 +340,22 @@ class ZasDispoImportPlannerTest extends TestCase
         $b = $plan['bedarfe']['120988'];
         $this->assertSame(['2026-11-19', 28, 25], [$b['datum'], $b['anzahl'], $b['soll_anzahl']]);
     }
+
+    /** Ein `;` im Freitext verschiebt die Zellen: an der Stelle der bestellten Menge stuende die Firmen-ID. */
+    public function test_bedarf_verschobene_zeile_liefert_keine_bestellte_menge(): void
+    {
+        $splitter = new \Platform\Recruiting\Services\Zas\Dispo\ZasDispoBlockSplitter();
+        $kopf = '15.12.2026;Halle;RG20768;Service 18:00-22:00;11;%s;Test;DUS;100;RG26;18:00;22:00;;BHG;;1;Service;%s;1;13;';
+        $zeilen = $splitter->split("{Dispo2}\n"
+            . sprintf($kopf, '1', '_') . "\n"
+            . sprintf($kopf, '2', 'Bitte; puenktlich') . "\n"
+            . sprintf($kopf, '3', 'a;b;c') . "\n")['known']['Dispo2'];
+
+        $plan = $this->planner->plan([], $zeilen, [], '2026-09-01');
+
+        $this->assertSame(13, $plan['bedarfe']['1']['soll_anzahl']);
+        $this->assertNull($plan['bedarfe']['2']['soll_anzahl'], 'sonst stuende hier die 1 der Firmen-ID');
+        $this->assertNull($plan['bedarfe']['3']['soll_anzahl']);
+        $this->assertSame(11, $plan['bedarfe']['2']['anzahl']);
+    }
 }

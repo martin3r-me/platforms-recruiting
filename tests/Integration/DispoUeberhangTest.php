@@ -693,4 +693,19 @@ class DispoUeberhangTest extends ZeitTestCase
 
         $this->assertSame(0, RecZeitUeberhang::query()->count());
     }
+
+    /** Review 16.12.2026: ein Posten mit bestellter Menge 0 neben einem mit 1 — die 0 zaehlt als 0, nicht als „fehlt“. */
+    public function test_posten_mit_bestellter_menge_null_neben_anderen_schaltet_nicht_ab(): void
+    {
+        $event = $this->event();
+        $this->bedarf($event, 1, ['taetigkeit' => 'Service']);
+        $this->bedarf($event, 0, ['taetigkeit' => 'Zusatz']);
+        $this->zeiten()->jetztKommen($this->person($event, 911), $this->akteur());
+        $zweite = $this->person($event, 912);
+        $this->zeiten()->jetztKommen($zweite, $this->akteur());
+
+        $u = $this->vormerkung($zweite);
+        $this->assertNotNull($u);
+        $this->assertSame([2, 1], [$u->rang, $u->bedarf]);
+    }
 }
