@@ -17,7 +17,10 @@
     .rg-folie__schritte--breit ol, .rg-folie__schritte--breit ul { columns: 2; column-gap: 32px; }
     .rg-folie__schritte--breit li { break-inside: avoid; }
     .rg-folie__merksatz { margin-top: 14px; font-size: 15px; font-weight: 700; color: #1273DE; }
-    .rg-folie__bild img { width: 100%; height: auto; border: 1px solid #e5e7eb; border-radius: 4px; }
+    /* Hohe Bilder (Fenster, Handy) nicht auf volle Breite ziehen — sonst fuellen sie den ganzen Bildschirm
+       (Sebastian 16.12.2026). Breite Bilder fuellen weiter die Spalte. */
+    .rg-folie__bild img { display: block; margin: 0 auto; width: auto; max-width: 100%; height: auto; max-height: 560px;
+        border: 1px solid #e5e7eb; border-radius: 4px; }
     .rg-folie__platzhalter { aspect-ratio: 16 / 10; display: flex; align-items: center; justify-content: center; text-align: center;
         background: #F1F3F5; border: 1px dashed #B8BCC4; border-radius: 4px; color: #5F6368; font-size: 14px; padding: 16px; }
     .rg-folie__tabelle { overflow-x: auto; margin-top: 4px; }
