@@ -33,8 +33,9 @@ class PortalAppPflichtWiringTest extends TestCase
     {
         $shell = $this->quelle('resources/views/livewire/public/portal-shell.blade.php');
         $this->assertSame(1, preg_match("~@if \\(\\\$appPflicht !== 'aus'\\)\\s*@include\\('recruiting::livewire.public._portal-app-pflicht'\\)\\s*@endif~", $shell));
-        // Der Melder („läuft als App“) hängt immer im angemeldeten Portal — so kennt die Übersicht den Stand vorab.
-        $this->assertStringContainsString("@include('recruiting::livewire.public._portal-app-melder')", $shell);
+        // Der Melder („läuft als App“) steht am Ende der App-Karte, die immer im angemeldeten Portal hängt —
+        // so kennt die Übersicht den Stand vorab.
+        $this->assertStringContainsString("@include('recruiting::livewire.public._portal-app-karte')", $shell);
     }
 
     public function test_pflicht_seite_in_du_form_mit_ausweg(): void
@@ -111,7 +112,7 @@ class PortalAppPflichtWiringTest extends TestCase
 
     public function test_melder_meldet_nur_aus_der_app(): void
     {
-        $melder = $this->quelle('resources/views/livewire/public/_portal-app-melder.blade.php');
+        $melder = $this->quelle('resources/views/livewire/public/_portal-app-karte.blade.php');
         $this->assertStringContainsString('if (!alsApp) { return; }', $melder);
         $this->assertStringContainsString('$wire.appStand(true, push)', $melder);
         $this->assertStringContainsString("window.addEventListener('rg-push-stand'", $melder);

@@ -343,6 +343,74 @@
             <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen.</p>
         @endif
     </div>
+
+    {{-- Portal als App am Handy (Check-in-Nachbesserungen 12/2026, Baustein D). Übersicht nur lesend. --}}
+    @php
+        $appUebersicht = $this->portalAppUebersicht();
+        $appGrundNamen = array_map(static fn ($g) => $g['kurz'], \Platform\Recruiting\Support\PortalAppRegel::GRUENDE);
+    @endphp
+    <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
+        <h2 class="text-base font-semibold">Portal als App am Handy</h2>
+        <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" wire:model="portalAppPflicht" class="mt-0.5 rounded border-gray-300" {{ $zeitGesperrt ? 'disabled' : '' }}>
+            <span>
+                <span class="block font-medium text-gray-700">Am Handy zur App auffordern</span>
+                <span class="block text-xs text-gray-500">Wer das neue Portal am Handy im Browser öffnet, sieht zuerst eine Seite mit der Anleitung, wie er es als App ablegt. Über „Geht bei mir nicht“ kommt jeder trotzdem ins Portal; nach dem dritten Mal oder bei „kein eigenes Handy“ erscheint die Seite bei dieser Person nicht mehr. Am Rechner erscheint sie nie. Erst einschalten, wenn Ablage und Benachrichtigung auf einem echten iPhone und einem echten Android-Handy ausprobiert sind.</span>
+            </span>
+        </label>
+        @if ($zeitGesperrt)
+            <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
+        @else
+            <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen.</p>
+        @endif
+
+        <div class="grid grid-cols-2 gap-2 text-sm md:grid-cols-4">
+            <div class="rounded border border-gray-200 p-2"><div class="text-lg font-semibold">{{ $appUebersicht['als_app'] }}</div><div class="text-xs text-gray-500">Haben die App</div></div>
+            <div class="rounded border border-gray-200 p-2"><div class="text-lg font-semibold">{{ $appUebersicht['push_an'] }}</div><div class="text-xs text-gray-500">Benachrichtigungen an</div></div>
+            <div class="rounded border border-gray-200 p-2"><div class="text-lg font-semibold">{{ $appUebersicht['push_abgelehnt'] }}</div><div class="text-xs text-gray-500">Benachrichtigungen abgelehnt</div></div>
+            <div class="rounded border border-gray-200 p-2"><div class="text-lg font-semibold">{{ $appUebersicht['befreit'] }}</div><div class="text-xs text-gray-500">In Ruhe gelassen</div></div>
+        </div>
+        <p class="text-xs text-gray-500">Gezählt wird je Person, gemeldet von der App selbst. „In Ruhe gelassen“ heißt: dreimal „Geht bei mir nicht“ oder kein eigenes Handy.</p>
+
+        <div class="text-sm">
+            <div class="mb-1 font-medium text-gray-700">„Geht bei mir nicht“ nach Grund</div>
+            <div class="flex flex-wrap gap-x-4 gap-y-1 text-xs text-gray-600">
+                @foreach ($appUebersicht['gruende'] as $appGrund => $appAnzahl)
+                    <span>{{ $appGrundNamen[$appGrund] ?? $appGrund }}: <strong>{{ $appAnzahl }}</strong></span>
+                @endforeach
+            </div>
+        </div>
+
+        @if ($appUebersicht['liste'] === [])
+            <p class="text-xs text-gray-500">Noch keine Meldungen.</p>
+        @else
+            <div class="overflow-x-auto">
+                <table class="min-w-full text-xs">
+                    <thead>
+                        <tr class="text-left text-gray-500">
+                            <th class="py-1 pr-3 font-medium">Mitarbeiter</th>
+                            <th class="py-1 pr-3 font-medium">Grund</th>
+                            <th class="py-1 pr-3 font-medium">Gerät</th>
+                            <th class="py-1 pr-3 font-medium">Wann</th>
+                            <th class="py-1 font-medium">In Ruhe gelassen</th>
+                        </tr>
+                    </thead>
+                    <tbody>
+                        @foreach ($appUebersicht['liste'] as $appZeile)
+                            <tr class="border-t border-gray-100">
+                                <td class="py-1 pr-3">{{ $appZeile['name'] }} @if ($appZeile['nummer'] !== '')<span class="text-gray-400">{{ $appZeile['nummer'] }}</span>@endif</td>
+                                <td class="py-1 pr-3">{{ $appZeile['grund'] }}</td>
+                                <td class="py-1 pr-3">{{ $appZeile['geraet'] }}</td>
+                                <td class="py-1 pr-3">{{ $appZeile['am'] }}</td>
+                                <td class="py-1">{{ $appZeile['befreit'] ? 'ja' : 'nein' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+            <p class="text-xs text-gray-500">Nur zur Ansicht, hier ist nichts abzuarbeiten.</p>
+        @endif
+    </div>
     @endif
 
     @if (in_array($bereich, ['alle', 'zugriffe'], true))

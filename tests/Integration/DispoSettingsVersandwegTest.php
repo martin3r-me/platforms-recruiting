@@ -258,6 +258,53 @@ class DispoSettingsVersandwegTest extends TestCase
         $this->assertStringContainsString('Der Mitarbeiter meldet sein Ende, die Projektleitung gibt es frei.', $view);
     }
 
+    /** Baustein D (12/2026): Portal als App am Handy — eigener Schalter, Vorgabe aus, geschuetzt, mit Uebersicht. */
+    public function test_portal_app_pflicht_schalter_wird_gespeichert_geladen_und_ist_geschuetzt(): void
+    {
+        $k = \Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV;
+        $this->assertSame('portal_app_pflicht', $k);
+        self::einstellungen();
+        $c = self::komponente('anna@rg.de', ['zeitStempelnAktiv' => '1']);
+        $c->save();
+        $this->assertFalse((bool) self::frisch()->getSetting($k), 'Standard: aus');
+
+        $c = self::komponente('anna@rg.de', ['portalAppPflicht' => '1']);
+        $c->save();
+        $this->assertTrue(self::frisch()->getSetting($k));
+        $this->assertFalse((bool) self::frisch()->getSetting(\Platform\Recruiting\Services\Zeit\ZeitSchalter::SETTING_AKTIV), 'hängt nicht am Stempeln');
+
+        $neu = self::komponente('anna@rg.de');
+        $neu->mount();
+        $this->assertSame('1', $neu->portalAppPflicht);
+
+        $this->assertContains($k, \Platform\Recruiting\Livewire\Applicant\ApplicantSettingsModal::gesperrteSchluessel([]));
+    }
+
+    public function test_portal_app_pflicht_nur_der_freigeber_schaltet(): void
+    {
+        $k = \Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV;
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de']);
+        $c = self::komponente('anna@rg.de', ['portalAppPflicht' => '1']);
+        $c->save();
+        $this->assertFalse((bool) self::frisch()->getSetting($k));
+        $this->assertSame('', $c->portalAppPflicht, 'das Feld zeigt wieder den gespeicherten Stand');
+    }
+
+    public function test_portal_app_kasten_steht_nur_im_bereich_mitarbeiter_und_zeigt_die_uebersicht(): void
+    {
+        self::einstellungen();
+        foreach (['alle' => true, 'mitarbeiter' => true, 'disposition' => false, 'zugriffe' => false] as $bereich => $da) {
+            $html = self::rendere($bereich);
+            $this->assertSame($da, str_contains($html, 'Portal als App am Handy'), $bereich);
+            $this->assertSame($da, str_contains($html, 'wire:model="portalAppPflicht"'), $bereich);
+        }
+        $html = self::rendere('mitarbeiter');
+        foreach (['Erst einschalten, wenn Ablage und Benachrichtigung auf einem echten iPhone und einem echten Android-Handy ausprobiert sind.',
+                  'Haben die App', 'Benachrichtigungen an', 'Benachrichtigungen abgelehnt', 'In Ruhe gelassen', 'Noch keine Meldungen.'] as $text) {
+            $this->assertStringContainsString($text, $html, $text);
+        }
+    }
+
     public function test_auscheck_erinnerung_laeuft_alle_zehn_minuten(): void
     {
         $provider = file_get_contents(dirname(__DIR__, 2) . '/src/RecruitingServiceProvider.php');

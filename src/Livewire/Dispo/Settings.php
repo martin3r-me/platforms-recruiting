@@ -81,6 +81,8 @@ class Settings extends Component
     public string $zeitAuscheckErinnerung = '';
     /** Ende nachmelden nach dem Zeitfenster, Freigabe durch die Projektleitung (Markus 16.12.2026). */
     public string $zeitNachmelden = '';
+    /** Portal als App am Handy: Pflicht-Seite mit „Geht bei mir nicht“ (Markus 16.12.2026, Baustein D). */
+    public string $portalAppPflicht = '';
     public string $zeitEntsperrenEmails = '';
     /** Stufe "Schulungsbewertung" (14.09.2026) — getrennte Liste, siehe DispoAccess. */
     public string $trainingLeaderEmails = '';
@@ -128,6 +130,7 @@ class Settings extends Component
         $this->zeitUeberhangAktiv   = $settings->getSetting(\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV) ? '1' : '';
         $this->zeitAuscheckErinnerung = $settings->getSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV) ? '1' : '';
         $this->zeitNachmelden       = $settings->getSetting(\Platform\Recruiting\Services\Zeit\ZeitNachmelden::SETTING_AKTIV) ? '1' : '';
+        $this->portalAppPflicht     = $settings->getSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV) ? '1' : '';
         $this->zeitEntsperrenEmails = implode("\n", (array) ($settings->getSetting(ZeitSchalter::SETTING_ENTSPERREN) ?? []));
 
         $this->escalationEnabled     = $settings->getSetting('dispo_escalation_enabled') ? '1' : '';
@@ -190,6 +193,21 @@ class Settings extends Component
     public function zeitGesperrt(): bool
     {
         return $this->versandwegGesperrt();
+    }
+
+    /**
+     * Portal als App (Baustein D): Zahlen und Meldungen, nur lesend. Jeder Fehler heisst „leer“.
+     *
+     * @return array{als_app:int, push_an:int, push_abgelehnt:int, befreit:int, gruende:array<string,int>, liste:list<array<string,mixed>>}
+     */
+    public function portalAppUebersicht(): array
+    {
+        try {
+            return app(\Platform\Recruiting\Services\PortalAppStand::class)->uebersicht($this->teamId());
+        } catch (\Throwable) {
+            return ['als_app' => 0, 'push_an' => 0, 'push_abgelehnt' => 0, 'befreit' => 0,
+                    'gruende' => array_fill_keys(array_keys(\Platform\Recruiting\Support\PortalAppRegel::GRUENDE), 0), 'liste' => []];
+        }
     }
 
     /** Aktive GO/MA-Mitarbeiter ohne neues Portal (Spec 6.3) — Warnung neben dem Schalter. */
@@ -307,8 +325,10 @@ class Settings extends Component
             $settings->setSetting(\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV, $this->zeitUeberhangAktiv !== '');
             $settings->setSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV, $this->zeitAuscheckErinnerung !== '');
             $settings->setSetting(\Platform\Recruiting\Services\Zeit\ZeitNachmelden::SETTING_AKTIV, $this->zeitNachmelden !== '');
+            $settings->setSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV, $this->portalAppPflicht !== '');
             $settings->setSetting(ZeitSchalter::SETTING_ENTSPERREN, $zeitEmails);
         }
+        $this->portalAppPflicht     = $settings->getSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV) ? '1' : '';
         $this->zeitStempelnAktiv    = $settings->getSetting(ZeitSchalter::SETTING_AKTIV) ? '1' : '';
         $this->zeitUeberhangAktiv   = $settings->getSetting(\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV) ? '1' : '';
         $this->zeitAuscheckErinnerung = $settings->getSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV) ? '1' : '';

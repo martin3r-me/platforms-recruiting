@@ -1052,8 +1052,8 @@
                 @include('recruiting::livewire.public._portal-tour')
             @endif
 
-            {{-- Portal als App am Handy (12/2026, Baustein D): Melder immer, Pflicht-Seite nur bei Schalter an. --}}
-            @include('recruiting::livewire.public._portal-app-melder')
+            {{-- Portal als App am Handy (12/2026, Baustein D): Pflicht-Seite nur bei Schalter an. Der Melder
+                 („läuft als App“) steht am Ende der App-Karte und ist damit immer dabei. --}}
             @if ($appPflicht !== 'aus')
                 @include('recruiting::livewire.public._portal-app-pflicht')
             @endif

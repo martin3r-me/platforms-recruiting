@@ -361,6 +361,25 @@ kommt nur, wenn das Portal gerade als App läuft.
   Schalter AN zeigt sie nur noch den Benachrichtigungs-Teil für alle, die „Später“ gewählt
   haben.
 
+### 8.4 So gebaut (17.12.2026) — Abweichungen und Entscheidungen des Bauers
+
+- Datenhaltung je ANSTELLUNG statt Spalten an der Person: `rec_portal_app_stand`
+  (`rec_employee_id` eindeutig, `app_seit`, `app_zuletzt_at`, `push_stand`) und
+  `rec_portal_app_meldungen` (`rec_employee_id`, `grund`, `geraet`). Gelesen wird über alle
+  Anstellungen der Person (`PersonScopeResolver`, wie bei der Tour) — so geht es auch für
+  Anstellungen ohne `rec_person_id`.
+- Server-Stand `aus | pflicht | hinweis | frei` (`PortalAppRegel::stand`), gesperrte
+  Eigenschaft `PortalShell::$appPflicht`. Der Browser ergänzt „Berührungsgerät“ und „läuft
+  als App“.
+- Der Melder („läuft als App“) steht am Ende der App-Karte und ist damit immer im angemeldeten Portal, auch bei Schalter aus:
+  eine kleine Anfrage je App-Start, dafür kennt die Übersicht die Zahlen vor dem Einschalten.
+- Doppel-Tipp: zwei Meldungen einer Person innerhalb von 60 Sekunden zählen einmal.
+- Übersicht und Schalter stehen in den Einstellungen im Reiter „Mitarbeiter“ unter der
+  Zeiterfassung (kein eigener Menüpunkt); schalten darf nur der Freigeber.
+- Hilfe ohne Bilder, nur Schritte in Worten (Bildschirmfotos brauchen echte Geräte).
+- „Einschalten“ auf der Benachrichtigungs-Seite löst den vorhandenen Weg der App-Karte aus
+  (Ereignis `rg-push-einschalten`); „Später“ gilt bis zum nächsten Laden.
+
 ## 9. Protokoll
 
 - Zeit: Nachmeldung, Übernahme und Ersetzen stehen im Zeit-Verlauf.
