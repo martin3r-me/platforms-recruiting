@@ -233,7 +233,8 @@ final class ProofReaderTest extends TestCase
     public function test_datum_am_nachweis_geht_vor_und_fremde_akten_zaehlen_nicht(): void
     {
         $ma = $this->anstellung(1, ['is_eu_citizen' => true, 'identity_card_valid_until' => '2035-01-01']);
-        (new ProofWriter())->store($ma, 'ausweis', ['file_id' => 111, 'valid_until' => '2030-01-01']);
+        // Direkt eingefügt: der ProofWriter würde das Datum in die Akte spiegeln, dann wären beide gleich.
+        DB::table('rec_employee_proofs')->insert(['uuid' => 'mit', 'team_id' => 3, 'rec_employee_id' => 1, 'person_key' => 'p-1', 'proof_type_code' => 'ausweis', 'file_id' => 111, 'valid_until' => '2030-01-01', 'version' => 1, 'uploaded_via' => 'employee']);
         $this->assertSame('2030-01-01', (new ProofReader())->checklist($ma, self::HEUTE)[0]['valid_until']);
 
         $anderer = $this->anstellung(5, ['person_key' => 'p-9', 'phone' => '+4915199999999', 'is_eu_citizen' => true]);
