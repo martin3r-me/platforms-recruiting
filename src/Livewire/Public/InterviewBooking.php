@@ -5,6 +5,7 @@ namespace Platform\Recruiting\Livewire\Public;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Log;
 use Livewire\Attributes\Computed;
+use Livewire\Attributes\Locked;
 use Livewire\Component;
 use Platform\Core\Models\CorePublicFormLink;
 use Platform\Recruiting\Models\RecApplicant;
@@ -22,15 +23,19 @@ class InterviewBooking extends Component
 {
     public string $publicToken = '';
     public string $state = 'loading';
+    // Locked: sonst bucht oder storniert ein veraenderter Request fuer andere.
+    #[Locked]
     public ?int $applicantId = null;
     public string $applicantName = '';
+    #[Locked]
     public ?int $teamId = null;
     public bool $duzen = false;
 
     /** Einzelgespräche: gewählter Tag je Karte, gewählte Uhrzeit, „war schon weg“-Hinweis. */
     public array $slotTag = [];
     public ?int $slotId = null;
-    public bool $slotVergeben = false;
+    /** Schlüssel der Karte, deren Uhrzeit gerade weg war. */
+    public ?string $slotVergeben = null;
 
     /** Fertige, registergerechte Termin-Sätze (Wort aus der Gesprächsart,
      *  du/Sie bereits aufgelöst — bewusst im PHP statt Blade-Ternary,
@@ -277,14 +282,16 @@ class InterviewBooking extends Component
      * FREIEN Zeiten. Ausgebuchte Zeiten fallen weg — bleibt gar keine, steht die
      * Karte trotzdem da und bietet die Warteliste an.
      *
+     * Nicht public: Livewire lieferte die ganzen Modelle sonst an den Browser.
+     *
      * @param iterable<RecInterview>|null $termine Vorgabe: alle sichtbaren
      * @return list<array{key:string, titel:string, ort:string, art:string, beschreibung:string, tage:array<string, array<int, RecInterview>>, aktiverTag:?string}>
      */
-    public function slotGruppen(?iterable $termine = null): array
+    protected function slotGruppen(?iterable $termine = null): array
     {
         return collect($termine ?? $this->visibleInterviews())
             ->filter(fn (RecInterview $i) => (bool) $i->interviewType?->als_zeitslots)
-            ->groupBy(fn (RecInterview $i) => md5($i->rec_position_id . '|' . trim((string) $i->title) . '|' . trim((string) $i->location)))
+            ->groupBy(fn (RecInterview $i) => $this->slotKarte($i))
             ->map(function ($gruppe, $key) {
                 $erster = $gruppe->first();
                 $tage = $gruppe
@@ -310,17 +317,31 @@ class InterviewBooking extends Component
             ->all();
     }
 
+    /** @return array<int, list<array>> Stellen-ID → Karten, fuer die Vorlage */
+    protected function slotGruppenJeStelle(): array
+    {
+        return collect($this->visibleInterviews)
+            ->groupBy(fn (RecInterview $i) => $i->position?->id ?? 0)
+            ->map(fn ($termine) => $this->slotGruppen($termine))
+            ->all();
+    }
+
+    private function slotKarte(RecInterview $i): string
+    {
+        return md5($i->rec_position_id . '|' . trim((string) $i->title) . '|' . trim((string) $i->location));
+    }
+
     public function tagWaehlen(string $key, string $tag): void
     {
         $this->slotTag[$key] = $tag;
         $this->slotId = null;
-        $this->slotVergeben = false;
+        $this->slotVergeben = null;
     }
 
     public function slotWaehlen(int $interviewId): void
     {
         $this->slotId = $interviewId;
-        $this->slotVergeben = false;
+        $this->slotVergeben = null;
     }
 
     /**
@@ -335,13 +356,23 @@ class InterviewBooking extends Component
             return;
         }
 
+        $termin = RecInterview::forTeam($this->teamId)->find($this->slotId);
         $this->bookInterview($this->slotId);
         $this->slotId = null;
 
-        if ($this->state === 'selection') {
-            unset($this->visibleInterviews, $this->existingBooking);
-            $this->slotVergeben = true;
+        if ($this->state !== 'selection') {
+            return;
         }
+
+        unset($this->visibleInterviews, $this->existingBooking);
+        // Schon gebucht (zweiter Tab, HR): die Buchung zeigen, nicht „vergeben“.
+        $vorhanden = $this->existingBooking();
+        if ($vorhanden) {
+            $this->refreshTerminWording($vorhanden->interview);
+            $this->state = 'booked';
+            return;
+        }
+        $this->slotVergeben = $termin ? $this->slotKarte($termin) : '';
     }
 
     public function bookInterview(int $interviewId): void
@@ -779,7 +810,9 @@ class InterviewBooking extends Component
 
     public function render()
     {
-        return view('recruiting::livewire.public.interview-booking')
+        return view('recruiting::livewire.public.interview-booking', [
+            'slotGruppenJeStelle' => $this->state === 'selection' ? $this->slotGruppenJeStelle() : [],
+        ])
             ->layout('platform::layouts.guest');
     }
 }

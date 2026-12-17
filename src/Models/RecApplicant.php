@@ -172,7 +172,22 @@ class RecApplicant extends Model implements InheritsExtraFields
         $fieldIds = array_column($fields, 'id');
         $contextMap = \Platform\Core\Models\CoreExtraFieldDefinition::query()
             ->whereIn('id', $fieldIds)
-            ->pluck('context_id', 'id');
+            ->get(['id', 'context_type', 'context_id']);
+        $zusatzfragen = $contextMap->where('context_type', RecPosting::class)->pluck('id')->flip();
+        $contextMap = $contextMap->pluck('context_id', 'id');
+        $ersterSchritt = (int) $this->phase?->order === 1;
+
+        // Spaeter: eine Folgefrage, deren Bedingung nicht zutrifft („Nein“ zur
+        // Messeerfahrung), gar nicht erst mitgeben — sonst zeigt das Formular statt
+        // „fertig“ eine leere Seite.
+        if (!$ersterSchritt && $zusatzfragen->isNotEmpty()) {
+            $werte = array_column($fields, 'value', 'name');
+            $pruefer = new \Platform\Core\Services\ExtraFieldConditionEvaluator();
+            $fields = array_values(array_filter($fields, fn ($f) => !$zusatzfragen->has($f['id'])
+                || $f['value'] !== null
+                || !($f['visibility_config']['enabled'] ?? false)
+                || $pruefer->evaluate($f['visibility_config'], $werte)));
+        }
 
         foreach ($fields as &$field) {
             $contextId = $contextMap[$field['id']] ?? null;
@@ -181,7 +196,11 @@ class RecApplicant extends Model implements InheritsExtraFields
             }
             // Nur fuer geerbte Felder (nicht in der Defining-Phase) das
             // always_show_in_form Flag aus dem Output-Array entfernen.
-            if ((int) $contextId !== (int) $currentPhaseId) {
+            // Zusatzfragen der Ausschreibung gehoeren zum ersten Schritt.
+            $eigenerSchritt = $zusatzfragen->has($field['id'])
+                ? $ersterSchritt
+                : (int) $contextId === (int) $currentPhaseId;
+            if (!$eigenerSchritt) {
                 if (is_array($field['options'] ?? null)
                     && array_key_exists('always_show_in_form', $field['options'])) {
                     unset($field['options']['always_show_in_form']);
@@ -277,7 +296,7 @@ class RecApplicant extends Model implements InheritsExtraFields
             ->all();
 
         // Zusatzfragen der Ausschreibung (Messe, 17.12.2026) — hinter den Phasen.
-        $fragen = (new \Platform\Recruiting\Services\PostingQuestions())->fuerBewerber($this);
+        $fragen = app(\Platform\Recruiting\Services\PostingQuestions::class)->fuerBewerber($this);
         if ($fragen->isNotEmpty()) {
             $parents[] = new \Platform\Recruiting\Support\PostingQuestionParent($fragen);
         }

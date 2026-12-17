@@ -81,7 +81,7 @@ class ZeitslotTerminseiteTest extends TestCase
         // Hintergrundbild: public_path() braucht eine gebootete App.
         $blade = (string) preg_replace('/\$bgFiles = .*?;\n/', "\$bgFiles = [];\n", $blade, 1);
 
-        return $this->rendere($blade, $s->neu(), get_object_vars($s));
+        return $this->rendere($blade, $s->neu(), ['slotGruppenJeStelle' => $s->slotGruppenJeStelle()] + get_object_vars($s));
     }
 
     private function text(string $html): string
@@ -165,7 +165,53 @@ class ZeitslotTerminseiteTest extends TestCase
         $s->slotWaehlen($a);
         Capsule::table('rec_interviews')->where('id', $a)->update(['status' => 'cancelled']);
         $s->bookSlot();
-        $this->assertTrue($s->slotVergeben);
+        $this->assertNotNull($s->slotVergeben);
+        $this->assertNull($s->slotId);
+    }
+
+    public function testSchonGebuchtImZweitenTabZeigtDieBuchung(): void
+    {
+        $a = $this->termin('2027-01-14 10:00');
+        $b = $this->termin('2027-01-14 10:30');
+        $s = $this->seite();
+        $s->slotWaehlen($a);
+        self::zeile('rec_interview_bookings', ['rec_interview_id' => $b, 'rec_applicant_id' => $this->bewerber, 'status' => 'booked', 'is_active' => 1]);
+        $s->bookSlot();
+
+        $this->assertSame('booked', $s->state);
+        $this->assertNull($s->slotVergeben);
+        $this->assertSame(1, RecInterviewBooking::where('rec_applicant_id', $this->bewerber)->count());
+    }
+
+    public function testHinweisNurAufDerBetroffenenKarte(): void
+    {
+        $a = $this->termin('2027-01-14 10:00');
+        $this->termin('2027-01-14 10:30');
+        $this->termin('2027-02-01 10:00', ['title' => 'Gespräch ProWein']);
+        $s = $this->seite();
+        $s->slotWaehlen($a);
+        $this->belege($a);
+        $s->bookSlot();
+        $this->assertSame(1, substr_count($this->html($s), 'gerade vergeben'));
+    }
+
+    public function testNachVerpassterBenachrichtigungErklaertDieKarteDasErneuteEintragen(): void
+    {
+        $this->belege($this->termin('2027-01-14 10:00'));
+        self::zeile('rec_interview_waitlist', ['rec_applicant_id' => $this->bewerber, 'wunschorte' => '["messe_duesseldorf"]', 'armed' => 1, 'enrolled_at' => now(), 'notified_at' => now()]);
+        $html = $this->html($this->seite());
+        $this->assertStringContainsString('schon wieder weg', $html);
+        $this->assertStringContainsString('wire:click="joinWaitlist"', $html);
+    }
+
+    public function testVonAussenNichtAufrufbarUndNichtVerstellbar(): void
+    {
+        foreach (['slotGruppen', 'slotGruppenJeStelle'] as $m) {
+            $this->assertFalse((new \ReflectionMethod(InterviewBooking::class, $m))->isPublic(), $m . ' gaebe ganze Modelle an den Browser');
+        }
+        foreach (['applicantId', 'teamId'] as $p) {
+            $this->assertNotEmpty((new \ReflectionProperty(InterviewBooking::class, $p))->getAttributes(\Livewire\Attributes\Locked::class), $p);
+        }
     }
 
     public function testGleicheUhrzeitErscheintEinmal(): void
@@ -253,6 +299,18 @@ final class TerminseiteProbe extends InterviewBooking
     public $waitlistEntry;
     public $interviewWaitlistEntries;
     public $ortResolvable;
+
+    public function slotGruppen(?iterable $termine = null): array
+    {
+        return parent::slotGruppen($termine);
+    }
+
+    public function slotGruppenJeStelle(): array
+    {
+        $this->neu();
+
+        return parent::slotGruppenJeStelle();
+    }
 
     public function neu(): self
     {

@@ -138,6 +138,14 @@ class SlotAnlageTest extends TestCase
         $this->assertTrue($neu->showSlotModal);
     }
 
+    public function testNeuGeoeffnetOhneAlteFehler(): void
+    {
+        $s = $this->seite();
+        $s->addError('title', 'alt');
+        $s->openSlotModal();
+        $this->assertTrue($s->getErrorBag()->isEmpty());
+    }
+
     public function testWartelisteWirdEinmalAngestossenNichtProSlot(): void
     {
         $this->seite()->saveSlots();

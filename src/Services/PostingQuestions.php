@@ -40,7 +40,10 @@ class PostingQuestions
         'textarea' => 'Langer Text',
     ];
 
-    /** @return array<string, array{titel:string, fragen:list<array{label:string, typ:string, nur_bei_ja?:bool}>}> */
+    /** @var array<int, Collection<int, CoreExtraFieldDefinition>> Team-ID → Fragen */
+    private array $gelesen = [];
+
+    /** @return array<string, array{titel:string, fragen:list<array{label:string, typ:string, nur_bei_ja?:bool, hat_folgefrage?:bool}>}> */
     public static function vorlagen(): array
     {
         return [
@@ -51,7 +54,7 @@ class PostingQuestions
             'messeerfahrung' => [
                 'titel' => 'Messeerfahrung',
                 'fragen' => [
-                    ['label' => 'Hast du schon auf Messen gearbeitet?', 'typ' => 'ja_nein'],
+                    ['label' => 'Hast du schon auf Messen gearbeitet?', 'typ' => 'ja_nein', 'hat_folgefrage' => true],
                     ['label' => 'Wo und als was hast du auf Messen gearbeitet?', 'typ' => 'textarea', 'nur_bei_ja' => true],
                 ],
             ],
@@ -80,27 +83,40 @@ class PostingQuestions
      */
     public function fuerBewerber(RecApplicant $applicant): Collection
     {
-        $beantwortet = $applicant->extraFieldValues()
-            ->whereNotNull('value')
-            ->pluck('definition_id')
-            ->map(fn ($id) => (int) $id);
-        $postingIds = $this->fragendeAusschreibungen($applicant);
-
-        if ($beantwortet->isEmpty() && $postingIds === []) {
-            return collect();
+        $alle = $this->alleImTeam((int) $applicant->team_id);
+        if ($alle->isEmpty()) {
+            return collect(); // der Normalfall: kein Aufwand je Bewerber
         }
 
-        return CoreExtraFieldDefinition::query()
-            ->forTeam($applicant->team_id)
-            ->where('context_type', RecPosting::class)
-            ->where(fn ($q) => $q->whereIn('context_id', $postingIds)->orWhereIn('id', $beantwortet))
-            ->orderBy('order')
-            ->orderBy('id')
-            ->get()
+        $werte = $applicant->relationLoaded('extraFieldValues')
+            ? $applicant->extraFieldValues->whereNotNull('value')
+            : $applicant->extraFieldValues()->whereNotNull('value');
+        $beantwortet = $werte->pluck('definition_id')->map(fn ($id) => (int) $id);
+        $postingIds = $this->fragendeAusschreibungen($applicant);
+
+        return $alle
+            ->filter(fn ($d) => in_array((int) $d->context_id, $postingIds, true) || $beantwortet->contains((int) $d->id))
             ->sortBy(fn ($d) => $beantwortet->contains((int) $d->id) ? 0 : 1)
             ->unique('name')
             ->sortBy('order')
             ->values();
+    }
+
+    /**
+     * Alle Zusatzfragen des Teams, je Request einmal gelesen (der Dienst ist im
+     * ServiceProvider als scoped gebunden). Listen mit hunderten Bewerbern zahlen
+     * so eine Abfrage statt einer je Person.
+     *
+     * @return Collection<int, CoreExtraFieldDefinition>
+     */
+    private function alleImTeam(int $teamId): Collection
+    {
+        return $this->gelesen[$teamId] ??= CoreExtraFieldDefinition::query()
+            ->forTeam($teamId)
+            ->where('context_type', RecPosting::class)
+            ->orderBy('order')
+            ->orderBy('id')
+            ->get();
     }
 
     /**
@@ -144,7 +160,14 @@ class PostingQuestions
                 continue;
             }
             $bedingung = ($frage['nur_bei_ja'] ?? false) ? $this->nurBeiJa($ausgang) : null;
-            $this->speichere($posting, $frage['label'], $frage['typ'], [], true, $name, $bedingung, $userId);
+            $neueFrage = $this->speichere($posting, $frage['label'], $frage['typ'], [], true, $name, $bedingung, $userId);
+            if ($frage['hat_folgefrage'] ?? false) {
+                // Das Formular blendet Beantwortetes aus und kennt den Wert dann
+                // nicht mehr: steht „Ja“ schon in der Akte, hielte es die Folgefrage
+                // fuer versteckt und verwuerfe die Antwort. Deshalb bleibt die
+                // Ausgangsfrage im ersten Schritt sichtbar.
+                $neueFrage->update(['options' => ['always_show_in_form' => true] + $neueFrage->options]);
+            }
             $neu++;
         }
 
@@ -178,6 +201,8 @@ class PostingQuestions
             $neu++;
         }
 
+        $this->gelesen = [];
+
         return $neu;
     }
 
@@ -188,7 +213,8 @@ class PostingQuestions
             return;
         }
         // Der Name bleibt: an ihm haengen Folgefrage und „schon uebernommen“.
-        $frage->update(['label' => $this->label($label), 'options' => $this->optionen($frage->options['choices'] ?? null, $pflicht)]);
+        $frage->update(['label' => $this->label($label), 'options' => $this->optionen($frage->options['choices'] ?? null, $pflicht, $frage->options ?? [])]);
+        $this->gelesen = [];
     }
 
     /** Loescht auch die gegebenen Antworten (FK-Cascade) — die Oberflaeche nennt vorher die Zahl. */
@@ -207,6 +233,7 @@ class PostingQuestions
             }
             $frage->delete();
         });
+        $this->gelesen = [];
     }
 
     public static function istPflicht(CoreExtraFieldDefinition $frage): bool
@@ -250,6 +277,8 @@ class PostingQuestions
             default => null,
         };
 
+        $this->gelesen = [];
+
         return CoreExtraFieldDefinition::create([
             'team_id' => $posting->team_id,
             'created_by_user_id' => $userId,
@@ -265,9 +294,10 @@ class PostingQuestions
         ]);
     }
 
-    private function optionen(?array $choices, bool $pflicht): ?array
+    private function optionen(?array $choices, bool $pflicht, array $bisher = []): ?array
     {
-        $optionen = [];
+        $optionen = $bisher;
+        unset($optionen['choices'], $optionen['required_in_phase_orders']);
         if ($choices !== null) {
             $optionen['choices'] = $choices;
         }

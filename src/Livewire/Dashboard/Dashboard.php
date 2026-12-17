@@ -999,7 +999,7 @@ class Dashboard extends Component
             ->pluck('context_id')
             ->map(fn ($id) => (int) $id)
             ->all();
-        $postingQuestions = new \Platform\Recruiting\Services\PostingQuestions();
+        $postingQuestions = app(\Platform\Recruiting\Services\PostingQuestions::class);
 
         $definitionIdsByGroup = [];
         $map = [];

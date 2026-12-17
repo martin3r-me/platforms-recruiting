@@ -20,7 +20,7 @@
         <p class="mt-3 text-sm text-gray-500">{{ $slotGruppe['beschreibung'] }}</p>
     @endif
 
-    @if($this->slotVergeben)
+    @if($this->slotVergeben === $slotGruppe['key'])
         <div role="alert" class="mt-4 rounded-xl border border-amber-200 bg-amber-50 px-4 py-3 text-sm text-amber-800">
             {{ $duzen ? 'Diese Uhrzeit wurde gerade vergeben. Bitte such dir eine andere aus.' : 'Diese Uhrzeit wurde gerade vergeben. Bitte wählen Sie eine andere.' }}
         </div>
@@ -32,6 +32,9 @@
             @if($this->waitlistEntry && !$this->waitlistEntry->notified_at)
                 <p class="mt-2 text-sm text-gray-600">{{ $duzen ? 'Du stehst auf der Warteliste. Wir melden uns per WhatsApp, sobald etwas frei wird.' : 'Sie stehen auf der Warteliste. Wir melden uns per WhatsApp, sobald etwas frei wird.' }}</p>
             @else
+                @if($this->waitlistEntry)
+                    <p class="mt-2 text-sm text-gray-600">{{ $duzen ? 'Der freie Platz ist leider schon wieder weg. Trag dich erneut ein, dann melden wir uns beim nächsten.' : 'Der freie Platz ist leider schon wieder weg. Tragen Sie sich erneut ein, dann melden wir uns beim nächsten.' }}</p>
+                @endif
                 <button type="button" wire:click="joinWaitlist" wire:loading.attr="disabled" class="applicant-btn-primary mt-4">
                     <span wire:loading.remove wire:target="joinWaitlist">Benachrichtigt mich, sobald etwas frei wird</span>
                     <span wire:loading wire:target="joinWaitlist">Wird eingetragen…</span>

@@ -111,6 +111,7 @@ class DuplicatePosition extends Command
             'beschaftigungsort_lookup_value' => null,
             'hcm_job_title_id' => $source->hcm_job_title_id,
             'is_active' => $source->is_active,
+            'zusatzfragen_aktiv' => (bool) $source->zusatzfragen_aktiv,
             'auto_pilot_settings' => $source->auto_pilot_settings,
             'created_by_user_id' => $source->created_by_user_id,
             'owned_by_user_id' => $source->owned_by_user_id,

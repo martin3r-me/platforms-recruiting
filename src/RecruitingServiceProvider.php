@@ -118,6 +118,9 @@ class RecruitingServiceProvider extends ServiceProvider
 
         // ZAS-Signed-URL-Generator: braucht Sekret + TTL aus der Config,
         // deshalb explizit gebunden statt Auto-Resolution.
+        // scoped: merkt sich die Zusatzfragen je Request bzw. Queue-Job, nicht laenger.
+        $this->app->scoped(\Platform\Recruiting\Services\PostingQuestions::class);
+
         $this->app->singleton(
             \Platform\Recruiting\Services\Zas\ZasSignedUrlGenerator::class,
             fn ($app) => new \Platform\Recruiting\Services\Zas\ZasSignedUrlGenerator(

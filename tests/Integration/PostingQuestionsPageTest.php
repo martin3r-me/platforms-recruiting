@@ -93,6 +93,28 @@ class PostingQuestionsPageTest extends TestCase
         $this->assertCount(0, $this->fragen->fuer($this->medica));
     }
 
+    /** Der Core baut aus den Antworten eine „in:“-Regel — ein Komma zerlegt sie, niemand koennte absenden. */
+    public function testKommaInDerAuswahlWirdAbgelehnt(): void
+    {
+        foreach (["Ja, gerne\nNein", "\"Früh\"\nSpät"] as $auswahl) {
+            $s = $this->seite($this->medica);
+            $s->frageLabel = 'Lust?';
+            $s->frageTyp = 'select';
+            $s->frageAuswahl = $auswahl;
+            $s->frageHinzufuegen();
+            $this->assertTrue($s->getErrorBag()->has('frageAuswahl'), $auswahl);
+        }
+        $this->assertCount(0, $this->fragen->fuer($this->medica));
+    }
+
+    public function testFremdesTeamKannKeineFragenAendern(): void
+    {
+        $fremd = RecPosting::find(self::zeile('rec_postings', ['team_id' => 99, 'rec_position_id' => $this->stelle, 'title' => 'FREMD', 'status' => 'published']));
+        $f = $this->fragen->anlegen($fremd, 'Geheim', 'text', [], true);
+        $this->seite($fremd)->frageLoeschen($f->id);
+        $this->assertNotNull($f->fresh());
+    }
+
     public function testPflichtUmschaltenUndTextAendern(): void
     {
         $f = $this->fragen->anlegen($this->medica, 'Alt', 'text', [], true);

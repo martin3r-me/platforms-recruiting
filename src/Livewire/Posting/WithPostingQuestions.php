@@ -23,7 +23,8 @@ trait WithPostingQuestions
 
     public function zusatzfragenErlaubt(): bool
     {
-        return (bool) $this->posting->position?->zusatzfragen_aktiv;
+        return (int) $this->posting->team_id === (int) auth()->user()->currentTeam->id
+            && (bool) $this->posting->position?->zusatzfragen_aktiv;
     }
 
     public function frageHinzufuegen(): void
@@ -43,6 +44,12 @@ trait WithPostingQuestions
         )));
         if ($this->frageTyp === 'select' && count($auswahl) < 2) {
             $this->addError('frageAuswahl', 'Bitte mindestens zwei Antworten eintragen, eine pro Zeile.');
+            return;
+        }
+        // Der Core prueft die Auswahl mit „in:a,b,c“: ein Komma oder ein fuehrendes
+        // Anfuehrungszeichen zerlegt die Antwort, und niemand koennte absenden.
+        if ($this->frageTyp === 'select' && array_filter($auswahl, fn ($a) => str_contains($a, ',') || str_starts_with($a, '"')) !== []) {
+            $this->addError('frageAuswahl', 'Bitte ohne Komma und ohne Anführungszeichen am Anfang, z. B. „Ja gerne“ statt „Ja, gerne“.');
             return;
         }
 
@@ -113,6 +120,6 @@ trait WithPostingQuestions
 
     private function fragen(): PostingQuestions
     {
-        return new PostingQuestions();
+        return app(PostingQuestions::class);
     }
 }

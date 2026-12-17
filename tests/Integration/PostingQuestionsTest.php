@@ -335,7 +335,67 @@ class PostingQuestionsTest extends TestCase
 
         $a = self::frisch($a->id);
         $this->assertTrue($a->isPhaseComplete());
+        Capsule::table('rec_applicants')->where('id', $a->id)->update(['rec_phase_id' => $this->p2]);
+        $a = self::frisch($a->id);
         $this->assertSame('completed', $laden($a)->state);
         $this->assertSame('Medica, Garderobe', $a->getExtraField('zf_wo_und_als_was_hast_du_auf_messen_gearbeitet'));
+    }
+
+    private static function formular($applicant): \Platform\Core\Livewire\Public\PublicExtraFieldForm
+    {
+        $form = new \Platform\Core\Livewire\Public\PublicExtraFieldForm();
+        (new \ReflectionMethod($form, 'loadFormFields'))->invoke($form, $applicant);
+
+        return $form;
+    }
+
+    /**
+     * „Ja“ steht schon drin (Enrichment aus der Mail oder HR in der Akte): Das
+     * Formular blendet Beantwortetes aus und hielte die Folgefrage dann fuer
+     * versteckt — die Antwort ginge lautlos verloren.
+     */
+    public function testFolgefrageBleibtBeantwortbarWennJaSchonGespeichertIst(): void
+    {
+        $this->fragen->vorlageUebernehmen($this->medica, 'messeerfahrung');
+        [$messe, $wo] = $this->fragen->fuer($this->medica)->all();
+        $this->fragen->aendern($this->medica, $messe->id, 'Warst du schon auf Messen?', true);
+        $a = self::bewerber($this->stelle, $this->p1, [$this->medica->id]);
+        $a->setExtraField('vorname', 'Ute');
+        $a->setExtraField($messe->name, 'Ja');
+
+        $form = self::formular(self::frisch($a->id));
+        $form->extraFieldValues[$wo->id] = 'Medica, Garderobe';
+        $form->saveExtraFieldValues($a);
+
+        $this->assertSame('Medica, Garderobe', self::frisch($a->id)->getExtraField($wo->name));
+        $this->assertSame(100, self::frisch($a->id)->calculateProgress());
+    }
+
+    public function testNachNeinBleibtSpaeterKeinLeeresFormular(): void
+    {
+        $this->fragen->vorlageUebernehmen($this->medica, 'messeerfahrung');
+        [$messe] = $this->fragen->fuer($this->medica)->all();
+        $a = self::bewerber($this->stelle, $this->p2, [$this->medica->id]);
+        $a->setExtraField('vorname', 'Ute');
+        $a->setExtraField($messe->name, 'Nein');
+
+        $this->assertSame('completed', self::formular(self::frisch($a->id))->state);
+    }
+
+    public function testOhneZusatzfragenHoechstensEineAbfrageMehr(): void
+    {
+        $a = self::bewerber($this->stelle, $this->p1, [$this->medica->id]);
+        $a->setExtraField('vorname', 'Ute');
+        $a = self::frisch($a->id);
+        $b = self::frisch($a->id);
+        $db = Capsule::connection();
+        $db->flushQueryLog();
+        $db->enableQueryLog();
+        $dienst = new PostingQuestions();
+        $dienst->fuerBewerber($a);
+        $dienst->fuerBewerber($b);
+        $anzahl = count($db->getQueryLog());
+        $db->disableQueryLog();
+        $this->assertSame(1, $anzahl, 'einmal je Request fuer das ganze Team');
     }
 }

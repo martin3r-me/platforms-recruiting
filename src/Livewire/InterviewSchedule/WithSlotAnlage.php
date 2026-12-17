@@ -33,6 +33,7 @@ trait WithSlotAnlage
     public function openSlotModal(): void
     {
         $this->resetForm();
+        $this->resetErrorBag();
         $this->reset(['slotTage', 'slotVon', 'slotBis', 'slotDauer', 'slotPause', 'slotPlaetze', 'slotWahl']);
         $this->interview_type_id = (string) (RecInterviewType::where('team_id', auth()->user()->currentTeam->id)
             ->where('is_active', true)
