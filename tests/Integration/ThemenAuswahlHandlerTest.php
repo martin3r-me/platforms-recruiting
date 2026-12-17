@@ -652,6 +652,17 @@ final class ThemenAuswahlHandlerTest extends TestCase
         $this->assertSame('list', $this->gesendet[0]['interactive']['type']);
     }
 
+    public function test_inaktive_umgestellte_schwester_zaehlt_nicht(): void
+    {
+        Capsule::table('rec_employees')->where('id', 42)->update(['portal_v2_since' => null, 'rec_person_id' => 7]);
+        $this->anstellung(43, portal: true, person: 7, aktiv: false);
+        $this->einstellungen(['comms_topic_enabled' => true, 'comms_topic_nur_pilot' => false, 'comms_topic_portal_link' => true]);
+        [$thread, $msg] = $this->eingang();
+
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+        $this->assertSame('button', $this->gesendet[0]['interactive']['type']);
+    }
+
     /** Nach „Link zum Portal“ ist nichts besprochen: wer danach schreibt, bekommt die Auswahl sofort wieder. */
     public function test_nach_dem_portal_link_gilt_die_ruhezeit_nicht(): void
     {
