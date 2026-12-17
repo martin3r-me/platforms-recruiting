@@ -141,6 +141,7 @@
      x-data="{
         schritte: @js($tourSchritte),
         auto: @js($tourAuto),
+        einsatz: {{ ($stempelZeilen ?? []) !== [] ? 'true' : 'false' }},
         offen: false,
         i: 0,
         richtung: 1,
@@ -154,8 +155,10 @@
             window.addEventListener('scroll', neu, true);
         },
         autoStart(aktuell) {
-            if (!this.auto) { return; }
+            // Am Einsatztag (Stempel-Zeile da) geht einchecken vor: die Tour kommt beim nächsten Öffnen.
+            if (!this.auto || this.einsatz) { return; }
             setTimeout(() => {
+                if (!this.auto) { return; }
                 // Ist gerade ein Blatt offen (Nachweis, Dokument), nicht dazwischenfunken — dann beim nächsten Öffnen.
                 // Liegt die Seite „Portal als App“ darüber, wartet die Tour, bis sie zu ist (rg-tour-auto).
                 if (document.querySelector('.upload-overlay') || window.rgAppSeiteOffen === true) { return; }

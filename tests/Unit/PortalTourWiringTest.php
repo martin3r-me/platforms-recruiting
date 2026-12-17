@@ -226,6 +226,17 @@ class PortalTourWiringTest extends TestCase
         $this->assertDoesNotMatchRegularExpression('/\b(du|dir|dich|deine[nmrs]?)\b/', $sie);
     }
 
+    /** Prüf-Lauf 17.12.: am Einsatztag startet die Tour nicht von selbst über der Stempel-Kachel — beim nächsten Öffnen. */
+    public function test_am_einsatztag_startet_die_tour_nicht_von_selbst(): void
+    {
+        $this->assertStringContainsString('einsatz: false', $this->tour(true, true));
+        $mit = $this->tour(true, true, null, ['stempelZeilen' => [['id' => 1]]]);
+        $this->assertStringContainsString('einsatz: true', $mit);
+        $this->assertStringContainsString('if (!this.auto || this.einsatz) { return; }', $mit);
+        // Auch der Zeitgeber prüft noch einmal, ob sie inzwischen gelaufen ist.
+        $this->assertSame(1, preg_match('~setTimeout\(\(\) => \{\s*if \(!this\.auto\) \{ return; \}~', $mit));
+    }
+
     public function test_auto_start_kommt_vom_server_und_gesehen_nur_einmal(): void
     {
         $this->assertStringContainsString('auto: true', $this->tour(true, true));

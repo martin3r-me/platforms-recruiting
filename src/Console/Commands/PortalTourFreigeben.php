@@ -80,11 +80,14 @@ final class PortalTourFreigeben extends Command
 
         foreach (array_chunk($ziel, 500) as $teil) {
             DB::table('rec_employees')->whereIn('id', $teil)->update($aus
-                ? ['portal_tour_freigegeben_at' => null, 'portal_tour_gesehen_at' => null]
+                ? ['portal_tour_freigegeben_at' => null]
                 : ['portal_tour_freigegeben_at' => now(), 'portal_tour_gesehen_at' => null]);
         }
 
         $this->info("Tour für {$anzahl} Mitarbeiter {$was}: " . implode(', ', array_slice($ziel, 0, 50)) . ($anzahl > 50 ? ' …' : ''));
+        if ($aus) {
+            $this->line('Ist in den Einstellungen „Tour allen zeigen“ an, behalten sie Tour und Link trotzdem.');
+        }
         if (!$aus) {
             $this->line('Sie startet beim nächsten Öffnen des Portals einmal von selbst (eine schon offene Seite einmal neu laden).');
         }

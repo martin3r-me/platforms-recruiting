@@ -115,7 +115,8 @@ final class PortalTourFreigebenTest extends TestCase
         $this->assertStringContainsString("Mitgenommen (gleiche Person): {$ma}", $text);
     }
 
-    public function test_aus_nimmt_freigabe_und_gesehen_zurueck(): void
+    /** Prüf-Lauf 17.12.: „gesehen“ bleibt stehen — sonst startete die Tour bei „Tour für alle“ durch --aus noch einmal. */
+    public function test_aus_nimmt_die_freigabe_zurueck_und_laesst_gesehen_stehen(): void
     {
         $id = $this->ma(['portal_tour_freigegeben_at' => '2026-12-11 09:00:00', 'portal_tour_gesehen_at' => '2026-12-11 09:05:00']);
 
@@ -123,7 +124,7 @@ final class PortalTourFreigebenTest extends TestCase
 
         $this->assertSame(0, $exit);
         $this->assertNull($this->zeile($id)->portal_tour_freigegeben_at);
-        $this->assertNull($this->zeile($id)->portal_tour_gesehen_at);
+        $this->assertNotNull($this->zeile($id)->portal_tour_gesehen_at);
     }
 
     public function test_trockenlauf_aendert_nichts(): void
