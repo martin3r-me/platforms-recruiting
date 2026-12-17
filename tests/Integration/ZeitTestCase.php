@@ -44,6 +44,7 @@ abstract class ZeitTestCase extends DressTestCase
             ['2026_12_14_000001_create_rec_zeit_ueberhaenge_table', 'rec_zeit_ueberhaenge', null],
             ['2026_12_16_000001_add_soll_anzahl_to_rec_dispo_bedarfe', 'rec_dispo_bedarfe', 'soll_anzahl'],
             ['2026_12_17_000001_add_erinnert_to_rec_zeit_eintraege', 'rec_zeit_eintraege', 'erinnert_1_at'],
+            ['2026_12_17_000002_create_rec_zeit_nachmeldungen_table', 'rec_zeit_nachmeldungen', null],
         ] as [$name, $tabelle, $spalte]) {
             $fehlt = $spalte === null ? !$schema->hasTable($tabelle) : !$schema->hasColumn($tabelle, $spalte);
             if ($fehlt) {
@@ -60,7 +61,7 @@ abstract class ZeitTestCase extends DressTestCase
     {
         parent::setUp();
 
-        foreach (['rec_zeit_eintraege', 'rec_zeit_verlauf', 'rec_zeit_waesche', 'rec_dispo_bedarfe', 'rec_zeit_ueberhaenge'] as $t) {
+        foreach (['rec_zeit_eintraege', 'rec_zeit_verlauf', 'rec_zeit_waesche', 'rec_dispo_bedarfe', 'rec_zeit_ueberhaenge', 'rec_zeit_nachmeldungen'] as $t) {
             Capsule::table($t)->delete();
         }
 
