@@ -155,6 +155,15 @@ final class SwitchPortalVersion extends Command
             $this->line('hochgeladen zeigt, und die Pilotgruppe lädt alles ein zweites Mal hoch.');
         }
 
+        // Hauptschalter „Alle Mitarbeiter im neuen Portal“ (17.12.2026): solange er an ist,
+        // stellt der Nachzug jede aktive Anstellung binnen zehn Minuten wieder um. Nur eine
+        // Warnung — die Notbremse darf nie klemmen.
+        if ($zurueck && app(\Platform\Recruiting\Services\PortalNeuFuerAlle::class)->aktiv()) {
+            $this->warn('Achtung: Der Schalter „Alle aktiven Mitarbeiter nutzen das neue Portal“ ist AN.');
+            $this->line('Wer aktiv ist, wird binnen zehn Minuten wieder umgestellt. Zuerst den Schalter');
+            $this->line('ausschalten (Einstellungen → Mitarbeiter), dann zurückstellen.');
+        }
+
         if ($dryRun) {
             $this->info("Trockenlauf: {$anzahl} Mitarbeiter wuerden " .
                 ($zurueck ? 'auf das ALTE' : 'auf das NEUE') . ' Portal gestellt.');

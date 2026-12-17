@@ -40,6 +40,7 @@ class RecruitingServiceProvider extends ServiceProvider
                 \Platform\Recruiting\Console\Commands\MigrateProofsFromColumns::class,
                 \Platform\Recruiting\Console\Commands\SwitchPortalVersion::class,
                 \Platform\Recruiting\Console\Commands\PortalTourFreigeben::class,
+                \Platform\Recruiting\Console\Commands\PortalNeuNachziehen::class,
                 \Platform\Recruiting\Console\Commands\PersonendatenAbgleich::class,
                 \Platform\Recruiting\Console\Commands\NachweisdatenAbgleich::class,
                 \Platform\Recruiting\Console\Commands\IfsgBelehrungAbgleich::class,
@@ -461,6 +462,14 @@ class RecruitingServiceProvider extends ServiceProvider
         // koennten (die Signatur wird erst NACH dem Versand geschrieben).
         Schedule::command('recruiting:einsatz-pruefung')
             ->hourly()
+            ->withoutOverlapping(30)
+            ->runInBackground();
+
+        // Hauptschalter „Alle Mitarbeiter im neuen Portal“ (17.12.2026): Nachzug fuer
+        // alles, was an keinem Modell-Ereignis vorbeikommt — vor allem der ZAS-Import,
+        // der per Datenbank-Update reaktiviert. Bei ausgeschaltetem Schalter ein No-op.
+        Schedule::command('recruiting:portal-neu-nachziehen')
+            ->everyTenMinutes()
             ->withoutOverlapping(30)
             ->runInBackground();
 

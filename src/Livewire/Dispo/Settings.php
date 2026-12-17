@@ -85,6 +85,8 @@ class Settings extends Component
     public string $portalAppPflicht = '';
     /** Kurze Tour im Portal für alle, die sie noch nie gesehen haben (Sebastian 17.12.2026). */
     public string $portalTourFuerAlle = '';
+    /** Alle aktiven Mitarbeiter im neuen Portal, auch neu angelegte und wieder aktive (Sebastian 17.12.2026). */
+    public string $portalNeuFuerAlle = '';
     public string $zeitEntsperrenEmails = '';
     /** Stufe "Schulungsbewertung" (14.09.2026) — getrennte Liste, siehe DispoAccess. */
     public string $trainingLeaderEmails = '';
@@ -134,6 +136,7 @@ class Settings extends Component
         $this->zeitNachmelden       = $settings->getSetting(\Platform\Recruiting\Services\Zeit\ZeitNachmelden::SETTING_AKTIV) ? '1' : '';
         $this->portalAppPflicht     = $settings->getSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV) ? '1' : '';
         $this->portalTourFuerAlle   = $settings->getSetting(\Platform\Recruiting\Services\PortalTour::SETTING_ALLE) ? '1' : '';
+        $this->portalNeuFuerAlle    = $settings->getSetting(\Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING) ? '1' : '';
         $this->zeitEntsperrenEmails = implode("\n", (array) ($settings->getSetting(ZeitSchalter::SETTING_ENTSPERREN) ?? []));
 
         $this->escalationEnabled     = $settings->getSetting('dispo_escalation_enabled') ? '1' : '';
@@ -196,6 +199,19 @@ class Settings extends Component
     public function zeitGesperrt(): bool
     {
         return $this->versandwegGesperrt();
+    }
+
+    /** Aktive Anstellungen des Anker-Teams, die noch im alten Portal sind (Kasten „Neues Mitarbeiterportal für alle“). */
+    public function nochImAltenPortal(): int
+    {
+        try {
+            $team = app(\Platform\Recruiting\Services\PortalNeuFuerAlle::class)->teamId();
+
+            return $team === 0 ? 0 : (int) \Illuminate\Support\Facades\DB::table('rec_employees')
+                ->where('team_id', $team)->where('is_active', true)->whereNull('portal_v2_since')->count();
+        } catch (\Throwable) {
+            return 0;
+        }
     }
 
     /**
@@ -330,10 +346,12 @@ class Settings extends Component
             $settings->setSetting(\Platform\Recruiting\Services\Zeit\ZeitNachmelden::SETTING_AKTIV, $this->zeitNachmelden !== '');
             $settings->setSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV, $this->portalAppPflicht !== '');
             $settings->setSetting(\Platform\Recruiting\Services\PortalTour::SETTING_ALLE, $this->portalTourFuerAlle !== '');
+            $settings->setSetting(\Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING, $this->portalNeuFuerAlle !== '');
             $settings->setSetting(ZeitSchalter::SETTING_ENTSPERREN, $zeitEmails);
         }
         $this->portalAppPflicht     = $settings->getSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV) ? '1' : '';
         $this->portalTourFuerAlle   = $settings->getSetting(\Platform\Recruiting\Services\PortalTour::SETTING_ALLE) ? '1' : '';
+        $this->portalNeuFuerAlle    = $settings->getSetting(\Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING) ? '1' : '';
         $this->zeitStempelnAktiv    = $settings->getSetting(ZeitSchalter::SETTING_AKTIV) ? '1' : '';
         $this->zeitUeberhangAktiv   = $settings->getSetting(\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV) ? '1' : '';
         $this->zeitAuscheckErinnerung = $settings->getSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV) ? '1' : '';

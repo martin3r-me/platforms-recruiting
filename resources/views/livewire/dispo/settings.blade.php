@@ -344,6 +344,25 @@
         @endif
     </div>
 
+    {{-- Alle Mitarbeiter im neuen Portal (Sebastian 17.12.2026). --}}
+    @php $nochAlt = $this->nochImAltenPortal(); @endphp
+    <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
+        <h2 class="text-base font-semibold">Neues Mitarbeiterportal für alle</h2>
+        <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" wire:model="portalNeuFuerAlle" class="mt-0.5 rounded border-gray-300" {{ $zeitGesperrt ? 'disabled' : '' }}>
+            <span>
+                <span class="block font-medium text-gray-700">Alle aktiven Mitarbeiter nutzen das neue Portal</span>
+                <span class="block text-xs text-gray-500">Neu angelegte und wieder aktive Mitarbeiter starten sofort im neuen Portal. Achtung: Wer heute noch im alten Portal ist, wird nach dem Einschalten innerhalb von zehn Minuten ebenfalls umgestellt. Alte Links führen danach automatisch ins neue Portal, verschickt wird dabei nichts. Ausschalten stellt niemanden zurück.</span>
+            </span>
+        </label>
+        <p class="text-xs text-gray-500">Noch im alten Portal: {{ $nochAlt }} aktive {{ $nochAlt === 1 ? 'Anstellung' : 'Anstellungen' }}.</p>
+        @if ($zeitGesperrt)
+            <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
+        @else
+            <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen.</p>
+        @endif
+    </div>
+
     {{-- Kurze Tour im Portal für alle (Sebastian 17.12.2026). --}}
     <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
         <h2 class="text-base font-semibold">Kurze Tour im Portal</h2>

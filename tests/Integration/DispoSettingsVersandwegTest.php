@@ -349,6 +349,55 @@ class DispoSettingsVersandwegTest extends TestCase
         $this->assertStringContainsString('Wer sie schon gesehen hat, findet sie im Profil unter „Kurze Tour ansehen“.', self::rendere('mitarbeiter'));
     }
 
+    /** Sebastian 17.12.2026: Hauptschalter „Alle aktiven Mitarbeiter nutzen das neue Portal“ — Vorgabe aus, geschuetzt, nur Freigeber. */
+    public function test_portal_neu_fuer_alle_schalter_wird_gespeichert_geladen_und_ist_geschuetzt(): void
+    {
+        $k = \Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING;
+        self::einstellungen();
+        $c = self::komponente('anna@rg.de', ['portalTourFuerAlle' => '1']);
+        $c->save();
+        $this->assertFalse((bool) self::frisch()->getSetting($k), 'Standard: aus, hängt nicht am Tour-Schalter');
+
+        $c = self::komponente('anna@rg.de', ['portalNeuFuerAlle' => '1']);
+        $c->save();
+        $this->assertTrue(self::frisch()->getSetting($k));
+        $this->assertFalse((bool) self::frisch()->getSetting(\Platform\Recruiting\Services\PortalTour::SETTING_ALLE), 'schaltet die Tour nicht mit');
+
+        $neu = self::komponente('anna@rg.de');
+        $neu->mount();
+        $this->assertSame('1', $neu->portalNeuFuerAlle);
+
+        $c = self::komponente('anna@rg.de', ['portalNeuFuerAlle' => '']);
+        $c->save();
+        $this->assertFalse((bool) self::frisch()->getSetting($k), 'lässt sich wieder ausschalten');
+
+        $this->assertContains($k, \Platform\Recruiting\Livewire\Applicant\ApplicantSettingsModal::gesperrteSchluessel([]));
+    }
+
+    public function test_portal_neu_fuer_alle_nur_der_freigeber_schaltet(): void
+    {
+        $k = \Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING;
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de']);
+        $c = self::komponente('anna@rg.de', ['portalNeuFuerAlle' => '1']);
+        $c->save();
+        $this->assertFalse((bool) self::frisch()->getSetting($k));
+        $this->assertSame('', $c->portalNeuFuerAlle);
+    }
+
+    public function test_portal_neu_kasten_steht_nur_im_bereich_mitarbeiter_und_sagt_was_passiert(): void
+    {
+        self::einstellungen();
+        foreach (['alle' => true, 'mitarbeiter' => true, 'disposition' => false, 'zugriffe' => false] as $bereich => $da) {
+            $html = self::rendere($bereich);
+            $this->assertSame($da, str_contains($html, 'Neues Mitarbeiterportal für alle'), $bereich);
+            $this->assertSame($da, str_contains($html, 'wire:model="portalNeuFuerAlle"'), $bereich);
+        }
+        $html = self::rendere('mitarbeiter');
+        $this->assertStringContainsString('Wer heute noch im alten Portal ist, wird nach dem Einschalten innerhalb von zehn Minuten ebenfalls umgestellt.', $html);
+        $this->assertStringContainsString('Ausschalten stellt niemanden zurück.', $html);
+        $this->assertStringContainsString('Noch im alten Portal:', $html);
+    }
+
     public function test_auscheck_erinnerung_laeuft_alle_zehn_minuten(): void
     {
         $provider = file_get_contents(dirname(__DIR__, 2) . '/src/RecruitingServiceProvider.php');
