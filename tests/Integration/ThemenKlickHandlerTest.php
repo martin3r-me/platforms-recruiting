@@ -1010,6 +1010,80 @@ final class ThemenKlickHandlerTest extends TestCase
         $this->assertCount(1, $this->gesendet);
     }
 
+    // ---- Funde des Pruef-Laufs 17.12.2026
+
+    /** Gestern eine Frage an HR, unbeantwortet; heute neue Runde und „Link zum Portal“: die alte Frage darf nicht verschwinden. */
+    public function test_topic_portal_legt_eine_aeltere_unbeantwortete_frage_nicht_ab(): void
+    {
+        $this->portalAn();
+        $thread = $this->thread();
+        $this->nachricht($thread, 'inbound', -90000, body: 'Ich brauche dringend eine Arbeitsbescheinigung');
+        [, , $topic] = $this->gefragt('Hallo?', thread: $thread);
+
+        $this->assertSame('verarbeitet:topic_portal', $this->handler()->beiEingang($this->kanal, $thread, $this->klick($thread, 'topic_portal')));
+
+        $this->assertCount(1, $this->gesendet, 'der Link kommt trotzdem');
+        $this->assertSame(0, RecConversationHandled::query()->count());
+        $this->assertNull($topic->fresh()->topic, 'der Chat bleibt wie er war bei HR');
+    }
+
+    /** Zwischen Frage und Klick noch etwas getippt (z. B. eine Krankmeldung): das muss HR sehen. */
+    public function test_topic_portal_legt_spaeter_getipptes_nicht_ab(): void
+    {
+        $this->portalAn();
+        [$thread, , $topic] = $this->gefragt();
+        $this->nachricht($thread, 'inbound', -100, body: 'Ich bin krank und kann morgen nicht arbeiten');
+
+        $this->assertSame('verarbeitet:topic_portal', $this->handler()->beiEingang($this->kanal, $thread, $this->klick($thread, 'topic_portal')));
+
+        $this->assertCount(1, $this->gesendet);
+        $this->assertSame(0, RecConversationHandled::query()->count());
+        $this->assertNull($topic->fresh()->topic);
+    }
+
+    /** Ein zweiter Tipp schickt den Link noch einmal und laesst den Chat erledigt — sonst stuende er wegen des Klicks wieder ungelesen bei HR. */
+    public function test_zweiter_tipp_auf_den_portal_punkt_haelt_den_chat_erledigt(): void
+    {
+        $this->portalAn();
+        [$thread] = $this->gefragt();
+        $this->handler()->beiEingang($this->kanal, $thread, $this->klick($thread, 'topic_portal', -50));
+        $zweiter = $this->klick($thread, 'topic_portal', -5);
+
+        $this->assertSame('verarbeitet:topic_portal', $this->handler()->beiEingang($this->kanal, $thread, $zweiter));
+
+        $this->assertCount(2, $this->gesendet);
+        $h = RecConversationHandled::query()->sole();
+        $this->assertSame($zweiter->sent_at->format('Y-m-d H:i:s'), $h->handled_at->format('Y-m-d H:i:s'));
+        $this->assertSame(RecConversationHandled::REASON_PORTAL_LINK, $h->handled_reason);
+    }
+
+    public function test_zweiter_tipp_nach_neu_getipptem_stempelt_nicht_neu(): void
+    {
+        $this->portalAn();
+        [$thread] = $this->gefragt();
+        $erster = $this->klick($thread, 'topic_portal', -50);
+        $this->handler()->beiEingang($this->kanal, $thread, $erster);
+        $this->nachricht($thread, 'inbound', -30, body: 'Ich habe noch eine Frage zum Vertrag');
+
+        $this->handler()->beiEingang($this->kanal, $thread, $this->klick($thread, 'topic_portal', -5));
+
+        $this->assertSame($erster->sent_at->format('Y-m-d H:i:s'), RecConversationHandled::query()->sole()->handled_at->format('Y-m-d H:i:s'));
+    }
+
+    /** Der echte Klick aus der Liste kommt als list_reply. */
+    public function test_topic_portal_als_listen_antwort(): void
+    {
+        $this->portalAn();
+        [$thread] = $this->gefragt();
+        $klick = $this->nachricht($thread, 'inbound', -5, body: 'Link zum Portal', payload: [
+            'type' => 'interactive',
+            'interactive' => ['type' => 'list_reply', 'list_reply' => ['id' => 'topic_portal', 'title' => 'Link zum Portal']],
+        ]);
+
+        $this->assertSame('verarbeitet:topic_portal', $this->handler()->beiEingang($this->kanal, $thread, $klick));
+        $this->assertSame(1, RecConversationHandled::query()->count());
+    }
+
     // ------------------------------------------------------------ HR / Allgemein
 
     public function test_topic_hr_setzt_nur_das_thema(): void

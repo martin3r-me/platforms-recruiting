@@ -253,8 +253,12 @@ Anliegen geklärt?“ — fast immer überflüssig, eine Antwort darauf wäre wi
 
 Entscheidungen des Bauers dazu:
 - Wer nach dem Link schreibt, bekommt die Auswahl sofort wieder, auch innerhalb der
-  Ruhezeit — außer HR hat inzwischen selbst geantwortet. Sonst landete ein „Danke“ als
-  ungelesene Nachricht bei HR.
+  Ruhezeit — außer HR hat seit der Frage selbst geantwortet, und nur bei eingeschaltetem
+  Schalter. Grund: wer doch ein Anliegen hat, wird so zu Dispo oder HR geleitet. (Die neue
+  Nachricht selbst steht dabei wie jede andere ungelesen bei HR, bis er gewählt hat.)
+- Erledigt wird der Chat nur, wenn außer der auslösenden Nachricht nichts Getipptes offen
+  ist (Prüf-Lauf 17.12.): keine ältere unbeantwortete Frage, nichts zwischen Frage und Klick.
+  Sonst kommt nur der Link.
 - Nur eine frische Frage (noch kein Thema gewählt) gilt durch den Link als erledigt. Hat der
   Mitarbeiter schon Disposition, Lohn oder HR gewählt, kommt nur der Link; Chat, Parken und
   Thema bleiben unverändert.

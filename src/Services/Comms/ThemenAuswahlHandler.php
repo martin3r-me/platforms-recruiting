@@ -110,7 +110,7 @@ final class ThemenAuswahlHandler
         //    bekommt die Auswahl sofort wieder (12/2026) — ausser HR hat inzwischen
         //    selbst geantwortet.
         if ($grund = $pruefe([
-            'letzte_aktivitaet_ts' => $this->nurPortalLinkSeither($thread, $message)
+            'letzte_aktivitaet_ts' => (bool) $settings->getSetting('comms_topic_portal_link', false) && $this->nurPortalLinkSeither($thread, $message)
                 ? null
                 : $this->letzteAktivitaetVor($thread, $message, PortalVorlagen::systemVorlagenNamen($settings)),
             'jetzt_ts' => ($message->sent_at ?? $message->created_at ?? Carbon::now())->getTimestamp(),
@@ -204,15 +204,18 @@ final class ThemenAuswahlHandler
 
     /**
      * Ist das juengste Anliegen dieses Threads ein geschickter Portal-Link, und
-     * hat seither kein Mensch von HR geantwortet?
+     * hat seit der Frage kein Mensch von HR geantwortet? (Seit der FRAGE, nicht
+     * seit dem Klick: antwortet HR, bevor der Mitarbeiter die offene Liste
+     * antippt, laeuft das Gespraech schon.)
      */
     private function nurPortalLinkSeither(CommsWhatsAppThread $thread, CommsWhatsAppMessage $message): bool
     {
         $juengste = RecConversationTopic::query()
             ->where('comms_whatsapp_thread_id', (int) $thread->id)
             ->orderByDesc('id')
-            ->first(['id', 'topic', 'chosen_at']);
-        if ($juengste === null || $juengste->topic !== RecConversationTopic::TOPIC_PORTAL || $juengste->chosen_at === null) {
+            ->first(['id', 'topic', 'asked_at', 'chosen_at']);
+        $seit = $juengste?->asked_at ?? $juengste?->chosen_at;
+        if ($juengste === null || $juengste->topic !== RecConversationTopic::TOPIC_PORTAL || $seit === null) {
             return false;
         }
 
@@ -221,7 +224,7 @@ final class ThemenAuswahlHandler
             ->where('id', '<', (int) $message->id)
             ->where('direction', 'outbound')
             ->where('is_auto_reply', false)
-            ->where(DB::raw('COALESCE(sent_at, created_at)'), '>', $juengste->chosen_at)
+            ->where(DB::raw('COALESCE(sent_at, created_at)'), '>', $seit)
             ->exists();
     }
 

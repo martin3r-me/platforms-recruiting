@@ -522,13 +522,58 @@ final class ThemenKlickHandler
         if ($r['status'] !== InteraktivSender::STATUS_SENT) {
             return $this->sendGescheitert('portal_link', $topic, $r);
         }
-        if ($topic->topic !== null) {
-            return 'verarbeitet:' . self::PORTAL_ID;
+        // Erledigt ist der Chat nur, wenn HR dadurch nichts entgeht (Pruef-Lauf
+        // 17.12.2026): ausser der Nachricht, die diese Frage ausgeloest hat, darf
+        // nichts Getipptes offen sein — keine aeltere unbeantwortete Frage, keine
+        // Krankmeldung zwischen Frage und Klick. Sonst kommt nur der Link.
+        $offen = $this->offenGetippteIds($thread, $message);
+        $frisch = $topic->topic === null;
+        $schonErledigt = $topic->topic === RecConversationTopic::TOPIC_PORTAL || $topic->state === RecConversationTopic::STATE_ROUTED;
+        if ($frisch && array_diff($offen, [(int) $topic->origin_message_id]) === []) {
+            $this->stempeln($thread, $message, RecConversationHandled::REASON_PORTAL_LINK);
+
+            return $this->themaSetzen($topic, RecConversationTopic::TOPIC_PORTAL, RecConversationTopic::STATE_CHOSEN, self::PORTAL_ID);
+        }
+        // Zweiter Tipp bzw. Tipp nach der Umleitung an die Dispo: der Klick selbst
+        // ist ein neuer Eingang und wuerde den erledigten Chat wieder oeffnen.
+        if ($schonErledigt && $offen === []) {
+            $this->stempeln($thread, $message, $topic->state === RecConversationTopic::STATE_ROUTED
+                ? RecConversationHandled::REASON_ROUTED_DISPO
+                : RecConversationHandled::REASON_PORTAL_LINK);
         }
 
-        $this->stempeln($thread, $message, RecConversationHandled::REASON_PORTAL_LINK);
+        return 'verarbeitet:' . self::PORTAL_ID;
+    }
 
-        return $this->themaSetzen($topic, RecConversationTopic::TOPIC_PORTAL, RecConversationTopic::STATE_CHOSEN, self::PORTAL_ID);
+    /**
+     * Getippte (Nicht-Klick-)Eingaenge vor dem Klick, die HR weder beantwortet
+     * noch abgelegt hat — dieselbe Grenze wie getippteEingaenge(), ohne Rueckfall.
+     *
+     * @return list<int>
+     */
+    private function offenGetippteIds(CommsWhatsAppThread $thread, CommsWhatsAppMessage $klick): array
+    {
+        $threadId = (int) $thread->id;
+        $letzteAntwortId = (int) CommsWhatsAppMessage::query()
+            ->where('comms_whatsapp_thread_id', $threadId)
+            ->where('direction', 'outbound')
+            ->where('is_auto_reply', false)
+            ->max('id');
+        $stempelAt = RecConversationHandled::query()
+            ->where('comms_whatsapp_thread_id', $threadId)
+            ->value('handled_at');
+
+        return CommsWhatsAppMessage::query()
+            ->where('comms_whatsapp_thread_id', $threadId)
+            ->where('direction', 'inbound')
+            ->where('id', '>', $letzteAntwortId)
+            ->where('id', '<', (int) $klick->id)
+            ->when($stempelAt !== null, fn ($q) => $q->where('sent_at', '>', $stempelAt))
+            ->orderBy('id')
+            ->get(['id', 'meta_payload'])
+            ->reject(fn (CommsWhatsAppMessage $m) => QuickReply::isQuickReply($m->meta_payload))
+            ->map(fn (CommsWhatsAppMessage $m) => (int) $m->id)
+            ->values()->all();
     }
 
     /** Wie QuickReplyStamper::stampIfQuickReply — Zeitpunkt des Klicks, ein neuer Eingang hebt ihn auf. */

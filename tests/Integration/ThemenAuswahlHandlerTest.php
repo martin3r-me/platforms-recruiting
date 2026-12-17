@@ -666,6 +666,7 @@ final class ThemenAuswahlHandlerTest extends TestCase
     /** Nach „Link zum Portal“ ist nichts besprochen: wer danach schreibt, bekommt die Auswahl sofort wieder. */
     public function test_nach_dem_portal_link_gilt_die_ruhezeit_nicht(): void
     {
+        $this->einstellungen(['comms_topic_enabled' => true, 'comms_topic_portal_link' => true]);
         $thread = $this->thread();
         $this->nachricht($thread, 'inbound', -600);
         $this->nachricht($thread, 'outbound', -590, autoReply: true);
@@ -680,8 +681,41 @@ final class ThemenAuswahlHandlerTest extends TestCase
         $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
     }
 
+    /** Schalter wieder aus: alles wie vor dem Punkt, auch bei alten Portal-Zeilen. */
+    public function test_ruhezeit_ausnahme_nur_bei_eingeschaltetem_portal_punkt(): void
+    {
+        $thread = $this->thread();
+        $this->nachricht($thread, 'inbound', -600);
+        RecConversationTopic::create([
+            'team_id' => self::TEAM, 'comms_whatsapp_thread_id' => (int) $thread->id,
+            'topic' => RecConversationTopic::TOPIC_PORTAL, 'state' => RecConversationTopic::STATE_CHOSEN,
+            'asked_at' => date('Y-m-d H:i:s', time() - 590), 'chosen_at' => date('Y-m-d H:i:s', time() - 500),
+        ]);
+        $msg = $this->nachricht($thread, 'inbound', -5);
+
+        $this->assertSame('uebersprungen:ruhezeit', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+    }
+
+    /** HR hat schon VOR dem Klick auf die offene Liste geantwortet: das Gespraech laeuft, kein Bot dazwischen. */
+    public function test_hr_antwort_zwischen_frage_und_portal_klick_zaehlt_als_gespraech(): void
+    {
+        $this->einstellungen(['comms_topic_enabled' => true, 'comms_topic_portal_link' => true]);
+        $thread = $this->thread();
+        $this->nachricht($thread, 'inbound', -600);
+        $this->nachricht($thread, 'outbound', -550);
+        RecConversationTopic::create([
+            'team_id' => self::TEAM, 'comms_whatsapp_thread_id' => (int) $thread->id,
+            'topic' => RecConversationTopic::TOPIC_PORTAL, 'state' => RecConversationTopic::STATE_CHOSEN,
+            'asked_at' => date('Y-m-d H:i:s', time() - 590), 'chosen_at' => date('Y-m-d H:i:s', time() - 500),
+        ]);
+        $msg = $this->nachricht($thread, 'inbound', -5);
+
+        $this->assertSame('uebersprungen:ruhezeit', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+    }
+
     public function test_hat_hr_nach_dem_portal_link_geantwortet_gilt_die_ruhezeit_wieder(): void
     {
+        $this->einstellungen(['comms_topic_enabled' => true, 'comms_topic_portal_link' => true]);
         $thread = $this->thread();
         $this->nachricht($thread, 'inbound', -600);
         RecConversationTopic::create([

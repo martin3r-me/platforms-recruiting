@@ -21,6 +21,7 @@ final class PortalZugang
         $zeile = DB::table('rec_employees')
             ->where('id', $employeeId)
             ->where('team_id', $teamId)
+            ->where('is_active', true)
             ->first(['id', 'rec_person_id', 'portal_v2_since', 'portal_token']);
         if ($zeile === null) {
             return null;
