@@ -233,6 +233,31 @@ class DispoSettingsVersandwegTest extends TestCase
         $this->assertStringContainsString('Ans Auschecken erinnern (Benachrichtigung)', $view);
     }
 
+    /** Markus 16.12.2026: Ende nachmelden — eigener Schalter, Vorgabe aus, im Modal vor Ueberschreiben geschuetzt. */
+    public function test_nachmelden_schalter_wird_gespeichert_geladen_und_bleibt_sonst_aus(): void
+    {
+        $k = \Platform\Recruiting\Services\Zeit\ZeitNachmelden::SETTING_AKTIV;
+        self::einstellungen();
+        $c = self::komponente('anna@rg.de', ['zeitStempelnAktiv' => '1', 'zeitAuscheckErinnerung' => '1']);
+        $c->save();
+        $this->assertFalse((bool) self::frisch()->getSetting($k), 'Standard: aus — auch wenn die Erinnerung an ist');
+
+        $c = self::komponente('anna@rg.de', ['zeitStempelnAktiv' => '1', 'zeitNachmelden' => '1']);
+        $c->save();
+        $this->assertTrue(self::frisch()->getSetting($k));
+        $this->assertFalse((bool) self::frisch()->getSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV), 'die Schalter haengen nicht aneinander');
+
+        $neu = self::komponente('anna@rg.de');
+        $neu->mount();
+        $this->assertSame('1', $neu->zeitNachmelden);
+
+        $this->assertContains($k, \Platform\Recruiting\Livewire\Applicant\ApplicantSettingsModal::gesperrteSchluessel([]));
+        $view = file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/settings.blade.php');
+        $this->assertStringContainsString('wire:model="zeitNachmelden"', $view);
+        $this->assertStringContainsString('Ende nachmelden nach dem Zeitfenster', $view);
+        $this->assertStringContainsString('Der Mitarbeiter meldet sein Ende, die Projektleitung gibt es frei.', $view);
+    }
+
     public function test_auscheck_erinnerung_laeuft_alle_zehn_minuten(): void
     {
         $provider = file_get_contents(dirname(__DIR__, 2) . '/src/RecruitingServiceProvider.php');

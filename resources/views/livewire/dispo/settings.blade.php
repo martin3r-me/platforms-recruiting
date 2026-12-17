@@ -330,6 +330,13 @@
                 <span class="block text-xs text-gray-500">Wer nach Schichtende noch eingecheckt ist, bekommt eine Benachrichtigung aufs Handy: 30 Minuten nach dem geplanten Ende und noch einmal eine Stunde, bevor das Auschecken nicht mehr geht. Es geht keine WhatsApp raus; wer Benachrichtigungen nicht eingeschaltet hat, bekommt nichts.</span>
             </span>
         </label>
+        <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" wire:model="zeitNachmelden" class="mt-0.5 rounded border-gray-300" {{ $zeitGesperrt ? 'disabled' : '' }}>
+            <span>
+                <span class="block font-medium text-gray-700">Ende nachmelden nach dem Zeitfenster</span>
+                <span class="block text-xs text-gray-500">Der Mitarbeiter meldet sein Ende, die Projektleitung gibt es frei. Hat jemand das Auschecken vergessen und das Zeitfenster ist vorbei, gibt er im Portal an, wann er aufgehört hat. Die Zeit zählt erst, wenn sie in der Veranstaltung übernommen oder selbst eingetragen wurde. Morgens um 8 Uhr geht dazu eine gebündelte Mail an die Adresse der Filiale (Reiter „Disposition“, Tabelle der Filialen, Spalte „E-Mail für Zeit-Meldungen“).</span>
+            </span>
+        </label>
         @if ($zeitGesperrt)
             <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
         @else

@@ -1,7 +1,7 @@
 ---
 titel: Zeiten einer Veranstaltung prüfen und abschließen
 bereich: Dispo
-stand: 2026-12-16
+stand: 2026-12-17
 seiten: [recruiting.dispo.events.show]
 ---
 
@@ -42,6 +42,22 @@ Mitarbeiter im neuen Portal checken am Einsatztag selbst ein und aus. Als Verant
 5. Auf **„Speichern“** klicken.
 
 > Mit **„Jetzt kommen“** und **„Jetzt gehen“** trägst du die Uhrzeit von diesem Moment ein. Für einen vergangenen Tag die Zeiten von Hand eintippen.
+
+## Dispo · Zeiten | Wenn ein Mitarbeiter sein Ende nachmeldet
+
+![Fenster „Zeit“ mit dem gelben Kasten „Ende vom Mitarbeiter nachgemeldet“](kasten-nachgemeldet.png)
+<!-- shot: manuell -->
+
+Hat jemand das Auschecken vergessen und das Zeitfenster ist vorbei, gibt er im Portal an, wann er aufgehört hat. Das ist nur eine Angabe. Du gibst sie frei.
+
+1. Über der Tabelle steht gelb, wie viele nachgemeldete Zeiten auf Freigabe warten.
+2. In der Spalte **„Stempel“** steht bei dem Mitarbeiter gelb **„Ende gemeldet“** mit der Uhrzeit.
+3. Auf den Eintrag klicken. Im Fenster steht, wann er gemeldet hat und welches Ende er angibt.
+4. Stimmt die Angabe: auf **„So übernehmen“** klicken.
+5. Stimmt sie nicht: oben selbst **Gehen** eintragen, Grund angeben und speichern.
+6. Danach die Zeit wie gewohnt auf **„Erledigt“** setzen.
+
+> Eine nachgemeldete Zeit zählt erst nach der Freigabe. Vorher gibt es dafür keinen Lohn und keinen Vorschuss.
 
 ## Dispo · Zeiten | Über dem Bedarf eingecheckt
 
@@ -101,6 +117,7 @@ Sind an dem Tag schon so viele Mitarbeiter eingecheckt, wie der Kunde bestellt h
 | --- | --- |
 | Einchecken im Portal | Ab 30 Minuten vor Schichtbeginn. |
 | Auschecken im Portal | Bis 4 Stunden nach dem geplanten Schichtende. Danach trägst du die Zeit nach. |
+| Ende nachmelden | Nach dem Zeitfenster kann der Mitarbeiter sein Ende im Portal melden, bis 7 Tage nach dem Einsatz. Es zählt erst nach deiner Freigabe. Morgens um 8 Uhr geht eine gebündelte Mail an die Adresse der Filiale. |
 | Rundung | Jede Zeit wird auf die nächste Viertelstunde gerundet. |
 | Pause nach Regel | Mehr als 6 Stunden anwesend: 30 Minuten. Mehr als 9 Stunden: 45 Minuten. Sonst keine. |
 | Über Bedarf | Gezählt wird gegen die bestellte Menge aus ZAS, je Veranstaltung und Tag. Fehlt die bestellte Menge, wird nicht nachgefragt. |
