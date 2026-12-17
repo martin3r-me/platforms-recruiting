@@ -30,7 +30,7 @@
                     if (window.rgPortalAppFang) { return; }
                     window.rgPortalAppFang = true;
                     window.addEventListener('beforeinstallprompt', function (e) {
-                        try { if (localStorage.getItem('rg-portal-app-karte') === 'weg') { return; } } catch (x) {}
+                        try { if (!window.rgAppPflichtAn && localStorage.getItem('rg-portal-app-karte') === 'weg') { return; } } catch (x) {}
                         e.preventDefault();
                         window.rgInstallNachfrage = e;
                         window.dispatchEvent(new Event('rg-install-bereit'));

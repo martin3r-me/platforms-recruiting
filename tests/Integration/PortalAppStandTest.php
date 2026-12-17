@@ -155,6 +155,19 @@ final class PortalAppStandTest extends TestCase
         $this->assertSame(1, DB::table('rec_portal_app_meldungen')->count());
     }
 
+    /** Prüf-Lauf 17.12.: ein ANDERER Grund kurz danach ist kein Doppel-Tipp — „kein eigenes Handy“ muss ankommen. */
+    public function test_anderer_grund_kurz_danach_wird_gespeichert(): void
+    {
+        $this->schalter(true);
+        $d = $this->dienst();
+        $this->assertTrue($d->weiterImBrowser(self::TEAM, 5, [5], 'anderes', 'iphone'));
+        Carbon::setTestNow('2026-12-18 10:00:20');
+        $this->assertTrue($d->weiterImBrowser(self::TEAM, 5, [5], 'kein_handy', 'iphone'));
+
+        $this->assertSame(2, DB::table('rec_portal_app_meldungen')->count());
+        $this->assertSame('frei', $d->fuer([5])['stand']);
+    }
+
     public function test_kein_handy_befreit_sofort(): void
     {
         $this->schalter(true);

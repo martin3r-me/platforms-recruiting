@@ -17,12 +17,12 @@ class PortalAppPflichtWiringTest extends TestCase
         return (string) file_get_contents(dirname(__DIR__, 2) . '/' . $rel);
     }
 
-    private function seite(bool $duzen = true, string $appPflicht = 'pflicht', bool $pushAktiv = true): string
+    private function seite(bool $duzen = true, string $appPflicht = 'pflicht', bool $pushAktiv = true, array $stempelZeilen = [], string $vapidPublic = 'BKtest'): string
     {
         $php = (new BladeCompiler(new Filesystem(), sys_get_temp_dir()))
             ->compileString($this->quelle('resources/views/livewire/public/_portal-app-pflicht.blade.php'));
         ob_start();
-        (static function () use ($php, $duzen, $appPflicht, $pushAktiv) {
+        (static function () use ($php, $duzen, $appPflicht, $pushAktiv, $stempelZeilen, $vapidPublic) {
             eval('?>' . $php);
         })();
 
@@ -83,7 +83,7 @@ class PortalAppPflichtWiringTest extends TestCase
     public function test_pflicht_nur_am_beruehrungsgeraet_ausserhalb_der_app(): void
     {
         $html = $this->seite();
-        $this->assertStringContainsString("get zeigePflicht() { return this.stand === 'pflicht' && this.beruehrung && !this.alsApp && !this.durch; }", $html);
+        $this->assertStringContainsString("get zeigePflicht() { return this.stand === 'pflicht' && !this.einsatz && this.beruehrung && !this.alsApp && !this.durch; }", $html);
         $this->assertStringContainsString("get zeigeHinweis() { return this.stand === 'hinweis' && this.beruehrung && !this.alsApp && !this.hinweisWeg; }", $html);
     }
 
@@ -95,10 +95,66 @@ class PortalAppPflichtWiringTest extends TestCase
         $this->assertStringContainsString('Später', $mit);
         $this->assertStringContainsString("new CustomEvent('rg-push-einschalten')", $mit);
         $this->assertStringContainsString('pushServer: true', $mit);
+        // Ohne öffentlichen Schlüssel kann die Karte nicht einschalten — dann auch keine Seite dazu.
+        $this->assertStringContainsString('pushServer: false', $this->seite(true, 'pflicht', true, [], ''));
 
         $ohne = $this->seite(true, 'pflicht', false);
         $this->assertStringContainsString('pushServer: false', $ohne);
         $this->assertStringNotContainsString('Wir sagen dir Bescheid, wenn es neue Einsätze gibt', $ohne);
+    }
+
+    /**
+     * Prüf-Lauf 17.12. (im Browser gemessen): x-show nimmt beim Einblenden das eigene display weg — ein
+     * Element mit x-show UND display:flex verliert Abstände und Zentrierung. Deshalb nie beides am selben Element.
+     */
+    public function test_kein_element_traegt_x_show_und_flex_zugleich(): void
+    {
+        $html = $this->seite();
+        preg_match_all('~<[a-z0-9]+\b[^>]*\bx-show="[^"]*"[^>]*>~', $html, $m);
+        $this->assertGreaterThan(10, count($m[0]));
+        foreach ($m[0] as $tag) {
+            $this->assertStringNotContainsString('display:flex', $tag, $tag);
+        }
+    }
+
+    /** Prüf-Lauf 17.12.: am Einsatztag liegt nichts über der Stempel-Kachel — einchecken geht vor. */
+    public function test_mit_stempel_zeile_kommt_die_pflicht_seite_nicht(): void
+    {
+        $this->assertStringContainsString('einsatz: false', $this->seite());
+        $this->assertStringContainsString('einsatz: true', $this->seite(true, 'pflicht', true, [['id' => 1]]));
+    }
+
+    /** Prüf-Lauf 17.12.: wer die Karte früher weggeklickt hat, bekommt bei Pflicht trotzdem den Ablage-Knopf. */
+    public function test_ablage_nachfrage_wird_bei_pflicht_auch_nach_wegklicken_aufgefangen(): void
+    {
+        $html = $this->seite();
+        $this->assertStringContainsString('window.rgAppPflichtAn = true;', $html);
+        $this->assertStringContainsString("window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.rgInstallNachfrage = e; this.nachfrage = e; });", $html);
+        $layout = $this->quelle('resources/views/layouts/portal.blade.php');
+        $this->assertStringContainsString("if (!window.rgAppPflichtAn && localStorage.getItem('rg-portal-app-karte') === 'weg') { return; }", $layout);
+        $karte = $this->quelle('resources/views/livewire/public/_portal-app-karte.blade.php');
+        $this->assertStringContainsString("window.addEventListener('beforeinstallprompt', (e) => { if (this.weg && !this.pflichtAn) { return; }", $karte);
+    }
+
+    /** Prüf-Lauf 17.12.: scheitert das Einschalten, bleibt die Seite stehen und sagt es. */
+    public function test_benachrichtigungs_seite_bleibt_bei_fehler_stehen(): void
+    {
+        $html = $this->seite();
+        $this->assertStringContainsString('Das hat nicht geklappt. Versuch es bitte noch einmal.', $html);
+        $this->assertStringContainsString("if (s === 'an' || s === 'abgelehnt') { this.pushSpaeter = true; }", $html);
+        $this->assertStringContainsString("if (s === 'fehler' || s === 'aus') { this.pushFehler = true; }", $html);
+        $this->assertSame(0, preg_match('~pushEinschalten\(\)\s*\{[^}]*pushSpaeter = true~', $html), 'nicht sofort wegblenden');
+    }
+
+    /** Prüf-Lauf 17.12.: „Benachrichtigungen an“ heißt gespeichertes Abo, nicht bloß erteilte Erlaubnis. */
+    public function test_an_wird_nur_mit_gespeichertem_abo_gemeldet(): void
+    {
+        $karte = $this->quelle('resources/views/livewire/public/_portal-app-karte.blade.php');
+        $this->assertStringNotContainsString("Notification.permission === 'granted' ? 'an'", $karte);
+        $this->assertStringContainsString(".then((meins) => { if (meins === true) { this.push = 'an'; } this.meldeStand(); })", $karte);
+        $this->assertSame(1, preg_match("~this\.push = 'aus';\s*this\.meldeStand\(\);\s*\} catch~", $karte), 'Ausschalten meldet');
+        $this->assertSame(1, preg_match("~\} catch \(e\) \{\s*this\.push = 'fehler';\s*this\.meldeStand\(\);~", $karte), 'Fehler beim Einschalten meldet');
+        $this->assertStringContainsString("var stand = s === 'an' ? 'an' : (s === 'abgelehnt' ? 'abgelehnt' : (s === 'aus' ? 'offen' : null));", $karte);
     }
 
     public function test_app_karte_laesst_bei_pflicht_den_ablage_teil_weg_und_hoert_auf_einschalten(): void
@@ -114,7 +170,7 @@ class PortalAppPflichtWiringTest extends TestCase
     {
         $melder = $this->quelle('resources/views/livewire/public/_portal-app-karte.blade.php');
         $this->assertStringContainsString('if (!alsApp) { return; }', $melder);
-        $this->assertStringContainsString('$wire.appStand(true, push)', $melder);
+        $this->assertStringContainsString('this.$wire.appStand(true, push)', $melder);
         $this->assertStringContainsString("window.addEventListener('rg-push-stand'", $melder);
     }
 }

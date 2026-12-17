@@ -69,7 +69,7 @@
             try {
                 this.nachfrage = window.rgInstallNachfrage || null;
                 window.addEventListener('rg-install-bereit', () => { this.nachfrage = window.rgInstallNachfrage || null; });
-                window.addEventListener('beforeinstallprompt', (e) => { if (this.weg) { return; } e.preventDefault(); window.rgInstallNachfrage = e; this.nachfrage = e; });
+                window.addEventListener('beforeinstallprompt', (e) => { if (this.weg && !this.pflichtAn) { return; } e.preventDefault(); window.rgInstallNachfrage = e; this.nachfrage = e; });
                 window.addEventListener('appinstalled', () => { this.nachfrage = null; window.rgInstallNachfrage = null; });
                 window.addEventListener('rg-push-einschalten', () => { this.einschalten(); });
             } catch (e) {}
@@ -82,7 +82,7 @@
                     navigator.serviceWorker.getRegistration('/recruiting/')
                         .then((r) => r ? r.pushManager.getSubscription() : null)
                         .then((a) => a ? this.$wire.pushAboStatus(a.endpoint) : false)
-                        .then((meins) => { if (meins === true) { this.push = 'an'; } })
+                        .then((meins) => { if (meins === true) { this.push = 'an'; } this.meldeStand(); })
                         .catch(() => {});
                 }
             } catch (e) {}
@@ -118,6 +118,7 @@
                 this.meldeStand();
             } catch (e) {
                 this.push = 'fehler';
+                this.meldeStand();
             }
         },
         meldeStand() {
@@ -133,6 +134,7 @@
                     await abo.unsubscribe();
                 }
                 this.push = 'aus';
+                this.meldeStand();
             } catch (e) {
                 this.push = 'fehler';
             }
@@ -198,18 +200,20 @@
             var alsApp = false;
             try { alsApp = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; } catch (e) {}
             if (!alsApp) { return; }
-            var push = '';
-            try {
-                if ('Notification' in window) {
-                    push = Notification.permission === 'granted' ? 'an' : (Notification.permission === 'denied' ? 'abgelehnt' : 'offen');
-                }
-            } catch (e) {}
-            try { this.$wire.appStand(true, push); } catch (e) {}
+            var erlaubnis = '';
+            try { if ('Notification' in window) { erlaubnis = Notification.permission; } } catch (e) {}
+            var gemeldet = false;
+            var melde = (push) => { gemeldet = true; try { this.$wire.appStand(true, push); } catch (e) {} };
             try {
                 window.addEventListener('rg-push-stand', (e) => {
                     var s = e && e.detail;
-                    if (s === 'an' || s === 'abgelehnt') { try { this.$wire.appStand(true, s); } catch (x) {} }
+                    var stand = s === 'an' ? 'an' : (s === 'abgelehnt' ? 'abgelehnt' : (s === 'aus' ? 'offen' : null));
+                    if (stand !== null) { melde(stand); }
                 });
             } catch (e) {}
+            // Erlaubnis erteilt heisst noch nicht „an“: das sagt erst die Karte, wenn das Abo bei uns gespeichert ist.
+            // Kommt von ihr nichts, wird nur gemeldet, DASS die App laeuft.
+            if (erlaubnis === 'granted') { setTimeout(() => { if (!gemeldet) { melde(''); } }, 5000); return; }
+            melde(erlaubnis === 'denied' ? 'abgelehnt' : (erlaubnis === 'default' ? 'offen' : ''));
         }
      }"></div>

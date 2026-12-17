@@ -380,6 +380,17 @@ kommt nur, wenn das Portal gerade als App läuft.
 - „Einschalten“ auf der Benachrichtigungs-Seite löst den vorhandenen Weg der App-Karte aus
   (Ereignis `rg-push-einschalten`); „Später“ gilt bis zum nächsten Laden.
 
+- Prüf-Lauf 17.12.2026 (kein kritischer Fund), danach geändert:
+  - Am Einsatztag (es gibt eine Stempel-Zeile) kommt die Pflicht-Seite nicht — einchecken geht vor.
+  - Wer die App-Karte früher weggeklickt hat, bekommt bei Pflicht trotzdem den Ablage-Knopf.
+  - „Benachrichtigungen an“ wird nur mit gespeichertem Abo gemeldet; Ausschalten meldet;
+    scheitert das Einschalten, bleibt die Seite stehen und sagt es.
+  - Flex nur über Klassen (x-show nimmt das eigene `display` weg).
+  - Doppel-Tipp gilt nur für denselben Grund.
+- Liegen gelassen (klein): Tour kann unter der Pflicht-Seite starten; Hinweis-Streifen lässt
+  sich während der Tour nicht wegklicken; Übersicht zählt über `person_key` gepaarte
+  Anstellungen ohne `rec_person_id` doppelt; iPad liest „iPhone“/„Handy“.
+
 ## 9. Protokoll
 
 - Zeit: Nachmeldung, Übernahme und Ersetzen stehen im Zeit-Verlauf.

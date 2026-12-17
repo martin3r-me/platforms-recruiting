@@ -124,6 +124,7 @@ class PortalAppStand
             $ids = array_values(array_unique([$employeeId, ...array_map('intval', $employeeIds)]));
             $eben = DB::table('rec_portal_app_meldungen')
                 ->whereIn('rec_employee_id', $ids)
+                ->where('grund', $grund)
                 ->where('created_at', '>', $jetzt->copy()->subSeconds(self::DOPPELT_SEKUNDEN))
                 ->exists();
             if ($eben) {

@@ -11,6 +11,7 @@
     Niemand steht vor verschlossenem Portal: „Geht bei mir nicht“ → Grund → Hilfe → „Trotzdem weiter
     im Browser“ laesst fuer diesen Besuch durch (nur im Speicher der Seite, weg beim Neuladen) und wird
     gespeichert; nach dem dritten Mal oder bei „kein eigenes Handy“ kommt die Seite nicht mehr.
+    Am Einsatztag (es gibt eine Stempel-Zeile) kommt die Pflicht-Seite nicht: einchecken geht vor.
     Die Seite ist im Browser umgehbar — bekannt und fuer den Zweck in Ordnung.
 
     Objekt im x-data selbst (Morph, wie App-Karte). Jeder Zugriff in try/catch; ohne Alpine bleibt
@@ -42,14 +43,21 @@
     foreach (\Platform\Recruiting\Support\PortalAppRegel::GRUENDE as $apCode => $apTexte) {
         $apGruende[$apCode] = $apTexte[$duzen ? 'du' : 'sie'];
     }
-    $apSeite = 'position:fixed;inset:0;z-index:60;background:var(--bg, #f6f5f2);overflow-y:auto;display:flex;align-items:flex-start;justify-content:center;padding:28px 17px';
+    $apSeite = 'position:fixed;inset:0;z-index:60;background:var(--bg, #f6f5f2);overflow-y:auto;align-items:flex-start;justify-content:center;padding:28px 17px';
     $apListe = 'margin:0;padding-left:20px;color:var(--ink-2);font-size:15px;line-height:1.8';
 @endphp
+
+{{-- Flex nur über Klassen: x-show nimmt beim Einblenden ein eigenes display am Element weg (Prüf-Lauf 17.12.). --}}
+<style>
+    .rg-ap-zeile { display: flex; }
+    .rg-ap-spalte { display: flex; flex-direction: column; }
+</style>
 
 <div x-cloak
      x-data="{
         stand: '{{ in_array($appPflicht, ['pflicht', 'hinweis', 'frei'], true) ? $appPflicht : 'frei' }}',
-        pushServer: {{ $pushAktiv ? 'true' : 'false' }},
+        pushServer: {{ $pushAktiv && ($vapidPublic ?? '') !== '' ? 'true' : 'false' }},
+        einsatz: {{ ($stempelZeilen ?? []) !== [] ? 'true' : 'false' }},
         alsApp: false,
         ios: false,
         android: false,
@@ -62,7 +70,9 @@
         grund: '',
         pushOffen: false,
         pushSpaeter: false,
+        pushFehler: false,
         init() {
+            window.rgAppPflichtAn = true;
             try { this.alsApp = window.matchMedia('(display-mode: standalone)').matches || window.navigator.standalone === true; } catch (e) {}
             try {
                 var ua = navigator.userAgent || '';
@@ -74,7 +84,13 @@
             try {
                 this.nachfrage = window.rgInstallNachfrage || null;
                 window.addEventListener('rg-install-bereit', () => { this.nachfrage = window.rgInstallNachfrage || null; });
+                window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); window.rgInstallNachfrage = e; this.nachfrage = e; });
                 window.addEventListener('appinstalled', () => { this.nachfrage = null; this.durch = true; });
+                window.addEventListener('rg-push-stand', (e) => {
+                    var s = e && e.detail;
+                    if (s === 'an' || s === 'abgelehnt') { this.pushSpaeter = true; }
+                    if (s === 'fehler' || s === 'aus') { this.pushFehler = true; }
+                });
             } catch (e) {}
             try {
                 this.pushOffen = this.pushServer && ('serviceWorker' in navigator) && ('PushManager' in window)
@@ -82,7 +98,7 @@
             } catch (e) { this.pushOffen = false; }
         },
         get geraet() { return this.ios ? 'iphone' : (this.android ? 'android' : 'sonstiges'); },
-        get zeigePflicht() { return this.stand === 'pflicht' && this.beruehrung && !this.alsApp && !this.durch; },
+        get zeigePflicht() { return this.stand === 'pflicht' && !this.einsatz && this.beruehrung && !this.alsApp && !this.durch; },
         get zeigeHinweis() { return this.stand === 'hinweis' && this.beruehrung && !this.alsApp && !this.hinweisWeg; },
         get zeigePush() { return this.alsApp && this.pushOffen && !this.pushSpaeter; },
         async ablegen() {
@@ -98,22 +114,22 @@
             try { this.$wire.appGehtNicht(this.grund, this.geraet); } catch (e) {}
         },
         pushEinschalten() {
-            try { window.dispatchEvent(new CustomEvent('rg-push-einschalten')); } catch (e) {}
-            this.pushSpaeter = true;
+            this.pushFehler = false;
+            try { window.dispatchEvent(new CustomEvent('rg-push-einschalten')); } catch (e) { this.pushFehler = true; }
         }
      }">
 
     {{-- Schmaler Hinweis: hat die App schon, ist aber gerade im Browser (z. B. ueber einen WhatsApp-Link). --}}
-    <div x-show="zeigeHinweis" style="position:fixed;top:0;left:0;right:0;z-index:30;background:var(--surface, #fff);border-bottom:1px solid var(--line, #e4e2dc);padding:9px 14px;display:flex;align-items:center;gap:11px;font-size:13px;color:var(--ink-2)">
+    <div x-show="zeigeHinweis" class="rg-ap-zeile" style="position:fixed;top:0;left:0;right:0;z-index:30;background:var(--surface, #fff);border-bottom:1px solid var(--line, #e4e2dc);padding:9px 14px;align-items:center;gap:11px;font-size:13px;color:var(--ink-2)">
         <span style="flex:1">{{ $apHinweis }}</span>
         <button type="button" aria-label="Hinweis ausblenden" @click="hinweisWeg = true" style="border:0;background:transparent;font-size:20px;line-height:1;color:var(--ink-3);padding:2px 6px">×</button>
     </div>
 
     {{-- Pflicht-Seite: liegt ueber dem ganzen Portal. --}}
-    <div x-show="zeigePflicht" role="dialog" aria-modal="true" aria-label="{{ $apTitel }}" style="{{ $apSeite }}">
+    <div x-show="zeigePflicht" role="dialog" aria-modal="true" aria-label="{{ $apTitel }}" class="rg-ap-zeile" style="{{ $apSeite }}">
         <div class="card kachel" style="width:100%;max-width:440px">
 
-            <div x-show="schritt === 'start'" style="display:flex;flex-direction:column;gap:13px">
+            <div x-show="schritt === 'start'" class="rg-ap-spalte" style="gap:13px">
                 <h3 style="margin:0;font-size:19px">{{ $apTitel }}</h3>
                 <p>{{ $apWarum }}</p>
 
@@ -124,7 +140,7 @@
                     <button type="button" class="btn primary" @click="ablegen()">Jetzt als App ablegen</button>
                 </div>
 
-                <div x-show="nachfrage === null && ios" style="display:flex;flex-direction:column;gap:7px">
+                <div x-show="nachfrage === null && ios" class="rg-ap-spalte" style="gap:7px">
                     <p style="font-weight:600;color:var(--ink)">{{ $duzen ? 'So geht es auf deinem iPhone:' : 'So geht es auf Ihrem iPhone:' }}</p>
                     <ol style="{{ $apListe }}">
                         <li>
@@ -139,7 +155,7 @@
                     </ol>
                 </div>
 
-                <div x-show="nachfrage === null && !ios" style="display:flex;flex-direction:column;gap:7px">
+                <div x-show="nachfrage === null && !ios" class="rg-ap-spalte" style="gap:7px">
                     <p style="font-weight:600;color:var(--ink)">{{ $duzen ? 'So geht es auf deinem Handy:' : 'So geht es auf Ihrem Handy:' }}</p>
                     <ol style="{{ $apListe }}">
                         <?php foreach ($apAndroid as $apZeile): ?>
@@ -151,7 +167,7 @@
                 <button type="button" class="btn" @click="schritt = 'gruende'">Geht bei mir nicht</button>
             </div>
 
-            <div x-show="schritt === 'gruende'" style="display:flex;flex-direction:column;gap:11px">
+            <div x-show="schritt === 'gruende'" class="rg-ap-spalte" style="gap:11px">
                 <h3 style="margin:0;font-size:19px">{{ $apGrundFrage }}</h3>
                 <?php foreach ($apGruende as $apCode => $apText): ?>
                     <button type="button" class="btn" style="text-align:left" @click="waehle('{{ $apCode }}')">{{ $apText }}</button>
@@ -159,11 +175,11 @@
                 <button type="button" class="btn" style="border:0;background:transparent;color:var(--ink-3)" @click="schritt = 'start'">Zurück</button>
             </div>
 
-            <div x-show="schritt === 'hilfe'" style="display:flex;flex-direction:column;gap:13px">
+            <div x-show="schritt === 'hilfe'" class="rg-ap-spalte" style="gap:13px">
                 <h3 style="margin:0;font-size:19px" x-text="({{ \Illuminate\Support\Js::from($apGruende) }})[grund] || ''"></h3>
 
-                <div x-show="grund === 'finde_nicht' || grund === 'gibt_es_nicht'" style="display:flex;flex-direction:column;gap:9px">
-                    <div x-show="ios" style="display:flex;flex-direction:column;gap:7px">
+                <div x-show="grund === 'finde_nicht' || grund === 'gibt_es_nicht'" class="rg-ap-spalte" style="gap:9px">
+                    <div x-show="ios" class="rg-ap-spalte" style="gap:7px">
                         <p>{{ $apSafari }}</p>
                         <ol style="{{ $apListe }}">
                             <li>{{ $duzen ? 'Das Teilen-Symbol ist ein Viereck mit einem Pfeil nach oben. Es steht unten in der Mitte oder oben rechts.' : 'Das Teilen-Symbol ist ein Viereck mit einem Pfeil nach oben. Es steht unten in der Mitte oder oben rechts.' }}</li>
@@ -171,7 +187,7 @@
                             <li>{{ $duzen ? 'Tippe oben rechts auf „Hinzufügen“.' : 'Tippen Sie oben rechts auf „Hinzufügen“.' }}</li>
                         </ol>
                     </div>
-                    <div x-show="!ios" style="display:flex;flex-direction:column;gap:7px">
+                    <div x-show="!ios" class="rg-ap-spalte" style="gap:7px">
                         <p>{{ $apChrome }}</p>
                         <ol style="{{ $apListe }}">
                             <?php foreach ($apAndroid as $apZeile): ?>
@@ -192,10 +208,11 @@
 
     {{-- Zweite Seite: laeuft als App, Benachrichtigungen weder erlaubt noch abgelehnt. --}}
     @if ($pushAktiv)
-        <div x-show="zeigePush" role="dialog" aria-modal="true" aria-label="Benachrichtigungen einschalten" style="{{ $apSeite }}">
+        <div x-show="zeigePush" role="dialog" aria-modal="true" aria-label="Benachrichtigungen einschalten" class="rg-ap-zeile" style="{{ $apSeite }}">
             <div class="card kachel" style="width:100%;max-width:440px;gap:13px">
                 <h3 style="margin:0;font-size:19px">Benachrichtigungen einschalten</h3>
                 <p>{{ $apPushText }}</p>
+                <p class="klein" x-show="pushFehler">{{ $duzen ? 'Das hat nicht geklappt. Versuch es bitte noch einmal.' : 'Das hat nicht geklappt. Versuchen Sie es bitte noch einmal.' }}</p>
                 <button type="button" class="btn primary" @click="pushEinschalten()">Einschalten</button>
                 <button type="button" class="btn" style="border:0;background:transparent;color:var(--ink-3)" @click="pushSpaeter = true">Später</button>
             </div>
