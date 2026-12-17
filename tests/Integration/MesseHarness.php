@@ -173,15 +173,19 @@ trait MesseHarness
     private function rendere(string $blade, object $komponente, array $daten = []): string
     {
         $wurzel = dirname(__DIR__, 2) . '/resources/views/';
-        $blade = (string) preg_replace_callback(
+        do {
+            $blade = (string) preg_replace_callback(
             "/@include\('recruiting::([\w.\-]+)'(?:\s*,\s*(\[[^\n]*\]))?\)/",
             function (array $m) use ($wurzel) {
                 $inhalt = (string) file_get_contents($wurzel . str_replace('.', '/', $m[1]) . '.blade.php');
 
                 return (isset($m[2]) ? '<?php extract(' . $m[2] . '); ?>' : '') . $inhalt;
             },
-            $blade
-        );
+            $blade,
+            -1,
+            $ersetzt
+            );
+        } while ($ersetzt > 0);
         $blade = (string) preg_replace('#<(/?)x-[\w.:-]+#', '<$1div', $blade);
         $blade = (string) preg_replace('/@svg\([^)]*\)/', '', $blade);
 

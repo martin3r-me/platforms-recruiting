@@ -22,6 +22,7 @@ class RecInterviewType extends Model
         'description',
         'sort_order',
         'is_active',
+        'als_zeitslots',
         'team_id',
         'created_by_user_id',
         'owned_by_user_id',
@@ -30,6 +31,7 @@ class RecInterviewType extends Model
     protected $casts = [
         'sort_order' => 'integer',
         'is_active' => 'boolean',
+        'als_zeitslots' => 'boolean',
     ];
 
     protected static function booted(): void

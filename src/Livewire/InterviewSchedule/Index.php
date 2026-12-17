@@ -13,6 +13,8 @@ use Platform\Recruiting\Models\RecPosting;
 
 class Index extends Component
 {
+    use WithSlotAnlage;
+
     public $search = '';
     public $filterType = '';
     public $filterPosition = '';

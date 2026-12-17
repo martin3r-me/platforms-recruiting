@@ -20,6 +20,32 @@ use Platform\Recruiting\Services\WaitlistRearmService;
  */
 class RecInterviewWaitlistObserver
 {
+    /** @var list<int>|null gesammelte Termine waehrend gebuendelt(), sonst null */
+    private static ?array $gesammelt = null;
+
+    /**
+     * Viele Termine in einem Rutsch anlegen, die Warteliste aber nur EINMAL
+     * anstossen. Orts-Wartende bekommen ohnehin nur eine Nachricht; ein Lauf je
+     * Termin braechte nichts ausser — bei jemandem ohne erreichbare Nummer —
+     * demselben Fehlversuch mal vierzig. Genommen wird der SPAETESTE Termin: der
+     * Job steigt aus, wenn sein Termin in unter 24 Stunden liegt oder schon voll
+     * ist.
+     */
+    public static function gebuendelt(callable $anlegen): void
+    {
+        self::$gesammelt = [];
+        try {
+            $anlegen();
+            $ids = self::$gesammelt;
+        } finally {
+            self::$gesammelt = null;
+        }
+
+        if ($ids !== []) {
+            self::safelyRun(fn () => NotifyWaitlistForInterview::dispatch(end($ids)), 'rec_interview.gebuendelt.waitlist', end($ids));
+        }
+    }
+
     public static function register(): void
     {
         RecInterview::saved(static function (RecInterview $interview): void {
@@ -41,6 +67,11 @@ class RecInterviewWaitlistObserver
                     || $interview->wasChanged(['is_active', 'status', 'starts_at', 'max_participants']);
 
                 if (!$relevantChange) {
+                    return;
+                }
+
+                if (self::$gesammelt !== null) {
+                    self::$gesammelt[] = $interview->id;
                     return;
                 }
 

@@ -121,6 +121,12 @@
         <div class="space-y-4">
             <x-ui-input-text name="name" label="Name *" wire:model="name" required />
             <x-ui-input-select name="genus" label="Artikel (für Bewerber-Texte)" :options="$genusOptions" :nullable="true" nullLabel='— nicht gesetzt (Fallback „Termin") —' wire:model="genus" />
+            <label class="flex cursor-pointer items-start gap-2 text-sm text-[var(--ui-secondary)]">
+                <input type="checkbox" wire:model="als_zeitslots" class="mt-0.5 rounded border-gray-300">
+                <span>Bewerber wählen erst den Tag, dann die Uhrzeit
+                    <span class="block text-xs text-[var(--ui-muted)]">Für kurze Einzelgespräche. Ohne Haken erscheint jeder Termin als eigene Karte, wie bei Schulungen.</span>
+                </span>
+            </label>
             <x-ui-input-text name="code" label="Code" wire:model="code" />
             <x-ui-input-textarea name="description" label="Beschreibung" wire:model="description" />
             <div class="grid grid-cols-2 gap-4">
@@ -141,6 +147,12 @@
         <div class="space-y-4">
             <x-ui-input-text name="name" label="Name *" wire:model="name" required />
             <x-ui-input-select name="genus" label="Artikel (für Bewerber-Texte)" :options="$genusOptions" :nullable="true" nullLabel='— nicht gesetzt (Fallback „Termin") —' wire:model="genus" />
+            <label class="flex cursor-pointer items-start gap-2 text-sm text-[var(--ui-secondary)]">
+                <input type="checkbox" wire:model="als_zeitslots" class="mt-0.5 rounded border-gray-300">
+                <span>Bewerber wählen erst den Tag, dann die Uhrzeit
+                    <span class="block text-xs text-[var(--ui-muted)]">Für kurze Einzelgespräche. Ohne Haken erscheint jeder Termin als eigene Karte, wie bei Schulungen.</span>
+                </span>
+            </label>
             <x-ui-input-text name="code" label="Code" wire:model="code" />
             <x-ui-input-textarea name="description" label="Beschreibung" wire:model="description" />
             <div class="grid grid-cols-2 gap-4">

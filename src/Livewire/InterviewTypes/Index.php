@@ -18,6 +18,7 @@ class Index extends Component
     public $description = '';
     public $sort_order = 0;
     public $is_active = true;
+    public $als_zeitslots = false;
 
     protected $rules = [
         'name' => 'required|string|max:255',
@@ -26,6 +27,7 @@ class Index extends Component
         'description' => 'nullable|string',
         'sort_order' => 'integer|min:0',
         'is_active' => 'boolean',
+        'als_zeitslots' => 'boolean',
     ];
 
     public function render()
@@ -60,6 +62,7 @@ class Index extends Component
         $this->description = $m->description;
         $this->sort_order = $m->sort_order;
         $this->is_active = $m->is_active;
+        $this->als_zeitslots = (bool) $m->als_zeitslots;
         $this->showEditModal = true;
     }
 
@@ -74,6 +77,7 @@ class Index extends Component
             'description' => $this->description,
             'sort_order' => $this->sort_order,
             'is_active' => $this->is_active,
+            'als_zeitslots' => (bool) $this->als_zeitslots,
             'team_id' => auth()->user()->currentTeam->id,
         ];
 
@@ -120,5 +124,6 @@ class Index extends Component
         $this->description = '';
         $this->sort_order = 0;
         $this->is_active = true;
+        $this->als_zeitslots = false;
     }
 }
