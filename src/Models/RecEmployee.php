@@ -238,14 +238,14 @@ class RecEmployee extends Model
         // Hauptschalter „Alle Mitarbeiter im neuen Portal“ (17.12.2026): eine neue
         // Anstellung startet sofort im neuen Portal (Anlage aus der Bewerbung und
         // ZAS-Neuanlage). Geschrieben wird im Dienst ueber den Query-Builder; hier
-        // wird nur der Wert im Speicher nachgezogen, ohne ihn als geaendert zu
-        // melden (sonst schriebe das naechste save() ihn per Eloquent). Wirft nie.
+        // wird nur der Wert im Speicher nachgezogen. Als geaendert gilt er danach
+        // nicht: Eloquent gleicht nach `created` ohnehin ab (finishSave), das
+        // naechste save() schreibt ihn also nicht per Eloquent. Wirft nie.
         static::created(function (self $model) {
             try {
                 $seit = app(\Platform\Recruiting\Services\PortalNeuFuerAlle::class)->fuerNeue($model);
                 if ($seit !== null) {
                     $model->setAttribute('portal_v2_since', $seit);
-                    $model->syncOriginalAttribute('portal_v2_since');
                 }
             } catch (\Throwable) {
                 // die Anlage haengt nie am Portal-Schalter; der Nachzug holt es nach

@@ -249,6 +249,26 @@ final class PortalNeuFuerAlleTest extends TestCase
         $this->assertNull($this->seit($id), 'ohne Nachweise auch kein Stempel — beides oder nichts');
     }
 
+    public function test_scheitert_der_stempel_bleibt_auch_kein_nachweis_zurueck(): void
+    {
+        // Eigener Savepoint: erst die Nachweise, dann der Stempel. Scheitert der Stempel, darf die Transaktion
+        // des Aufrufers keinen halben Stand festschreiben (Nachweis da, aber altes Portal).
+        [$foto] = ProofTypes::legacyFileColumns('selfie');
+        DB::connection()->beforeExecuting(function (string $sql) {
+            if (str_contains($sql, 'update "rec_employees" set "portal_v2_since"')) {
+                throw new \RuntimeException('Stempel scheitert');
+            }
+        });
+
+        $id = DB::transaction(function () use ($foto) {
+            return (int) RecEmployee::create(['team_id' => 3, 'first_name' => 'Erika', 'last_name' => 'Muster', 'is_active' => true, $foto => 601])->id;
+        });
+
+        $this->assertSame(1, DB::table('rec_employees')->where('id', $id)->count(), 'die Anlage steht');
+        $this->assertNull($this->seit($id));
+        $this->assertSame(0, DB::table('rec_employee_proofs')->count(), 'kein Nachweis ohne Stempel');
+    }
+
     // ---------------------------------------------------------------- Nachzug
 
     public function test_nachzug_stellt_aktive_im_alten_portal_um_und_nur_die(): void
@@ -291,6 +311,17 @@ final class PortalNeuFuerAlleTest extends TestCase
         $this->assertSame([$aktiv, $inaktiv], $e['umgestellt']);
         $this->assertNotNull($this->seit($inaktiv));
         $this->assertNull($this->seit($anderer));
+    }
+
+    public function test_anstellung_derselben_person_in_einem_anderen_team_zieht_nicht_mit(): void
+    {
+        $aktiv = $this->zeile(['rec_person_id' => 77]);
+        $fremd = $this->zeile(['rec_person_id' => 77, 'team_id' => 9]);
+
+        $e = $this->dienst()->nachziehen();
+
+        $this->assertSame([$aktiv], $e['umgestellt']);
+        $this->assertNull($this->seit($fremd), 'der Schalter gilt nur für das eigene Team');
     }
 
     public function test_nachzug_nimmt_zweifelsfaelle_nicht_mit_und_nennt_sie(): void
