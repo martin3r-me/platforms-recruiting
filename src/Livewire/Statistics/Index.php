@@ -8,6 +8,7 @@ use Illuminate\Support\Str;
 use Livewire\Attributes\Computed;
 use Livewire\Attributes\Locked;
 use Livewire\Component;
+use Platform\Core\Models\CoreLookupValue;
 use Platform\Recruiting\Jobs\SendNewDatesCampaign;
 use Platform\Recruiting\Jobs\SendNoAssignmentCampaign;
 use Platform\Recruiting\Models\RecApplicant;
@@ -20,6 +21,7 @@ use Platform\Recruiting\Models\RecPhaseTransition;
 use Platform\Recruiting\Models\RecPosition;
 use Platform\Recruiting\Models\RecPosting;
 use Platform\Recruiting\Models\RecSourcePlatform;
+use Platform\Recruiting\Services\Campaign\CampaignMerkmale;
 use Platform\Recruiting\Services\Campaign\NewDatesCampaignRecipients;
 use Platform\Recruiting\Services\Campaign\NoAssignmentCampaignRecipients;
 use Platform\Recruiting\Services\Campaign\NoAssignmentCampaignSender;
@@ -27,6 +29,7 @@ use Platform\Recruiting\Services\Statistics\CohortAssigner;
 use Platform\Recruiting\Services\Statistics\CohortViewModel;
 use Platform\Recruiting\Services\Statistics\EinsatzLookup;
 use Platform\Recruiting\Services\Statistics\TargetLight;
+use Platform\Recruiting\Support\CampaignFilter;
 use Platform\Recruiting\Support\CampaignSegment;
 use Platform\Recruiting\Support\CampaignTemplatePreview;
 use Platform\Recruiting\Support\EinsatzClarification;
@@ -332,6 +335,22 @@ class Index extends Component
      * 05.10.: die Pille hinterliess ihr „freie Termine"-Template in der Kachel).
      */
     public string $campaignTemplateMode = '';
+
+    /**
+     * Filter im Kampagnen-Fenster (Clara, 17.12.2026), Regeln in
+     * CampaignFilter. Kommt vom Client und wird bei jedem Lesen normalisiert.
+     */
+    public array $campaignFilter = CampaignFilter::DEFAULTS;
+
+    /**
+     * „Ohne Termin“ ueber ALLE Filialen — nur fuer den Wunschort-Filter: wer
+     * ueber die Koelner Anzeige kam und nach Duesseldorf will, steht nicht in
+     * $drillIds. Serverseitig in drill() gesetzt, deshalb gesperrt.
+     *
+     * @var list<int>
+     */
+    #[Locked]
+    public array $campaignPoolIds = [];
     /** @var array<int,bool> applicant_id => angehakt */
     public array $campaignSelection = [];
     public ?int $campaignTemplateA = null;
@@ -361,6 +380,8 @@ class Index extends Component
         $this->drillHasSet = false;
         $this->campaignAnlassInterviewId = null;
         $this->campaignAnlassPostingId = null;
+        $this->campaignPoolIds = [];
+        $this->campaignFilter = CampaignFilter::DEFAULTS;
         $this->campaignSelection = [];
         $this->campaignUuid = null;
         $this->campaignError = '';
@@ -2692,14 +2713,16 @@ class Index extends Component
         $this->campaignAnlassPostingId = ($spec['scope'] ?? null) === 'posting_type'
             ? self::intOrNull($spec['posting'] ?? null)
             : null;
+        $this->campaignFilter = CampaignFilter::DEFAULTS;
+        $this->campaignPoolIds = ($spec['scope'] ?? null) === 'type_all'
+            ? self::campaignPoolFrom($this->cohort['termin_rows'], $this->activityFilter ?: null, $this->postingStatusFilter !== 'alle')
+            : [];
         $this->campaignSelection = [];
         $this->campaignUuid = null;
         $this->campaignError = '';
         if ($this->campaignEnabled()) {
             // Vorauswahl aus der Segmentregel; Template-Defaults aus den Settings.
-            foreach ($this->campaignRows as $id => $row) {
-                $this->campaignSelection[$id] = $row['checked'];
-            }
+            $this->primeCampaignSelection();
             $settings = RecApplicantSettings::getOrCreateForTeam($this->teamId());
             $this->campaignTemplateA = $this->campaignTemplateA ?: (int) ($settings->getSetting('campaign_form_wa_template_id') ?? 0) ?: null;
             // „Schulung voll": eigenes Template „freie Termine" (Kunde 05.10.),
@@ -2809,9 +2832,102 @@ class Index extends Component
             return [];
         }
 
-        $rows = app(NewDatesCampaignRecipients::class)->load($this->teamId(), $this->drillIds, new \DateTimeImmutable());
+        $filter = CampaignFilter::normalize($this->campaignFilter);
+        $merkmale = app(CampaignMerkmale::class);
+        $ids = $this->drillIds;
+        if ($filter['wunschort'] !== '' && !$this->campaignNurBuchung()) {
+            $ids = $merkmale->mitWunschort($this->teamId(), $this->campaignErlaubteIds(), $filter['wunschort']);
+        }
 
-        return $this->campaignNurBuchung() ? CampaignSegment::nurBuchungsphase($rows) : $rows;
+        $now = new \DateTimeImmutable();
+        $rows = app(NewDatesCampaignRecipients::class)->load($this->teamId(), $ids, $now);
+        $extra = $merkmale->load($this->teamId(), array_keys($rows));
+        foreach ($rows as $id => $row) {
+            $rows[$id] = $row + ($extra[$id] ?? []);
+        }
+        if ($this->campaignNurBuchung()) {
+            $rows = CampaignSegment::nurBuchungsphase($rows);
+        }
+
+        return CampaignFilter::apply($rows, $filter, $now);
+    }
+
+    /** @return list<int> alles, was drill() serverseitig freigegeben hat */
+    private function campaignErlaubteIds(): array
+    {
+        return array_values(array_unique(array_merge($this->drillIds, $this->campaignPoolIds)));
+    }
+
+    /**
+     * Alle „Ohne Termin“-Bewerbungen, unabhaengig von der Filiale. Status- und
+     * Taetigkeits-Filter der Seite gelten weiter.
+     *
+     * @param list<array<string, mixed>> $rows termin_rows der Kohorte
+     * @return list<int>
+     */
+    public static function campaignPoolFrom(array $rows, ?string $activity, bool $onlineOnly): array
+    {
+        $ids = [];
+        foreach ($rows as $r) {
+            if ($r['type'] === 'ohne_schulung'
+                && ($activity === null || $r['group']['taetigkeit'] === $activity)
+                && (!$onlineOnly || ($r['posting_closed'] ?? false) === false)) {
+                $ids = array_merge($ids, $r['ids']);
+            }
+        }
+
+        return array_values(array_unique(array_map('intval', $ids)));
+    }
+
+    /** Vorauswahl fuer Zeilen, die noch keine haben; Haken von HR bleiben. */
+    private function primeCampaignSelection(): void
+    {
+        foreach ($this->campaignRows as $id => $row) {
+            $this->campaignSelection[$id] ??= $row['checked'];
+        }
+    }
+
+    public function updatedCampaignFilter(): void
+    {
+        $this->campaignError = '';
+        $this->forgetCampaignRows();
+        $this->primeCampaignSelection();
+    }
+
+    /** Computed-Cache leeren: zwei Filter koennen in EINEM Request ankommen. */
+    protected function forgetCampaignRows(): void
+    {
+        unset($this->campaignRows);
+    }
+
+    public function resetCampaignFilter(): void
+    {
+        $this->campaignFilter = CampaignFilter::DEFAULTS;
+        $this->updatedCampaignFilter();
+    }
+
+    /**
+     * Auswahllisten des Filters: Wert => Beschriftung aus den Listen des
+     * Bewerbungsformulars.
+     *
+     * @return array{wunschorte:array<string,string>, taetigkeiten:array<string,string>}
+     */
+    public function campaignFilterOptions(): array
+    {
+        $liste = fn (string $name): array => CoreLookupValue::query()
+            ->whereHas('lookup', fn ($q) => $q->where('team_id', $this->teamId())->where('name', $name))
+            ->where('is_active', true)
+            ->orderBy('order')
+            ->pluck('label', 'value')
+            ->all();
+
+        return ['wunschorte' => $liste('beschaeftigungsort'), 'taetigkeiten' => $liste('art_taetigkeit')];
+    }
+
+    /** Gewaehlte, die „Termine ansehen“ bekaemen, aber keinen freien Termin finden. */
+    public function campaignOhneTermin(): int
+    {
+        return CampaignFilter::ohneFreienTermin($this->campaignRows, $this->campaignSelectedIds());
     }
 
     /**
@@ -2981,7 +3097,7 @@ class Index extends Component
     {
         $selectable = array_keys(array_filter($this->campaignRows, fn ($r) => $r['selectable']));
 
-        return CampaignSegment::selectedIds($this->campaignSelection, $this->drillIds, $selectable);
+        return CampaignSegment::selectedIds($this->campaignSelection, $this->campaignErlaubteIds(), $selectable);
     }
 
     /**
@@ -3008,7 +3124,7 @@ class Index extends Component
      *
      * @param array{A:int,B:int,total:int} $counts
      */
-    public static function campaignConfirmText(array $counts, bool $nurBuchung): string
+    public static function campaignConfirmText(array $counts, bool $nurBuchung, int $ohneTermin = 0): string
     {
         $total = (int) ($counts['total'] ?? 0);
         $a = (int) ($counts['A'] ?? 0);
@@ -3022,11 +3138,16 @@ class Index extends Component
             $teile[] = $b . ' × „' . CampaignSegment::empfaengtLabel(CampaignSegment::TEMPLATE_BOOKING) . '“ (Link zur Terminauswahl)';
         }
 
+        $warnung = $ohneTermin > 0
+            ? "\n\nACHTUNG: " . $ohneTermin . ' von ' . $b . ' finden gerade keinen freien Termin.'
+            : '';
+
         return 'WhatsApp jetzt an ' . $total . ' ' . ($total === 1 ? 'Person' : 'Personen') . ' senden?'
             . ($teile !== [] ? "
 
 " . implode("
 ", $teile) : '')
+            . $warnung
             . "
 
 Danach folgen keine automatischen Erinnerungen. Der Auto-Pilot läuft erst weiter, wenn die Person reagiert.";

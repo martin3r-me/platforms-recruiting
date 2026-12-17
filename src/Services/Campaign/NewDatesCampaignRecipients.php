@@ -30,7 +30,7 @@ class NewDatesCampaignRecipients
 
     /**
      * @param list<int> $applicantIds
-     * @return array<int, array{applicant_id:int, name:string, applied_at:?string, phase:string, template:string, selectable:bool, checked:bool, badges:list<string>}>
+     * @return array<int, array{applicant_id:int, name:string, applied_at:?string, phase:string, last_campaign_at:?string, template:string, selectable:bool, checked:bool, badges:list<string>}>
      */
     public function load(int $teamId, array $applicantIds, \DateTimeImmutable $now): array
     {
@@ -128,6 +128,7 @@ class NewDatesCampaignRecipients
                 'name' => $this->displayName($a),
                 'applied_at' => $a->applied_at?->format('Y-m-d'),
                 'phase' => (string) ($a->phase?->name ?? 'ohne Phase'),
+                'last_campaign_at' => $lc?->created_at?->format('Y-m-d H:i:s'),
             ] + $segment;
         }
 

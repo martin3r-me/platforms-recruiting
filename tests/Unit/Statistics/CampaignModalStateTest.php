@@ -120,6 +120,14 @@ final class CampaignModalStateTest extends TestCase
         $this->assertNull(Index::campaignTemplateBFor('kachel', '', null, null, null), 'nichts gesetzt → nichts vorbelegt');
     }
 
+    public function testBestaetigungWarntWennKeinTerminFreiIst(): void
+    {
+        $counts = ['A' => 1, 'B' => 30, 'total' => 31];
+
+        $this->assertStringContainsString('30 von 30 finden gerade keinen freien Termin', Index::campaignConfirmText($counts, false, 30));
+        $this->assertStringNotContainsString('keinen freien Termin', Index::campaignConfirmText($counts, false));
+    }
+
     /**
      * UX-Paket 06.10.: die Bestaetigung vor dem Senden sagt in HR-Sprache, wer
      * was bekommt, und dass danach nichts von selbst nachkommt.

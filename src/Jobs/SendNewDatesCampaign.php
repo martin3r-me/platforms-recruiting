@@ -11,6 +11,7 @@ use Illuminate\Queue\SerializesModels;
 use Platform\Recruiting\Models\RecApplicant;
 use Platform\Recruiting\Models\RecAutoPilotLog;
 use Platform\Recruiting\Models\RecInterviewWaitlist;
+use Platform\Recruiting\Services\Campaign\CampaignMerkmale;
 use Platform\Recruiting\Services\Campaign\NewDatesCampaignRecipients;
 use Platform\Recruiting\Services\Campaign\NewDatesCampaignSender;
 use Platform\Recruiting\Support\CampaignSegment;
@@ -21,7 +22,8 @@ use Platform\Recruiting\Support\CampaignSegment;
  *     geaendert haben: inzwischen gebucht, Telefon weg, Team-fremd)
  *  2. Template nach Segment (A = Formular, B = Terminauswahl)
  *  3. Senden
- *  4. Offene Ort-Wartelisten-Eintraege schliessen — NUR bei Erfolg
+ *  4. Offene Ort-Wartelisten-Eintraege schliessen — NUR bei Erfolg und nur,
+ *     wenn die Person gerade einen freien Termin findet
  *  5. Fortschritt im Cache
  *
  * KEIN Re-Arm des Auto-Piloten beim Versand (Kundenentscheid 28.08.): die
@@ -117,7 +119,7 @@ class SendNewDatesCampaign implements ShouldQueue
         $cache->put($key, $progress, self::CACHE_TTL_SECONDS);
     }
 
-    public function handle(Cache $cache, NewDatesCampaignRecipients $recipients, NewDatesCampaignSender $sender): void
+    public function handle(Cache $cache, NewDatesCampaignRecipients $recipients, NewDatesCampaignSender $sender, ?CampaignMerkmale $merkmale = null): void
     {
         $key = self::cacheKey($this->campaignUuid);
         $progress = $cache->get($key) ?? self::initialProgress(count($this->applicantIds));
@@ -127,6 +129,7 @@ class SendNewDatesCampaign implements ShouldQueue
         if ($this->nurBuchungsphase) {
             $rows = CampaignSegment::nurBuchungsphase($rows);
         }
+        $terminLage = $merkmale?->load($this->teamId, $this->applicantIds) ?? [];
         $sender->anlass = $this->anlass;
         $sender->anlassInterviewId = $this->anlassInterviewId;
 
@@ -170,7 +173,13 @@ class SendNewDatesCampaign implements ShouldQueue
             // aufgerufen von Public/InterviewBooking) oder Formular-Save
             // (Core ruft checkAutoPilotCompletion, der Aufstieg setzt den
             // Status zurueck).
-            $this->closeOrtWaitlist($applicant);
+            //
+            // Ohne freien Termin bleibt der Warteplatz (17.12.2026): die
+            // Person findet ueber den Link nichts und soll Bescheid bekommen,
+            // sobald ein Termin angelegt wird.
+            if (($terminLage[(int) $id]['freier_termin'] ?? true) === true) {
+                $this->closeOrtWaitlist($applicant);
+            }
 
             $progress['sent']++;
             $cache->put($key, $progress, self::CACHE_TTL_SECONDS);

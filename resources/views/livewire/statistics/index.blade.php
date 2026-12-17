@@ -776,10 +776,13 @@
         // UX-Paket 06.10.2026: HR liest den Text der Nachricht, nicht den
         // Vorlagen-Namen. Beide Gruppen tragen ueberall dieselben zwei Worte
         // (CampaignSegment::empfaengtLabel) — Zeile, Zaehler, Karte, Bestaetigung.
+        $campaignOhneTermin = $campaignEnabled ? $this->campaignOhneTermin() : 0;
+        $campaignFilterAktiv = $campaignEnabled && \Platform\Recruiting\Support\CampaignFilter::isActive($this->campaignFilter);
+        $campaignFilterOptionen = ($campaignEnabled && $campaignProgress === null) ? $this->campaignFilterOptions() : null;
         $campaignPreviews = ($campaignEnabled && $campaignProgress === null) ? $this->campaignTemplatePreviews : [];
         $labelAngaben = \Platform\Recruiting\Support\CampaignSegment::empfaengtLabel(\Platform\Recruiting\Support\CampaignSegment::TEMPLATE_FORM);
         $labelTermine = \Platform\Recruiting\Support\CampaignSegment::empfaengtLabel(\Platform\Recruiting\Support\CampaignSegment::TEMPLATE_BOOKING);
-        $campaignConfirm = $campaignEnabled ? \Platform\Recruiting\Livewire\Statistics\Index::campaignConfirmText($campaignCounts, $campaignNurBuchung) : '';
+        $campaignConfirm = $campaignEnabled ? \Platform\Recruiting\Livewire\Statistics\Index::campaignConfirmText($campaignCounts, $campaignNurBuchung, $campaignOhneTermin) : '';
     @endphp
     {{-- SCHULUNGS-DETAILANSICHT (09.09.2026): die Termin-Tabelle traegt nur die
          Einsatz-Quote, hier liegt die Tiefe — Schulungsleiter, Toepfe und die
@@ -851,9 +854,13 @@
                     <span class="text-[color:var(--ui-muted)]">Danach folgen keine automatischen Erinnerungen; der Auto-Pilot läuft erst weiter, wenn die Person reagiert.</span>
                 </div>
 
+                @if ($campaignFilterOptionen !== null)
+                    @include('recruiting::livewire.statistics.campaign-filter')
+                @endif
+
                 <div class="mb-2 flex items-center justify-between text-xs text-[color:var(--ui-muted)]">
                     <span>
-                        <strong class="text-[color:var(--ui-secondary)]">{{ $campaignCounts['total'] }} von {{ count($campaignRows) }}</strong> gewählt
+                        <strong class="text-[color:var(--ui-secondary)]">{{ $campaignCounts['total'] }} von {{ count($campaignRows) }}</strong> gewählt{{ $campaignFilterAktiv ? ' (gefiltert)' : '' }}
                         @if ($campaignCounts['total'] > 0)
                             —
                             @if (!$campaignNurBuchung && $campaignCounts['A'] > 0)
@@ -869,6 +876,9 @@
                         <button type="button" class="underline" wire:click="campaignSelectAll(false)">keine</button>
                     </span>
                 </div>
+                @if ($campaignRows === [])
+                    <div class="py-6 text-center text-sm text-[color:var(--ui-muted)]">Niemand passt zu diesen Filtern.</div>
+                @endif
                 <ul class="divide-y divide-[var(--ui-border)]/60">
                     @foreach ($campaignRows as $id => $row)
                         @php
@@ -886,7 +896,7 @@
                                     ? 'Nicht angehakt — bekommt nichts. Mit Haken: ' . ($rowIstFormular ? 'Link zum Bewerbungsformular.' : 'Link zur Terminauswahl.')
                                     : ($rowIstFormular ? 'Bekommt den Link zum Bewerbungsformular (Bewerbung vervollständigen).' : 'Bekommt den Link zur Terminauswahl.'));
                         @endphp
-                        <li class="py-2 flex items-center gap-3 {{ $row['selectable'] ? '' : 'opacity-60' }}">
+                        <li wire:key="kampagne-zeile-{{ $id }}" class="py-2 flex items-center gap-3 {{ $row['selectable'] ? '' : 'opacity-60' }}">
                             <input type="checkbox" class="h-4 w-4 rounded border-[var(--ui-border)]"
                                    wire:model.live="campaignSelection.{{ $id }}" @disabled($rowDisabled) />
                             <div class="flex-1 min-w-0">
@@ -901,6 +911,9 @@
                                 @else
                                     <span class="ml-1 inline-block cursor-help rounded bg-[var(--ui-muted-5)] px-1.5 py-0.5 text-[11px] text-[color:var(--ui-muted)] line-through"
                                           title="{{ $rowChipTitle }}">keine Nachricht</span>
+                                @endif
+                                @if (!empty($row['taetigkeiten']))
+                                    <span class="ml-1 text-[11px] text-[color:var(--ui-muted)]" title="Tätigkeiten, die die Person im Formular angekreuzt hat">{{ implode(', ', array_map(fn ($t) => $campaignFilterOptionen['taetigkeiten'][$t] ?? ucfirst($t), $row['taetigkeiten'])) }}</span>
                                 @endif
                                 @foreach ($row['badges'] as $badge)
                                     <span class="ml-1 inline-block rounded bg-[var(--ui-muted-5)] px-1.5 py-0.5 text-[11px] text-[color:var(--ui-muted)]">{{ $badge }}</span>
@@ -1053,6 +1066,12 @@
                                 </div>
                             @endforeach
                         </div>
+                        @if ($campaignOhneTermin > 0)
+                            <div class="rounded-lg border border-red-200 bg-red-50 px-3 py-2 text-xs text-red-800">
+                                <strong>{{ $campaignOhneTermin }} von {{ $campaignCounts['B'] }}</strong> Personen mit „{{ $labelTermine }}“ finden gerade keinen freien Termin. Besser erst Termine anlegen, dann senden.
+                                <button type="button" class="ml-1 underline" wire:click="$set('campaignFilter.freier_termin', true)">Diese Personen ausblenden</button>
+                            </div>
+                        @endif
                         @if ($this->campaignError !== '')
                             <div class="text-xs text-red-700">{{ $this->campaignError }}</div>
                         @endif

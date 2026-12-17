@@ -91,7 +91,7 @@ final class SendNewDatesCampaignJobTest extends TestCase
     }
 
     /** @param array<int, array> $rows  @param array<int, string> $statusById */
-    private function runCampaign(array $rows, array $statusById, ?int $a = 10, ?int $b = 20): array
+    private function runCampaign(array $rows, array $statusById, ?int $a = 10, ?int $b = 20, ?\Platform\Recruiting\Services\Campaign\CampaignMerkmale $merkmale = null): array
     {
         $recipients = new class($rows) extends NewDatesCampaignRecipients {
             public function __construct(private array $rows) {}
@@ -113,7 +113,7 @@ final class SendNewDatesCampaignJobTest extends TestCase
 
         $job = new SendNewDatesCampaign('uuid-x', 3, 42, array_keys($rows), $a, $b);
         $this->cache->put(SendNewDatesCampaign::cacheKey('uuid-x'), SendNewDatesCampaign::initialProgress(count($rows)), 86400);
-        $job->handle($this->cache, $recipients, $sender);
+        $job->handle($this->cache, $recipients, $sender, $merkmale);
 
         return ['calls' => $sender->calls, 'progress' => $this->cache->get(SendNewDatesCampaign::cacheKey('uuid-x'))];
     }
@@ -146,6 +146,26 @@ final class SendNewDatesCampaignJobTest extends TestCase
         $this->assertNotNull(RecInterviewWaitlist::where('rec_applicant_id', 2)->whereNull('rec_interview_id')->value('cancelled_at'), 'Ort-Eintrag geschlossen');
         $this->assertNull(RecInterviewWaitlist::where('rec_applicant_id', 2)->where('rec_interview_id', 86)->value('cancelled_at'), 'Termin-Abo nicht angefasst');
         $this->assertSame(1, RecAutoPilotLog::where('rec_applicant_id', 2)->where('type', 'waitlist_replaced')->count());
+    }
+
+    public function testWarteplatzBleibtWennEsKeinenFreienTerminGibt(): void
+    {
+        $this->applicant(1); $this->applicant(2);
+        foreach ([1, 2] as $id) {
+            RecInterviewWaitlist::forceCreate(['rec_applicant_id' => $id, 'team_id' => 3, 'wunschorte' => ['duesseldorf'], 'enrolled_at' => now()]);
+        }
+        $merkmale = new class extends \Platform\Recruiting\Services\Campaign\CampaignMerkmale {
+            public function load(int $teamId, array $applicantIds): array
+            {
+                return [1 => ['freier_termin' => false], 2 => ['freier_termin' => true]];
+            }
+        };
+
+        $r = $this->runCampaign([1 => $this->row(1, 'B'), 2 => $this->row(2, 'B')], [], merkmale: $merkmale);
+
+        $this->assertSame(2, $r['progress']['sent']);
+        $this->assertNull(RecInterviewWaitlist::where('rec_applicant_id', 1)->value('cancelled_at'), 'kein Termin frei: bleibt auf der Warteliste');
+        $this->assertNotNull(RecInterviewWaitlist::where('rec_applicant_id', 2)->value('cancelled_at'));
     }
 
     public function testFehlschlagLaesstZustandStehen(): void
