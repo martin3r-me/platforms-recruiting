@@ -798,7 +798,7 @@
 
     <x-ui-modal wire:model="showDrill" size="lg" :hideFooter="!$campaignEnabled">
         <x-slot name="header">
-            {{ $this->drillLabel !== '' ? $this->drillLabel : 'Personen' }} ({{ count($this->drillIds) }})
+            {{ $this->drillLabel !== '' ? $this->drillLabel : 'Personen' }} ({{ $campaignFilterAktiv ? count($campaignRows) . ' gefiltert' : count($this->drillIds) }})
         </x-slot>
 
         @if (count($this->drillIds) === 0)
@@ -820,7 +820,7 @@
                             @else
                                 — {{ $campaignAnlass['taken'] }} von {{ $campaignAnlass['max'] ?? '∞' }} belegt, inzwischen nicht mehr voll.
                             @endif
-                            {{ count($campaignRows) }} Bewerber der Ausschreibung „{{ $campaignAnlass['posting_title'] }}“ {{ count($campaignRows) === 1 ? 'hat' : 'haben' }} noch keinen Termin{{ $this->pillenVorgefiltert() ? ' (in der aktuellen Auswahl — Filter „Einzelne Ausschreibung“ bzw. „Quelle“ ist aktiv)' : '' }}.
+                            {{ count($campaignRows) }} Bewerber der Ausschreibung „{{ $campaignAnlass['posting_title'] }}“ {{ count($campaignRows) === 1 ? 'hat' : 'haben' }} noch keinen Termin{{ $campaignFilterAktiv ? ' und passen zu den Filtern unten' : '' }}{{ $this->pillenVorgefiltert() ? ' (in der aktuellen Auswahl — Filter „Einzelne Ausschreibung“ bzw. „Quelle“ ist aktiv)' : '' }}.
                         </div>
                         <div class="mt-1 {{ $campaignAnlass['alternativen'] > 0 ? 'text-[color:var(--ui-muted)]' : 'font-medium text-red-800' }}">
                             {{-- Naeherung (Spec §4.4): gezaehlt wird die STELLE des Termins. Die
@@ -1078,7 +1078,7 @@
                         <div class="flex justify-end">
                             {{-- Bestaetigung VOR dem Versand: 39 Nachrichten sind kein Klick, den
                                  man zurueckholt. Text aus campaignConfirmText (rein, getestet). --}}
-                            <x-ui-button variant="primary" wire:click="startCampaign" wire:confirm="{{ $campaignConfirm }}" wire:loading.attr="disabled" wire:target="startCampaign" :disabled="$campaignCounts['total'] === 0">
+                            <x-ui-button variant="primary" wire:click="startCampaign('{{ $this->campaignAuswahlKennung() }}')" wire:confirm="{{ $campaignConfirm }}" wire:loading.attr="disabled" wire:target="startCampaign,campaignFilter,campaignSelection,campaignSelectAll,resetCampaignFilter" :disabled="$campaignCounts['total'] === 0">
                                 WhatsApp an {{ $campaignCounts['total'] }} {{ $campaignCounts['total'] === 1 ? 'Person' : 'Personen' }} senden
                             </x-ui-button>
                         </div>

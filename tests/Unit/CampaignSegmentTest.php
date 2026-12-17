@@ -12,6 +12,20 @@ use Platform\Recruiting\Support\CampaignSegment;
  */
 final class CampaignSegmentTest extends TestCase
 {
+    /** Zwei Bewerbungen, eine Nummer: nur eine Nachricht (Vorfall 30.08.2026). */
+    public function testGleicheNummerBekommtNurEineNachricht(): void
+    {
+        $row = fn (string $t, ?string $tel, bool $sel = true) => ['name' => 'N', 'template' => $t, 'phone' => $tel, 'selectable' => $sel, 'checked' => $sel, 'badges' => []];
+        $rows = CampaignSegment::eineNachrichtJeNummer([
+            1 => $row('A', '+49 176 1'), 2 => $row('B', '+491761'), 3 => $row('A', '+491762'),
+            4 => $row('A', null, false), 5 => $row('B', '+491762', false),
+        ]);
+
+        $this->assertSame([2, 3], array_keys(array_filter($rows, fn ($r) => $r['selectable'])), 'Terminauswahl geht vor; gesperrte Zeilen verdraengen niemanden');
+        $this->assertFalse($rows[1]['checked']);
+        $this->assertSame(['gleiche Nummer wie andere Bewerbung'], $rows[1]['badges']);
+    }
+
     /** MGL: P1 fields, P2 booking, P3 fields, P4 contract_sent. */
     private const MGL = [
         ['order' => 1, 'completion_type' => 'fields', 'completion_config' => null, 'is_active' => true],

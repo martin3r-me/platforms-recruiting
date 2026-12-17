@@ -152,7 +152,7 @@ final class SendNewDatesCampaignJobTest extends TestCase
     {
         $this->applicant(1); $this->applicant(2);
         foreach ([1, 2] as $id) {
-            RecInterviewWaitlist::forceCreate(['rec_applicant_id' => $id, 'team_id' => 3, 'wunschorte' => ['duesseldorf'], 'enrolled_at' => now()]);
+            RecInterviewWaitlist::forceCreate(['rec_applicant_id' => $id, 'team_id' => 3, 'wunschorte' => ['duesseldorf'], 'enrolled_at' => now(), 'notified_at' => now()->subDays(7)]);
         }
         $merkmale = new class extends \Platform\Recruiting\Services\Campaign\CampaignMerkmale {
             public function load(int $teamId, array $applicantIds): array
@@ -165,6 +165,7 @@ final class SendNewDatesCampaignJobTest extends TestCase
 
         $this->assertSame(2, $r['progress']['sent']);
         $this->assertNull(RecInterviewWaitlist::where('rec_applicant_id', 1)->value('cancelled_at'), 'kein Termin frei: bleibt auf der Warteliste');
+        $this->assertNull(RecInterviewWaitlist::where('rec_applicant_id', 1)->value('notified_at'), 'verbrauchter Eintrag wird wieder scharf — sonst meldet sich der naechste Termin nicht');
         $this->assertNotNull(RecInterviewWaitlist::where('rec_applicant_id', 2)->value('cancelled_at'));
     }
 

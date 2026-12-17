@@ -103,6 +103,7 @@ final class StatisticsCampaignFilterTest extends TestCase
             $pos(1, 'Düsseldorf allgemein', 'duesseldorf'),
             $pos(2, 'Köln allgemein', 'koeln'),
             $pos(3, 'Köln bis 22.05.26', 'koeln'),
+            $pos(4, 'Bonn bis 22.05.26', 'bonn'),
         ]);
         $ph = fn (int $id, int $p, int $order, string $type) => ['id' => $id, 'uuid' => 'ph' . $id, 'team_id' => self::TEAM, 'rec_position_id' => $p, 'name' => 'Phase ' . $order, 'order' => $order, 'completion_type' => $type, 'is_active' => 1] + $ts;
         Capsule::table('rec_phases')->insert([
@@ -112,6 +113,7 @@ final class StatisticsCampaignFilterTest extends TestCase
         $iv = fn (int $id, int $p, string $start, ?int $max, int $aktiv = 1) => ['id' => $id, 'uuid' => 'iv' . $id, 'team_id' => self::TEAM, 'rec_position_id' => $p, 'title' => 'T', 'starts_at' => $start, 'max_participants' => $max, 'status' => 'planned', 'is_active' => $aktiv] + $ts;
         Capsule::table('rec_interviews')->insert([
             $iv(10, 2, '2027-01-10 10:00:00', 5),          // Koeln frei
+            $iv(14, 4, '2027-01-10 10:00:00', 5),          // Bonn frei, aber ALTE Stelle
             $iv(11, 1, '2027-01-11 10:00:00', 1),          // Duesseldorf voll
             $iv(12, 1, '2026-11-13 10:00:00', 5),          // vergangen
             $iv(13, 1, '2027-01-12 10:00:00', 5, 0),       // inaktiv
@@ -123,6 +125,8 @@ final class StatisticsCampaignFilterTest extends TestCase
             $app(103, 5, 2), // Anzeige Koeln, Wunsch Duesseldorf
             $app(104, 1, 1), // keine Angaben
             $app(105, 3, 1), // festgelegt auf Duesseldorf, Wunsch Koeln
+            $app(106, 2, 1), // Wunsch Bonn: dort nur eine alte Stelle
+            ['team_id' => 6] + $app(107, 2, 1), // fremdes Team
             $app(199, 2, 1), // belegt den Platz in 11
         ]);
         Capsule::table('rec_interview_bookings')->insert(['id' => 1, 'uuid' => 'b1', 'team_id' => self::TEAM, 'rec_interview_id' => 11, 'rec_applicant_id' => 199, 'status' => 'confirmed', 'is_active' => 1] + $ts);
@@ -136,7 +140,7 @@ final class StatisticsCampaignFilterTest extends TestCase
             $val(1, 101, '["duesseldorf"]'), $val(2, 101, '["thekenkraft","kellner"]'),
             $val(1, 102, '["duesseldorf","koeln"]'), $val(2, 102, 'logistiker'),
             $val(1, 103, '["duesseldorf"]'), $val(2, 103, '["kellner"]', '2026-01-01 00:00:00'), $val(3, 103, '["thekenkraft"]'),
-            $val(1, 105, '["koeln"]'),
+            $val(1, 105, '["koeln"]'), $val(1, 106, '["bonn"]'), $val(1, 107, '["duesseldorf"]'),
             $val(1, 104, '["koeln"]', self::HEUTE, 'rec_employee'),
         ]);
         foreach ([101, 102, 103, 104, 105] as $id) {
@@ -154,7 +158,11 @@ final class StatisticsCampaignFilterTest extends TestCase
 
     public function testMerkmaleKommenAusFormularWartelisteUndTerminen(): void
     {
-        $m = (new CampaignMerkmale())->load(self::TEAM, [101, 102, 103, 104, 105]);
+        $m = (new CampaignMerkmale())->load(self::TEAM, [101, 102, 103, 104, 105, 106, 107]);
+
+        $this->assertArrayNotHasKey(107, $m, 'fremdes Team');
+        $this->assertSame([], (new CampaignMerkmale())->mitWunschort(self::TEAM, [107], 'duesseldorf'));
+        $this->assertFalse($m[106]['freier_termin'], 'neue Bewerber sehen keine alten Stellen');
 
         $this->assertSame(['duesseldorf'], $m[101]['wunschorte']);
         $this->assertSame(['thekenkraft', 'kellner'], $m[101]['taetigkeiten']);
@@ -214,6 +222,42 @@ final class StatisticsCampaignFilterTest extends TestCase
         $this->assertNotContains(103, $c->neu()->campaignSelectedIds());
     }
 
+    public function testKeineGiltAuchFuerSpaeterDazugeholte(): void
+    {
+        $c = $this->component()->neu();
+        $c->campaignSelectAll(false);
+        $c->campaignFilter['wunschort'] = 'duesseldorf';
+        $c->updatedCampaignFilter();
+
+        $this->assertArrayHasKey(103, $c->campaignRows);
+        $this->assertSame([], $c->campaignSelectedIds());
+    }
+
+    public function testVeralteteAnzeigeSendetNicht(): void
+    {
+        $c = $this->component();
+        $c->campaignSelection = [101 => true, 102 => true];
+        $alt = $c->neu()->campaignAuswahlKennung();
+        $c->campaignFilter['taetigkeit'] = 'thekenkraft';
+        $c->neu();
+
+        $this->assertNotSame($alt, $c->campaignAuswahlKennung());
+        $c->startCampaign($alt);
+        $this->assertNull($c->campaignUuid);
+        $this->assertStringContainsString('Auswahl hat sich geändert', $c->campaignError);
+    }
+
+    public function testNachDemStartZeigtDieListeDieEmpfaengerOhneFilter(): void
+    {
+        $c = $this->component();
+        $c->campaignFilter['bis'] = '2020-01-01';
+        $this->assertSame([], $c->campaignRows());
+
+        $c->campaignUuid = 'x';
+        $c->campaignEmpfaengerIds = [102];
+        $this->assertSame([102], array_keys($c->campaignRows()), 'Angeschriebene verschwinden nicht waehrend des Versands');
+    }
+
     public function testWunschortErweitertNichtImModusSchulungVoll(): void
     {
         $c = $this->component();
@@ -240,6 +284,7 @@ final class StatisticsCampaignFilterTest extends TestCase
         foreach (['nachricht', 'von', 'bis', 'wunschort', 'taetigkeit', 'kontakt', 'warteliste', 'freier_termin'] as $feld) {
             $this->assertStringContainsString('"campaignFilter.' . $feld . '"', $html);
         }
+        $this->assertStringContainsString("startCampaign('" . $c->campaignAuswahlKennung() . "')", html_entity_decode($html, ENT_QUOTES));
         $this->assertStringContainsString('3 von 3', $html);
         $this->assertStringContainsString('WhatsApp an 3 Personen senden', $html);
         $this->assertMatchesRegularExpression('#<strong>1 von 2</strong>\s+Personen mit „Termine ansehen“ finden gerade keinen freien Termin#u', $html);

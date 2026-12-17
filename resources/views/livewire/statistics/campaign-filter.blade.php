@@ -20,7 +20,7 @@
         <label>bis
             <input type="date" class="{{ $feld }}" wire:model.live.debounce.500ms="campaignFilter.bis" />
         </label>
-        <label title="Findet auch Bewerber, die über die Anzeige einer anderen Filiale kamen. Ohne Angabe im Formular zählt der Ort der Stelle.">Wunschort ⓘ
+        <label title="{{ $campaignNurBuchung ? '' : 'Findet auch Bewerber, die über die Anzeige einer anderen Filiale kamen. ' }}Ohne Angabe im Formular zählt der Ort der Stelle.">Wunschort ⓘ
             <select class="{{ $feld }}" wire:model.live="campaignFilter.wunschort">
                 <option value="">{{ $campaignNurBuchung ? 'alle' : 'wie Kachel' }}</option>
                 @foreach ($campaignFilterOptionen['wunschorte'] as $wert => $text)

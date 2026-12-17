@@ -351,6 +351,16 @@ class Index extends Component
      */
     #[Locked]
     public array $campaignPoolIds = [];
+
+    /**
+     * Empfaenger des gestarteten Versands. Ab dann zeigt die Liste sie ohne
+     * Filter — „noch nie angeschrieben“ liesse sie sonst nacheinander
+     * verschwinden, waehrend sie angeschrieben werden.
+     *
+     * @var list<int>
+     */
+    #[Locked]
+    public array $campaignEmpfaengerIds = [];
     /** @var array<int,bool> applicant_id => angehakt */
     public array $campaignSelection = [];
     public ?int $campaignTemplateA = null;
@@ -2835,6 +2845,10 @@ class Index extends Component
         $filter = CampaignFilter::normalize($this->campaignFilter);
         $merkmale = app(CampaignMerkmale::class);
         $ids = $this->drillIds;
+        if ($this->campaignUuid !== null) {
+            $ids = $this->campaignEmpfaengerIds;
+            $filter = CampaignFilter::DEFAULTS;
+        }
         if ($filter['wunschort'] !== '' && !$this->campaignNurBuchung()) {
             $ids = $merkmale->mitWunschort($this->teamId(), $this->campaignErlaubteIds(), $filter['wunschort']);
         }
@@ -2849,7 +2863,7 @@ class Index extends Component
             $rows = CampaignSegment::nurBuchungsphase($rows);
         }
 
-        return CampaignFilter::apply($rows, $filter, $now);
+        return CampaignSegment::eineNachrichtJeNummer(CampaignFilter::apply($rows, $filter, $now));
     }
 
     /** @return list<int> alles, was drill() serverseitig freigegeben hat */
@@ -3090,6 +3104,13 @@ class Index extends Component
         foreach ($this->campaignRows as $id => $row) {
             $this->campaignSelection[$id] = $on && $row['selectable'];
         }
+        if (!$on) {
+            // „keine“ gilt auch fuer Leute, die erst ein spaeterer
+            // Wunschort-Filter in die Liste holt.
+            foreach ($this->campaignErlaubteIds() as $id) {
+                $this->campaignSelection[$id] ??= false;
+            }
+        }
     }
 
     /** @return list<int> */
@@ -3226,9 +3247,21 @@ Danach folgen keine automatischen Erinnerungen. Der Auto-Pilot läuft erst weite
         return null;
     }
 
-    public function startCampaign(): void
+    /** Fingerabdruck der angezeigten Auswahl — reist mit dem Sende-Klick zurueck. */
+    public function campaignAuswahlKennung(): string
+    {
+        return md5(implode(',', $this->campaignSelectedIds()));
+    }
+
+    public function startCampaign(string $kennung = ''): void
     {
         $this->campaignError = '';
+        // Klick, waehrend ein Filter noch laedt: Livewire fuehrt ihn danach
+        // gegen den NEUEN Stand aus, bestaetigt wurde aber die alte Zahl.
+        if ($kennung !== $this->campaignAuswahlKennung()) {
+            $this->campaignError = 'Die Auswahl hat sich geändert. Bitte Anzahl prüfen und noch einmal senden.';
+            return;
+        }
         $ids = $this->campaignSelectedIds();
         $counts = $this->campaignCounts();
 
@@ -3263,7 +3296,9 @@ Danach folgen keine automatischen Erinnerungen. Der Auto-Pilot läuft erst weite
             $this->campaignNurBuchung() ? SendNewDatesCampaign::ANLASS_SCHULUNG_VOLL : null,
             $this->campaignAnlassInterviewId,
         );
+        $this->campaignEmpfaengerIds = $ids;
         $this->campaignUuid = $uuid;
+        $this->forgetCampaignRows();
     }
 
     /**

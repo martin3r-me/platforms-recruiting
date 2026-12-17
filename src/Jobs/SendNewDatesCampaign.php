@@ -179,6 +179,16 @@ class SendNewDatesCampaign implements ShouldQueue
             // sobald ein Termin angelegt wird.
             if (($terminLage[(int) $id]['freier_termin'] ?? true) === true) {
                 $this->closeOrtWaitlist($applicant);
+            } else {
+                // Ein schon benachrichtigter Eintrag feuert nie wieder
+                // (NotifyWaitlistForInterview: whereNull notified_at) — wieder
+                // scharf stellen, sonst waere der Platz nur scheinbar erhalten.
+                RecInterviewWaitlist::query()
+                    ->where('rec_applicant_id', $applicant->id)
+                    ->ortBased()
+                    ->open()
+                    ->whereNotNull('notified_at')
+                    ->update(['notified_at' => null]);
             }
 
             $progress['sent']++;

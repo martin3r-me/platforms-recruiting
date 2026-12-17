@@ -239,6 +239,42 @@ final class CampaignSegment
     }
 
     /**
+     * Eine Nummer, eine Nachricht: dieselbe Person kann zwei Bewerbungen haben
+     * (Vorfall 30.08.2026), und der Wunschort-Filter holt beide in dieselbe
+     * Liste. Waehlbar bleibt EINE waehlbare Zeile je Nummer, „Termine ansehen“
+     * vor „Angaben ergaenzen“, sonst die erste. Nach dem Filtern anwenden.
+     *
+     * @param array<int, array<string, mixed>> $rows
+     * @return array<int, array<string, mixed>>
+     */
+    public static function eineNachrichtJeNummer(array $rows): array
+    {
+        $bleibt = [];
+        foreach ($rows as $id => $row) {
+            $nummer = preg_replace('/\D+/', '', (string) ($row['phone'] ?? ''));
+            if ($nummer === '' || ($row['selectable'] ?? false) !== true) {
+                continue;
+            }
+            $weicht = null;
+            if (!isset($bleibt[$nummer])) {
+                $bleibt[$nummer] = $id;
+            } elseif ($row['template'] === self::TEMPLATE_BOOKING && $rows[$bleibt[$nummer]]['template'] === self::TEMPLATE_FORM) {
+                $weicht = $bleibt[$nummer];
+                $bleibt[$nummer] = $id;
+            } else {
+                $weicht = $id;
+            }
+            if ($weicht !== null) {
+                $rows[$weicht]['selectable'] = false;
+                $rows[$weicht]['checked'] = false;
+                $rows[$weicht]['badges'][] = 'gleiche Nummer wie andere Bewerbung';
+            }
+        }
+
+        return $rows;
+    }
+
+    /**
      * Schnitt aus Client-Auswahl, Kohorte und waehlbaren Zeilen. Der Client
      * darf nur ankreuzen, was das Modal zeigt UND was waehlbar ist — alles
      * andere wird still verworfen (Muster resolveIdsFromClient: Eingabe von

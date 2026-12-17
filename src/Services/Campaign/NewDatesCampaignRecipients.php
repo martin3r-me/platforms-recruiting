@@ -30,7 +30,7 @@ class NewDatesCampaignRecipients
 
     /**
      * @param list<int> $applicantIds
-     * @return array<int, array{applicant_id:int, name:string, applied_at:?string, phase:string, last_campaign_at:?string, template:string, selectable:bool, checked:bool, badges:list<string>}>
+     * @return array<int, array{applicant_id:int, name:string, applied_at:?string, phase:string, last_campaign_at:?string, phone:?string, template:string, selectable:bool, checked:bool, badges:list<string>}>
      */
     public function load(int $teamId, array $applicantIds, \DateTimeImmutable $now): array
     {
@@ -101,10 +101,11 @@ class NewDatesCampaignRecipients
             $wl = $waitlist->get($id)?->first();
             $lc = $lastCampaign->get($id);
 
+            $phone = $a->primaryContactPhone();
             $segment = CampaignSegment::classify([
                 'phase_order' => $a->phase?->order,
                 'booking_order' => CampaignSegment::bookingOrder($phases),
-                'has_phone' => $a->primaryContactPhone() !== null,
+                'has_phone' => $phone !== null,
                 'has_active_booking' => $a->interviewBookings->where('status', '!=', 'cancelled')->isNotEmpty(),
                 'on_hr_desk' => (bool) $a->is_on_hr_desk,
                 'last_campaign_at' => $lc?->created_at?->format('Y-m-d H:i:s'),
@@ -129,6 +130,7 @@ class NewDatesCampaignRecipients
                 'applied_at' => $a->applied_at?->format('Y-m-d'),
                 'phase' => (string) ($a->phase?->name ?? 'ohne Phase'),
                 'last_campaign_at' => $lc?->created_at?->format('Y-m-d H:i:s'),
+                'phone' => $phone,
             ] + $segment;
         }
 
