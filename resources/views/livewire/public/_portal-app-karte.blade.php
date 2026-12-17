@@ -47,6 +47,7 @@
 <div class="card kachel" style="margin-top:11px" data-tour="app" x-cloak x-show="sichtbar"
      x-data="{
         weg: false,
+        pflichtAn: @js(($appPflicht ?? 'aus') !== 'aus'),
         alsApp: false,
         ios: false,
         iosSafari: false,
@@ -70,6 +71,7 @@
                 window.addEventListener('rg-install-bereit', () => { this.nachfrage = window.rgInstallNachfrage || null; });
                 window.addEventListener('beforeinstallprompt', (e) => { if (this.weg) { return; } e.preventDefault(); window.rgInstallNachfrage = e; this.nachfrage = e; });
                 window.addEventListener('appinstalled', () => { this.nachfrage = null; window.rgInstallNachfrage = null; });
+                window.addEventListener('rg-push-einschalten', () => { this.einschalten(); });
             } catch (e) {}
             try { this.pushDa = this.pushServer && this.schluessel !== '' && ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window); } catch (e) { this.pushDa = false; }
             if (!this.pushDa) { return; }
@@ -85,7 +87,7 @@
                 }
             } catch (e) {}
         },
-        get installTeil() { return !this.alsApp && (this.nachfrage !== null || this.iosSafari || this.beruehrung); },
+        get installTeil() { return !this.pflichtAn && !this.alsApp && (this.nachfrage !== null || this.iosSafari || this.beruehrung); },
         get menueTipp() { return this.nachfrage === null && !this.iosSafari; },
         get iosHinweis() { return this.pushServer && this.iosSafari && !this.alsApp; },
         get pushTeil() { return this.pushServer && (this.pushDa || this.iosHinweis); },
@@ -106,16 +108,20 @@
             this.push = 'laeuft';
             try {
                 var erlaubnis = await Notification.requestPermission();
-                if (erlaubnis !== 'granted') { this.push = erlaubnis === 'denied' ? 'abgelehnt' : 'aus'; return; }
+                if (erlaubnis !== 'granted') { this.push = erlaubnis === 'denied' ? 'abgelehnt' : 'aus'; this.meldeStand(); return; }
                 await navigator.serviceWorker.register('/recruiting/portal-app/sw.js', { scope: '/recruiting/' });
                 var reg = await navigator.serviceWorker.ready;
                 var abo = await reg.pushManager.getSubscription();
                 if (!abo) { abo = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: this.schluesselBytes() }); }
                 var gespeichert = await this.$wire.pushAboSpeichern(abo.toJSON());
                 this.push = gespeichert === true ? 'an' : 'fehler';
+                this.meldeStand();
             } catch (e) {
                 this.push = 'fehler';
             }
+        },
+        meldeStand() {
+            try { window.dispatchEvent(new CustomEvent('rg-push-stand', { detail: this.push })); } catch (e) {}
         },
         async ausschalten() {
             try {

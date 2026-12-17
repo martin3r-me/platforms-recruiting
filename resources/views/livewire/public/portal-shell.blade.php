@@ -1052,6 +1052,12 @@
                 @include('recruiting::livewire.public._portal-tour')
             @endif
 
+            {{-- Portal als App am Handy (12/2026, Baustein D): Melder immer, Pflicht-Seite nur bei Schalter an. --}}
+            @include('recruiting::livewire.public._portal-app-melder')
+            @if ($appPflicht !== 'aus')
+                @include('recruiting::livewire.public._portal-app-pflicht')
+            @endif
+
             {{--
                 Upload-Formular — Ueberlagerung ueber dem ganzen Bildschirm,
                 unabhaengig vom offenen Reiter. $uploadCode ist Server-Zustand

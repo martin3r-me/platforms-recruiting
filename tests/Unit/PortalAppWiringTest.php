@@ -192,7 +192,7 @@ class PortalAppWiringTest extends TestCase
     {
         $k = $this->quelle('resources/views/livewire/public/_portal-app-karte.blade.php');
 
-        $this->assertStringContainsString("get installTeil() { return !this.alsApp && (this.nachfrage !== null || this.iosSafari || this.beruehrung); }", $k);
+        $this->assertStringContainsString("get installTeil() { return !this.pflichtAn && !this.alsApp && (this.nachfrage !== null || this.iosSafari || this.beruehrung); }", $k);
         $this->assertStringContainsString("get menueTipp() { return this.nachfrage === null && !this.iosSafari; }", $k);
         $this->assertStringContainsString("get iosHinweis() { return this.pushServer && this.iosSafari && !this.alsApp; }", $k);
         $this->assertStringContainsString("(pointer: coarse)", $k);

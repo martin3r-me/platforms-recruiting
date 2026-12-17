@@ -202,6 +202,13 @@ class PortalShell extends Component
     #[Locked] public bool $tourFreigegeben = false;
     #[Locked] public bool $tourAuto = false;
 
+    /**
+     * Portal als App am Handy (Check-in-Nachbesserungen 12/2026, Baustein D): aus | pflicht | hinweis |
+     * frei (PortalAppRegel::stand). #[Locked]: der Server entscheidet. Ob das Geraet ein Handy ist und
+     * ob das Portal gerade als App laeuft, weiss nur der Browser — er zeigt die Seite entsprechend.
+     */
+    #[Locked] public string $appPflicht = 'aus';
+
     /** Request-Cache fuer lookupOptionen() -- ein Lookup wird pro Aufruf hoechstens einmal gelesen. */
     private array $lookupCache = [];
 
@@ -2255,6 +2262,64 @@ class PortalShell extends Component
         // Vor der Migration fehlen die Spalten: dann bleibt beides aus.
         $this->tourFreigegeben = $employee->getAttribute('portal_tour_freigegeben_at') !== null;
         $this->tourAuto = $this->tourFreigegeben && $employee->getAttribute('portal_tour_gesehen_at') === null;
+
+        // Portal als App: jeder Fehler heisst „aus“ — nichts hier darf die Anmeldung kosten.
+        try {
+            $this->appPflicht = app(\Platform\Recruiting\Services\PortalAppStand::class)->fuer($this->personenIds($employee))['stand'];
+        } catch (\Throwable) {
+            $this->appPflicht = 'aus';
+        }
+    }
+
+    /** @return list<int> alle Anstellungen derselben Person, die angemeldete zuerst */
+    private function personenIds(RecEmployee $employee): array
+    {
+        try {
+            $ids = app(PersonScopeResolver::class)->forEmployee($employee)['ids'];
+        } catch (\Throwable) {
+            $ids = [];
+        }
+
+        return array_values(array_unique(array_merge([(int) $employee->id], array_map('intval', $ids))));
+    }
+
+    /**
+     * Die Seite meldet beim Laden, wie sie laeuft (Baustein D): gemerkt wird nur, was aus der App kommt.
+     * Ohne Neuaufbau; ohne gueltige Sitzung zeigt die Seite sofort die Anmeldung (wie tourGesehen).
+     */
+    public function appStand(bool $alsApp, string $push = ''): void
+    {
+        $employee = $this->berechtigterMitarbeiter();
+        if ($employee === null) {
+            return;
+        }
+        $this->skipRender();
+        try {
+            app(\Platform\Recruiting\Services\PortalAppStand::class)
+                ->appGemeldet((int) $employee->team_id, (int) $employee->id, $alsApp, mb_substr($push, 0, 12));
+        } catch (\Throwable) {
+            // der Stand ist Beiwerk
+        }
+    }
+
+    /**
+     * „Trotzdem weiter im Browser“ mit Grund (Baustein D). true = gespeichert. Durchgelassen wird die
+     * Person fuer diesen Besuch in jedem Fall — niemand steht vor verschlossenem Portal.
+     */
+    public function appGehtNicht(string $grund, string $geraet = ''): bool
+    {
+        $employee = $this->berechtigterMitarbeiter();
+        if ($employee === null) {
+            return false;
+        }
+        $this->skipRender();
+        try {
+            return app(\Platform\Recruiting\Services\PortalAppStand::class)->weiterImBrowser(
+                (int) $employee->team_id, (int) $employee->id, $this->personenIds($employee), mb_substr($grund, 0, 24), mb_substr($geraet, 0, 12),
+            );
+        } catch (\Throwable) {
+            return false;
+        }
     }
 
     /**
