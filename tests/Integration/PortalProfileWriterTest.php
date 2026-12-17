@@ -117,6 +117,8 @@ class PortalProfileWriterTest extends TestCase
             'database/migrations/2026_05_21_000003_add_full_hr_field_set_to_rec_employees_and_hr_data.php',
             'database/migrations/2026_05_21_000005_add_zas_export_markers_to_rec_employees.php',
             'database/migrations/2026_10_21_000001_add_is_test_to_rec_employees.php',
+            // Geschwister-Anstellung desselben Menschen (EU-Bürger-Test, 17.12.2026).
+            'database/migrations/2026_09_10_000001_add_person_key_to_rec_employees.php',
             'database/migrations/2026_05_21_000007_add_fiktion_file_ids_to_rec_employees.php',
             'database/migrations/2026_05_21_000010_add_schulbescheinigung_file_id_to_rec_employees.php',
             'database/migrations/2026_05_22_000001_add_personnel_number_to_rec_employees.php',
@@ -231,6 +233,44 @@ class PortalProfileWriterTest extends TestCase
         $this->assertSame('Gespeichert.', $ergebnis['meldung']);
         $this->assertSame('Duesseldorf', $ma->fresh()->city);
         $this->assertNull($ma->fresh()->zip);
+    }
+
+    /**
+     * EU-Bürger ja/nein, Prüf-Lauf 17.12.2026: zwei Anstellungen, die andere hat schon eine Antwort. Die
+     * eigene Akte übernimmt sie — eine abweichende Auswahl aus dem Browser setzt sich nicht durch
+     * (sonst stünde bei RG „ja“ und bei MA „nein“, und beide meldeten Verschiedenes an ZAS).
+     */
+    public function test_eu_antwort_der_anderen_anstellung_gilt_und_laesst_sich_nicht_widersprechen(): void
+    {
+        foreach ([[false, '1'], [true, '0']] as $i => [$steht, $versuch]) {
+            $paar = ['person_key' => 'k-' . $i, 'phone' => '+4917012345' . $i];
+            $eigen = $this->mitarbeiter(['is_eu_citizen' => null, 'city' => 'Koeln'] + $paar);
+            $andere = $this->mitarbeiter(['is_eu_citizen' => $steht, 'is_main_employer' => false] + $paar);
+            Capsule::table('rec_employees')->whereIn('id', [$eigen->id, $andere->id])->update($paar + ['is_test' => false]);
+            $eigen = $eigen->fresh();
+            $this->assertArrayHasKey('is_eu_citizen', $eigen->editableFieldsFlat(), 'eigene Akte leer: Feld steht im Blatt');
+
+            $e = (new PortalProfileWriter())->speichere($eigen, ['is_eu_citizen' => $versuch, 'city' => 'Bonn'], 'Adresse');
+
+            $this->assertTrue($e['ok'], (string) $e['fehler']);
+            $this->assertSame('Bonn', $eigen->fresh()->city);
+            $this->assertSame($steht, $eigen->fresh()->is_eu_citizen, 'die eigene Akte übernimmt die stehende Antwort');
+            $this->assertSame($steht, $andere->fresh()->is_eu_citizen, 'die andere bleibt, wie sie ist');
+        }
+    }
+
+    /** Ohne zweite Anstellung zählt die eigene Auswahl — „nein“ wird false, nicht null. */
+    public function test_eu_antwort_ohne_zweite_anstellung_wird_wie_gewaehlt_gespeichert(): void
+    {
+        foreach (['0' => false, '1' => true] as $auswahl => $erwartet) {
+            $ma = $this->mitarbeiter(['is_eu_citizen' => null]);
+
+            $e = (new PortalProfileWriter())->speichere($ma, ['is_eu_citizen' => (string) $auswahl], 'Adresse');
+
+            $this->assertTrue($e['ok']);
+            $this->assertSame($erwartet, $ma->fresh()->is_eu_citizen);
+            $this->assertNotNull($ma->fresh()->zas_changed_at, 'die Antwort geht mit der nächsten Datei an ZAS');
+        }
     }
 
     public function test_ja_nein_laeuft_ueber_PortalBoolValue(): void

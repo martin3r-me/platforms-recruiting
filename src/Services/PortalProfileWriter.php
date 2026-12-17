@@ -197,6 +197,18 @@ final class PortalProfileWriter
 
             return PersonSchwestern::ersterWert($employee, $feld, $schwestern);
         };
+        // EU-Bürger (Prüf-Lauf 17.12.2026): das Feld steht im Katalog, solange die EIGENE Akte keine
+        // Antwort hat. Hat die andere Anstellung desselben Menschen schon eine, gilt die — das Blatt
+        // zeigt sie vorbelegt, und was der Browser dazu schickt, wird durch sie ersetzt. Sonst ließe
+        // sich eine gesetzte Antwort über die zweite Anstellung widersprüchlich beantworten (RG „ja“,
+        // MA „nein“), und beide Akten meldeten Verschiedenes an ZAS.
+        if (array_key_exists('is_eu_citizen', $formwerte)) {
+            $steht = $person('is_eu_citizen');
+            if ($steht !== null && $steht !== '') {
+                $formwerte['is_eu_citizen'] = PortalBoolValue::parse($steht) === false ? '0' : '1';
+            }
+        }
+
         $ablauf = $person('first_aider_valid_until');
         $fehler = PortalProfileGuards::fehler($formwerte, [
             'is_first_aider'                  => $person('is_first_aider'),

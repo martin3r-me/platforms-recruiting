@@ -37,6 +37,7 @@ final class AktenVerlaufAnzeige
         'health_insurance_real'          => 'Krankenkasse real',
         'tax_class'                      => 'Steuerklasse',
         'is_main_employer'               => 'Hauptarbeitgeber',
+        'is_eu_citizen'                  => 'EU-Bürger',
         'other_employer'                 => 'Anderer Arbeitgeber',
     ];
 
