@@ -421,6 +421,9 @@ class PortalPushTest extends TestCase
             'vorschuss_abgelehnt' => ['Dein Vorschuss wurde abgelehnt', 'Mehr im Portal.', 'start'],
             'nachweis' => ['Bitte aktualisiere deine Unterlagen', 'Im Portal ist etwas für dich offen.', 'docs'],
             'aufgaben' => ['Im Portal ist etwas für dich offen', 'Bitte schau kurz rein.', 'start'],
+            // Erinnerung ans Auschecken (Markus 16.12.2026: nur Benachrichtigung, keine WhatsApp): ohne Uhrzeit, ohne Veranstaltung.
+            'noch_eingecheckt' => ['Du bist noch eingecheckt', 'Bitte check im Portal aus, wenn du fertig bist.', 'start'],
+            'auscheck_frist' => ['Du bist noch eingecheckt', 'Auschecken geht nur noch kurze Zeit.', 'start'],
         ];
         $this->assertSame(array_keys($erwartet), SendPortalPush::HINWEIS_ARTEN);
 

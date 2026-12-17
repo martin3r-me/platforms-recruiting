@@ -37,11 +37,15 @@ class SendPortalPush implements ShouldQueue
     public const ART_VERTRAG = 'vertrag';
     public const ART_NACHWEIS = 'nachweis';
     public const ART_AUFGABEN = 'aufgaben';
+    // Erinnerung ans Auschecken (Markus 16.12.2026: „Keine WhatsApp kostet unser Geld“ — nur als Benachrichtigung).
+    public const ART_NOCH_EINGECHECKT = 'noch_eingecheckt';
+    public const ART_AUSCHECK_FRIST = 'auscheck_frist';
 
     /** Arten, die PortalPush::hinweis() annimmt. */
     public const HINWEIS_ARTEN = [
         self::ART_EINSATZ, self::ART_EINSATZ_INFO, self::ART_DOKUMENT, self::ART_INFO, self::ART_VERTRAG,
         self::ART_VORSCHUSS_FREIGEGEBEN, self::ART_VORSCHUSS_UEBERWIESEN, self::ART_VORSCHUSS_ABGELEHNT, self::ART_NACHWEIS, self::ART_AUFGABEN,
+        self::ART_NOCH_EINGECHECKT, self::ART_AUSCHECK_FRIST,
     ];
 
     private const TEXTE = [
@@ -60,6 +64,9 @@ class SendPortalPush implements ShouldQueue
         self::ART_VERTRAG => ['title' => 'Ein Dokument wartet auf deine Unterschrift', 'body' => 'Du findest es im Portal.'],
         self::ART_NACHWEIS => ['title' => 'Bitte aktualisiere deine Unterlagen', 'body' => 'Im Portal ist etwas für dich offen.'],
         self::ART_AUFGABEN => ['title' => 'Im Portal ist etwas für dich offen', 'body' => 'Bitte schau kurz rein.'],
+        // Ohne Uhrzeit und ohne Veranstaltung: steht auf dem Sperrbildschirm.
+        self::ART_NOCH_EINGECHECKT => ['title' => 'Du bist noch eingecheckt', 'body' => 'Bitte check im Portal aus, wenn du fertig bist.'],
+        self::ART_AUSCHECK_FRIST => ['title' => 'Du bist noch eingecheckt', 'body' => 'Auschecken geht nur noch kurze Zeit.'],
     ];
 
     /** Reiter, in dem der Tipp auf die Benachrichtigung landet (PortalShell::REITER); sonst „Einsätze“. */
@@ -72,6 +79,8 @@ class SendPortalPush implements ShouldQueue
         self::ART_VERTRAG => 'docs',
         self::ART_NACHWEIS => 'docs',
         self::ART_AUFGABEN => 'start',
+        self::ART_NOCH_EINGECHECKT => 'start',
+        self::ART_AUSCHECK_FRIST => 'start',
     ];
 
     public int $tries = 1;
