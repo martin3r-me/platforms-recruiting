@@ -210,6 +210,37 @@ class DispoSettingsVersandwegTest extends TestCase
         $this->assertSame('1', $neu->zeitUeberhangAktiv);
     }
 
+    /** Markus 16.12.2026: Erinnerung ans Auschecken — eigener Schalter, Vorgabe aus, im Modal vor Ueberschreiben geschuetzt. */
+    public function test_auscheck_erinnerung_schalter_wird_gespeichert_geladen_und_bleibt_sonst_aus(): void
+    {
+        $k = \Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV;
+        self::einstellungen();
+        $c = self::komponente('anna@rg.de', ['zeitStempelnAktiv' => '1']);
+        $c->save();
+        $this->assertFalse((bool) self::frisch()->getSetting($k), 'Standard: aus');
+
+        $c = self::komponente('anna@rg.de', ['zeitStempelnAktiv' => '1', 'zeitAuscheckErinnerung' => '1']);
+        $c->save();
+        $this->assertTrue(self::frisch()->getSetting($k));
+
+        $neu = self::komponente('anna@rg.de');
+        $neu->mount();
+        $this->assertSame('1', $neu->zeitAuscheckErinnerung);
+
+        $this->assertContains($k, \Platform\Recruiting\Livewire\Applicant\ApplicantSettingsModal::gesperrteSchluessel([]));
+        $view = file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/settings.blade.php');
+        $this->assertStringContainsString('wire:model="zeitAuscheckErinnerung"', $view);
+        $this->assertStringContainsString('Ans Auschecken erinnern (Benachrichtigung)', $view);
+    }
+
+    public function test_auscheck_erinnerung_laeuft_alle_zehn_minuten(): void
+    {
+        $provider = file_get_contents(dirname(__DIR__, 2) . '/src/RecruitingServiceProvider.php');
+        $this->assertStringContainsString('\\Platform\\Recruiting\\Console\\Commands\\AuscheckErinnerungSenden::class', $provider);
+        $this->assertMatchesRegularExpression("/Schedule::command\\('recruiting:auscheck-erinnerung'\\)\\s*->everyTenMinutes\\(\\)/", $provider);
+        $this->assertSame('recruiting:auscheck-erinnerung', (new \Platform\Recruiting\Console\Commands\AuscheckErinnerungSenden())->getName());
+    }
+
     public function test_speichern_aus_einem_teilbereich_laesst_den_rest_stehen(): void
     {
         self::einstellungen([

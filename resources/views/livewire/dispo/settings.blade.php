@@ -318,6 +318,13 @@
                 <span class="block text-xs text-gray-500">Checkt jemand ein, obwohl an dem Tag schon so viele Mitarbeiter eingecheckt sind, wie der Kunde für die Veranstaltung bestellt hat (alle Tätigkeiten zusammen), hält der Teamleiter fest: „Kunde zahlt“ (mit Namen) oder „Kunde zahlt nicht“ (4 Stunden). Bei „zahlt nicht“ bekommt ZAS in der Zeiten-Datei die Spalte „Rabatt“ mit 100; der Lohn bleibt voll. Wirkt nur, wenn die Zeiterfassung an ist.</span>
             </span>
         </label>
+        <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" wire:model="zeitAuscheckErinnerung" class="mt-0.5 rounded border-gray-300" {{ $zeitGesperrt ? 'disabled' : '' }}>
+            <span>
+                <span class="block font-medium text-gray-700">Ans Auschecken erinnern (Benachrichtigung)</span>
+                <span class="block text-xs text-gray-500">Wer nach Schichtende noch eingecheckt ist, bekommt eine Benachrichtigung aufs Handy: 30 Minuten nach dem geplanten Ende und noch einmal eine Stunde, bevor das Auschecken nicht mehr geht. Es geht keine WhatsApp raus; wer Benachrichtigungen nicht eingeschaltet hat, bekommt nichts.</span>
+            </span>
+        </label>
         @if ($zeitGesperrt)
             <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
         @else

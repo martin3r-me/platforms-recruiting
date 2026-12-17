@@ -24,6 +24,7 @@ class RecruitingServiceProvider extends ServiceProvider
                 \Platform\Recruiting\Console\Commands\PersonalreportSenden::class,
                 \Platform\Recruiting\Console\Commands\VorschussSepaLauf::class,
                 \Platform\Recruiting\Console\Commands\IbanWacheLauf::class,
+                \Platform\Recruiting\Console\Commands\AuscheckErinnerungSenden::class,
                 \Platform\Recruiting\Console\Commands\SyncContactPhonesCommand::class,
                 \Platform\Recruiting\Console\Commands\DispatchAutoPilotApplicants::class,
                 \Platform\Recruiting\Console\Commands\EnrichInboxApplicants::class,
@@ -361,6 +362,14 @@ class RecruitingServiceProvider extends ServiceProvider
             ->hourlyAt(10)
             ->timezone('Europe/Berlin')
             ->withoutOverlapping(30)
+            ->runInBackground();
+
+        // Erinnerung ans Auschecken (Markus 16.12.2026): nur Benachrichtigung, keine WhatsApp. Laeuft leer,
+        // solange der Schalter in den Dispo-Einstellungen aus ist.
+        Schedule::command('recruiting:auscheck-erinnerung')
+            ->everyTenMinutes()
+            ->timezone('Europe/Berlin')
+            ->withoutOverlapping(10)
             ->runInBackground();
 
         Schedule::command('recruiting:vorschuss-sepa')

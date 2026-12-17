@@ -77,6 +77,8 @@ class Settings extends Component
 
     /** Über Bedarf eingecheckt: Abfrage beim Teamleiter + Spalte „Rabatt“ an ZAS (DispoUeberhang). */
     public string $zeitUeberhangAktiv = '';
+    /** Erinnerung ans Auschecken per Benachrichtigung (Markus 16.12.2026). */
+    public string $zeitAuscheckErinnerung = '';
     public string $zeitEntsperrenEmails = '';
     /** Stufe "Schulungsbewertung" (14.09.2026) — getrennte Liste, siehe DispoAccess. */
     public string $trainingLeaderEmails = '';
@@ -120,6 +122,7 @@ class Settings extends Component
         $this->trainingLeaderEmails = implode("\n", (array) ($settings->getSetting('dispo_training_leader_emails') ?? []));
         $this->zeitStempelnAktiv    = $settings->getSetting(ZeitSchalter::SETTING_AKTIV) ? '1' : '';
         $this->zeitUeberhangAktiv   = $settings->getSetting(\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV) ? '1' : '';
+        $this->zeitAuscheckErinnerung = $settings->getSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV) ? '1' : '';
         $this->zeitEntsperrenEmails = implode("\n", (array) ($settings->getSetting(ZeitSchalter::SETTING_ENTSPERREN) ?? []));
 
         $this->escalationEnabled     = $settings->getSetting('dispo_escalation_enabled') ? '1' : '';
@@ -296,10 +299,12 @@ class Settings extends Component
             )));
             $settings->setSetting(ZeitSchalter::SETTING_AKTIV, $this->zeitStempelnAktiv !== '');
             $settings->setSetting(\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV, $this->zeitUeberhangAktiv !== '');
+            $settings->setSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV, $this->zeitAuscheckErinnerung !== '');
             $settings->setSetting(ZeitSchalter::SETTING_ENTSPERREN, $zeitEmails);
         }
         $this->zeitStempelnAktiv    = $settings->getSetting(ZeitSchalter::SETTING_AKTIV) ? '1' : '';
         $this->zeitUeberhangAktiv   = $settings->getSetting(\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV) ? '1' : '';
+        $this->zeitAuscheckErinnerung = $settings->getSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV) ? '1' : '';
         $this->zeitEntsperrenEmails = implode("\n", (array) ($settings->getSetting(ZeitSchalter::SETTING_ENTSPERREN) ?? []));
 
         \Platform\Recruiting\Services\Zas\Dispo\DispoAccess::flush();
