@@ -108,6 +108,12 @@
             this.nachfrage = null;
             window.rgInstallNachfrage = null;
         },
+        tourAbstimmen() {
+            var offen = this.zeigePflicht || this.zeigePush;
+            var war = window.rgAppSeiteOffen === true;
+            window.rgAppSeiteOffen = offen;
+            if (war && !offen) { window.dispatchEvent(new Event('rg-tour-auto')); }
+        },
         waehle(g) { this.grund = g; this.schritt = 'hilfe'; },
         weiter() {
             this.durch = true;
@@ -117,7 +123,8 @@
             this.pushFehler = false;
             try { window.dispatchEvent(new CustomEvent('rg-push-einschalten')); } catch (e) { this.pushFehler = true; }
         }
-     }">
+     }"
+     x-effect="tourAbstimmen()">
 
     {{-- Schmaler Hinweis: hat die App schon, ist aber gerade im Browser (z. B. ueber einen WhatsApp-Link). --}}
     <div x-show="zeigeHinweis" class="rg-ap-zeile" style="position:fixed;top:0;left:0;right:0;z-index:30;background:var(--surface, #fff);border-bottom:1px solid var(--line, #e4e2dc);padding:9px 14px;align-items:center;gap:11px;font-size:13px;color:var(--ink-2)">

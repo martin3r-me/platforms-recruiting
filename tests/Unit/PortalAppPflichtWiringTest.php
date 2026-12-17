@@ -157,6 +157,20 @@ class PortalAppPflichtWiringTest extends TestCase
         $this->assertStringContainsString("var stand = s === 'an' ? 'an' : (s === 'abgelehnt' ? 'abgelehnt' : (s === 'aus' ? 'offen' : null));", $karte);
     }
 
+    /**
+     * Tour und App-Seite zugleich (17.12.): die Tour startet nicht unter der Seite, sondern sobald sie zu ist.
+     */
+    public function test_tour_wartet_bis_die_app_seite_zu_ist(): void
+    {
+        $html = $this->seite();
+        $this->assertStringContainsString('var offen = this.zeigePflicht || this.zeigePush;', $html);
+        $this->assertStringContainsString("if (war && !offen) { window.dispatchEvent(new Event('rg-tour-auto')); }", $html);
+        $this->assertStringContainsString('x-effect="tourAbstimmen()"', $html);
+        $tour = $this->quelle('resources/views/livewire/public/_portal-tour.blade.php');
+        $this->assertStringContainsString("if (document.querySelector('.upload-overlay') || window.rgAppSeiteOffen === true) { return; }", $tour);
+        $this->assertStringContainsString('@rg-tour-auto.window="autoStart(tab)"', $tour);
+    }
+
     public function test_app_karte_laesst_bei_pflicht_den_ablage_teil_weg_und_hoert_auf_einschalten(): void
     {
         $karte = $this->quelle('resources/views/livewire/public/_portal-app-karte.blade.php');

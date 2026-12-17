@@ -83,6 +83,8 @@ class Settings extends Component
     public string $zeitNachmelden = '';
     /** Portal als App am Handy: Pflicht-Seite mit „Geht bei mir nicht“ (Markus 16.12.2026, Baustein D). */
     public string $portalAppPflicht = '';
+    /** Kurze Tour im Portal für alle, die sie noch nie gesehen haben (Sebastian 17.12.2026). */
+    public string $portalTourFuerAlle = '';
     public string $zeitEntsperrenEmails = '';
     /** Stufe "Schulungsbewertung" (14.09.2026) — getrennte Liste, siehe DispoAccess. */
     public string $trainingLeaderEmails = '';
@@ -131,6 +133,7 @@ class Settings extends Component
         $this->zeitAuscheckErinnerung = $settings->getSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV) ? '1' : '';
         $this->zeitNachmelden       = $settings->getSetting(\Platform\Recruiting\Services\Zeit\ZeitNachmelden::SETTING_AKTIV) ? '1' : '';
         $this->portalAppPflicht     = $settings->getSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV) ? '1' : '';
+        $this->portalTourFuerAlle   = $settings->getSetting(\Platform\Recruiting\Services\PortalTour::SETTING_ALLE) ? '1' : '';
         $this->zeitEntsperrenEmails = implode("\n", (array) ($settings->getSetting(ZeitSchalter::SETTING_ENTSPERREN) ?? []));
 
         $this->escalationEnabled     = $settings->getSetting('dispo_escalation_enabled') ? '1' : '';
@@ -326,9 +329,11 @@ class Settings extends Component
             $settings->setSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV, $this->zeitAuscheckErinnerung !== '');
             $settings->setSetting(\Platform\Recruiting\Services\Zeit\ZeitNachmelden::SETTING_AKTIV, $this->zeitNachmelden !== '');
             $settings->setSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV, $this->portalAppPflicht !== '');
+            $settings->setSetting(\Platform\Recruiting\Services\PortalTour::SETTING_ALLE, $this->portalTourFuerAlle !== '');
             $settings->setSetting(ZeitSchalter::SETTING_ENTSPERREN, $zeitEmails);
         }
         $this->portalAppPflicht     = $settings->getSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV) ? '1' : '';
+        $this->portalTourFuerAlle   = $settings->getSetting(\Platform\Recruiting\Services\PortalTour::SETTING_ALLE) ? '1' : '';
         $this->zeitStempelnAktiv    = $settings->getSetting(ZeitSchalter::SETTING_AKTIV) ? '1' : '';
         $this->zeitUeberhangAktiv   = $settings->getSetting(\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV) ? '1' : '';
         $this->zeitAuscheckErinnerung = $settings->getSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV) ? '1' : '';

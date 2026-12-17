@@ -344,6 +344,23 @@
         @endif
     </div>
 
+    {{-- Kurze Tour im Portal für alle (Sebastian 17.12.2026). --}}
+    <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
+        <h2 class="text-base font-semibold">Kurze Tour im Portal</h2>
+        <label class="flex items-start gap-2 text-sm">
+            <input type="checkbox" wire:model="portalTourFuerAlle" class="mt-0.5 rounded border-gray-300" {{ $zeitGesperrt ? 'disabled' : '' }}>
+            <span>
+                <span class="block font-medium text-gray-700">Tour allen zeigen, die sie noch nicht gesehen haben</span>
+                <span class="block text-xs text-gray-500">Wer das neue Portal öffnet und die Tour noch nie gesehen hat, bekommt sie einmal von selbst – auch neu Eingeladene. Sie lässt sich jederzeit überspringen. Wer sie schon gesehen hat, findet sie im Profil unter „Kurze Tour ansehen“.</span>
+            </span>
+        </label>
+        @if ($zeitGesperrt)
+            <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
+        @else
+            <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen.</p>
+        @endif
+    </div>
+
     {{-- Portal als App am Handy (Check-in-Nachbesserungen 12/2026, Baustein D). Übersicht nur lesend. --}}
     @php
         $appUebersicht = $this->portalAppUebersicht();

@@ -157,7 +157,8 @@
             if (!this.auto) { return; }
             setTimeout(() => {
                 // Ist gerade ein Blatt offen (Nachweis, Dokument), nicht dazwischenfunken — dann beim nächsten Öffnen.
-                if (document.querySelector('.upload-overlay')) { return; }
+                // Liegt die Seite „Portal als App“ darüber, wartet die Tour, bis sie zu ist (rg-tour-auto).
+                if (document.querySelector('.upload-overlay') || window.rgAppSeiteOffen === true) { return; }
                 this.starte(aktuell);
             }, 700);
         },
@@ -256,6 +257,7 @@
      }"
      x-init="autoStart(tab)"
      @rg-tour-start.window="starte(tab)"
+     @rg-tour-auto.window="autoStart(tab)"
      @keydown.escape.window="offen && ende()"
      @keydown.arrow-right.window="offen && weiter()"
      @keydown.arrow-left.window="offen && zurueck()">

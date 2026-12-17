@@ -305,6 +305,50 @@ class DispoSettingsVersandwegTest extends TestCase
         }
     }
 
+    /** Sebastian 17.12.2026: Tour abgenommen — Schalter „für alle“, Vorgabe aus, geschuetzt, nur Freigeber. */
+    public function test_tour_fuer_alle_schalter_wird_gespeichert_geladen_und_ist_geschuetzt(): void
+    {
+        $k = \Platform\Recruiting\Services\PortalTour::SETTING_ALLE;
+        $this->assertSame('portal_tour_fuer_alle', $k);
+        self::einstellungen();
+        $c = self::komponente('anna@rg.de', ['portalAppPflicht' => '1']);
+        $c->save();
+        $this->assertFalse((bool) self::frisch()->getSetting($k), 'Standard: aus');
+
+        $c = self::komponente('anna@rg.de', ['portalTourFuerAlle' => '1']);
+        $c->save();
+        $this->assertTrue(self::frisch()->getSetting($k));
+        $this->assertFalse((bool) self::frisch()->getSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV), 'hängt nicht an der App-Pflicht');
+
+        $neu = self::komponente('anna@rg.de');
+        $neu->mount();
+        $this->assertSame('1', $neu->portalTourFuerAlle);
+
+        $this->assertContains($k, \Platform\Recruiting\Livewire\Applicant\ApplicantSettingsModal::gesperrteSchluessel([]));
+        $this->assertFalse(\Platform\Recruiting\Models\RecApplicantSettings::DEFAULT_SETTINGS[$k]);
+    }
+
+    public function test_tour_fuer_alle_nur_der_freigeber_schaltet(): void
+    {
+        $k = \Platform\Recruiting\Services\PortalTour::SETTING_ALLE;
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de']);
+        $c = self::komponente('anna@rg.de', ['portalTourFuerAlle' => '1']);
+        $c->save();
+        $this->assertFalse((bool) self::frisch()->getSetting($k));
+        $this->assertSame('', $c->portalTourFuerAlle);
+    }
+
+    public function test_tour_kasten_steht_nur_im_bereich_mitarbeiter(): void
+    {
+        self::einstellungen();
+        foreach (['alle' => true, 'mitarbeiter' => true, 'disposition' => false, 'zugriffe' => false] as $bereich => $da) {
+            $html = self::rendere($bereich);
+            $this->assertSame($da, str_contains($html, 'Kurze Tour im Portal'), $bereich);
+            $this->assertSame($da, str_contains($html, 'wire:model="portalTourFuerAlle"'), $bereich);
+        }
+        $this->assertStringContainsString('Wer sie schon gesehen hat, findet sie im Profil unter „Kurze Tour ansehen“.', self::rendere('mitarbeiter'));
+    }
+
     public function test_auscheck_erinnerung_laeuft_alle_zehn_minuten(): void
     {
         $provider = file_get_contents(dirname(__DIR__, 2) . '/src/RecruitingServiceProvider.php');

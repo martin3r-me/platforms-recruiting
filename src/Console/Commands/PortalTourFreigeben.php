@@ -10,6 +10,9 @@ use Platform\Recruiting\Services\PersonScopeResolver;
 /**
  * Schaltet die kurze Tour durch das neue Portal frei (Sebastian 11.12.2026).
  *
+ * Seit 17.12.2026 gibt es den Hauptschalter „Tour allen zeigen“ (Einstellungen → Mitarbeiter,
+ * PortalTour::SETTING_ALLE); dieses Kommando bleibt für Einzelne, solange er aus ist, und zum
+ * Wiederholen. Ursprünglich:
  * NUR für einzelne Personen zum Ausprobieren (Sebastian 11.12.2026: die Tour
  * wird erst angeschaut, ggf. erweitert und abgesegnet; Pilot-Leute bekommen
  * sie vorerst nicht). Für alle ist bewusst nichts gebaut — geplant ist dann ein

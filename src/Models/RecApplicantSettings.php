@@ -202,6 +202,7 @@ class RecApplicantSettings extends Model
         'comms_topic_enabled' => false,          // Default aus, Rollout bewusst
         'comms_topic_quiet_hours' => 8,          // Ruhezeit in Stunden, in beide Richtungen
         'comms_topic_nur_pilot' => true,         // Nur Pilotgruppe (PilotKreis); Sebastian 19.10.2026: neue Features erst im Pilot
+        'portal_tour_fuer_alle' => false,        // Kurze Tour im Portal fuer alle, die sie nie sahen (17.12.2026)
         'portal_app_pflicht' => false,           // Portal als App am Handy: Pflicht-Seite (12/2026); erst nach Geraetetest an
         'comms_topic_portal_link' => false,      // Vierter Punkt „Link zum Portal“ (12/2026); Default aus
         'comms_topic_lohn_url' => null,          // Login-Anleitung fuer den Lohn-Zweig; leer = Text ohne Knopf

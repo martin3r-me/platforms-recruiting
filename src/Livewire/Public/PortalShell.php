@@ -2260,8 +2260,21 @@ class PortalShell extends Component
         $this->initialen   = $this->initialen($employee);
 
         // Vor der Migration fehlen die Spalten: dann bleibt beides aus.
-        $this->tourFreigegeben = $employee->getAttribute('portal_tour_freigegeben_at') !== null;
-        $this->tourAuto = $this->tourFreigegeben && $employee->getAttribute('portal_tour_gesehen_at') === null;
+        // Schalter „Tour für alle“ (17.12.2026): dann braucht es keine Einzel-Freigabe, und „gesehen“
+        // zählt über alle Anstellungen der Person. Jeder Fehler heisst: wie ohne Schalter.
+        $tourAlle = false;
+        $tourGesehen = $employee->getAttribute('portal_tour_gesehen_at') !== null;
+        try {
+            $tourAlle = app(\Platform\Recruiting\Services\PortalTour::class)->fuerAlle();
+            if ($tourAlle && !$tourGesehen) {
+                $tourGesehen = DB::table('rec_employees')->whereIn('id', $this->personenIds($employee))
+                    ->whereNotNull('portal_tour_gesehen_at')->exists();
+            }
+        } catch (\Throwable) {
+            $tourAlle = false;
+        }
+        $this->tourFreigegeben = $tourAlle || $employee->getAttribute('portal_tour_freigegeben_at') !== null;
+        $this->tourAuto = $this->tourFreigegeben && !$tourGesehen;
 
         // Portal als App: jeder Fehler heisst „aus“ — nichts hier darf die Anmeldung kosten.
         try {
@@ -2344,9 +2357,12 @@ class PortalShell extends Component
             $ids = app(PersonScopeResolver::class)->forEmployee($employee)['ids'];
             $ids = array_values(array_unique(array_merge([(int) $employee->id], array_map('intval', $ids))));
 
+            // Bei „Tour für alle“ gibt es keine Einzel-Freigabe, an der man es festmachen könnte.
+            $alle = app(\Platform\Recruiting\Services\PortalTour::class)->fuerAlle();
+
             DB::table('rec_employees')
                 ->whereIn('id', $ids)
-                ->whereNotNull('portal_tour_freigegeben_at')
+                ->when(!$alle, fn ($q) => $q->whereNotNull('portal_tour_freigegeben_at'))
                 ->whereNull('portal_tour_gesehen_at')
                 ->update(['portal_tour_gesehen_at' => now()]);
         } catch (\Throwable $e) {
