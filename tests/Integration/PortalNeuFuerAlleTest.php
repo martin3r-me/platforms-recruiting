@@ -269,6 +269,19 @@ final class PortalNeuFuerAlleTest extends TestCase
         $this->assertSame(0, DB::table('rec_employee_proofs')->count(), 'kein Nachweis ohne Stempel');
     }
 
+    public function test_ein_deadlock_wird_nie_geschluckt(): void
+    {
+        // Beim Deadlock ist die Transaktion des Aufrufers verworfen: die Anlage muss als Ganzes scheitern.
+        DB::connection()->beforeExecuting(function (string $sql) {
+            if (str_contains($sql, 'update "rec_employees" set "portal_v2_since"')) {
+                throw new \Illuminate\Database\DeadlockException('Deadlock found');
+            }
+        });
+
+        $this->expectException(\Illuminate\Database\DeadlockException::class);
+        RecEmployee::create(['team_id' => 3, 'first_name' => 'Erika', 'last_name' => 'Muster', 'is_active' => true]);
+    }
+
     // ---------------------------------------------------------------- Nachzug
 
     public function test_nachzug_stellt_aktive_im_alten_portal_um_und_nur_die(): void
@@ -371,6 +384,25 @@ final class PortalNeuFuerAlleTest extends TestCase
         $this->assertSame([$neu], $e['umgestellt']);
         $this->assertSame(0, $e['nachweise']);
         $this->assertSame(1, DB::table('rec_employee_proofs')->count());
+    }
+
+    public function test_unterlage_an_schon_umgestellter_geschwister_anstellung_wird_mitgenommen(): void
+    {
+        // Y ist schon im neuen Portal, hat das Foto nur in der Altspalte; X zieht jetzt nach. Ohne Y im Planer
+        // bliebe der Mensch bei „Fehlt noch“ — nachweise-umziehen legte den Nachweis an, also auch hier.
+        [$foto] = ProofTypes::legacyFileColumns('selfie');
+        $y = $this->zeile(['rec_person_id' => 77, 'person_key' => 'K9', 'portal_v2_since' => '2026-10-29 14:55:27', $foto => 601]);
+        $x = $this->zeile(['rec_person_id' => 77, 'person_key' => 'K9']);
+
+        $e = $this->dienst()->nachziehen();
+
+        $this->assertSame([$x], $e['umgestellt']);
+        $this->assertSame(1, $e['nachweise']);
+        $n = DB::table('rec_employee_proofs')->get();
+        $this->assertCount(1, $n);
+        $this->assertSame($y, (int) $n[0]->rec_employee_id);
+        $this->assertSame(601, (int) $n[0]->file_id);
+        $this->assertSame('2026-10-29 14:55:27', $this->seit($y), 'das Datum der Geschwister-Anstellung bleibt');
     }
 
     public function test_probelauf_schreibt_nichts(): void

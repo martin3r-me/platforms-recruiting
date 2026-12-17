@@ -395,6 +395,8 @@ class DispoSettingsVersandwegTest extends TestCase
         $html = self::rendere('mitarbeiter');
         $this->assertStringContainsString('Wer heute noch im alten Portal ist, wird nach dem Einschalten innerhalb von zehn Minuten ebenfalls umgestellt.', $html);
         $this->assertStringContainsString('Ausschalten stellt niemanden zurück.', $html);
+        $this->assertStringContainsString('gilt danach für alle', $html);
+        $this->assertStringNotContainsString('verschickt wird dabei nichts', $html, 'stimmte nur für den Umstellvorgang selbst (Prüf-Lauf 17.12.)');
         $this->assertStringContainsString('Noch im alten Portal:', $html);
     }
 

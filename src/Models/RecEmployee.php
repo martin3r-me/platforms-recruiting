@@ -247,6 +247,8 @@ class RecEmployee extends Model
                 if ($seit !== null) {
                     $model->setAttribute('portal_v2_since', $seit);
                 }
+            } catch (\Illuminate\Database\DeadlockException $e) {
+                throw $e; // die Transaktion des Aufrufers ist verworfen — nie schlucken
             } catch (\Throwable) {
                 // die Anlage haengt nie am Portal-Schalter; der Nachzug holt es nach
             }

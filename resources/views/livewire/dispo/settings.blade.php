@@ -352,7 +352,7 @@
             <input type="checkbox" wire:model="portalNeuFuerAlle" class="mt-0.5 rounded border-gray-300" {{ $zeitGesperrt ? 'disabled' : '' }}>
             <span>
                 <span class="block font-medium text-gray-700">Alle aktiven Mitarbeiter nutzen das neue Portal</span>
-                <span class="block text-xs text-gray-500">Neu angelegte und wieder aktive Mitarbeiter starten sofort im neuen Portal. Achtung: Wer heute noch im alten Portal ist, wird nach dem Einschalten innerhalb von zehn Minuten ebenfalls umgestellt. Alte Links führen danach automatisch ins neue Portal, verschickt wird dabei nichts. Ausschalten stellt niemanden zurück.</span>
+                <span class="block text-xs text-gray-500">Neu angelegte und wieder aktive Mitarbeiter starten sofort im neuen Portal. Achtung: Wer heute noch im alten Portal ist, wird nach dem Einschalten innerhalb von zehn Minuten ebenfalls umgestellt. Alte Links führen danach automatisch ins neue Portal. Das Umstellen selbst verschickt nichts; alles, was bisher nur für die Pilotgruppe galt (Themen-Auswahl in WhatsApp, Einchecken, Vorschuss), gilt danach für alle. Ausschalten stellt niemanden zurück.</span>
             </span>
         </label>
         <p class="text-xs text-gray-500">Noch im alten Portal: {{ $nochAlt }} aktive {{ $nochAlt === 1 ? 'Anstellung' : 'Anstellungen' }}.</p>

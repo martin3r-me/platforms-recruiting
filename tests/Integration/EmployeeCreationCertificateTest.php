@@ -366,6 +366,42 @@ class EmployeeCreationCertificateTest extends TestCase
     }
 
     /**
+     * Hauptschalter „Alle aktiven Mitarbeiter nutzen das neue Portal“ (17.12.2026) im ECHTEN
+     * Anlageweg: mit Schalter startet die neue Anstellung im neuen Portal, ohne bleibt sie im alten.
+     * Eigene Teams, damit die festgenagelten Query-Zahlen der Nachbartests unberuehrt bleiben.
+     */
+    public function testNeueAnstellungStartetMitHauptschalterImNeuenPortal(): void
+    {
+        $container = Container::getInstance();
+        $k = \Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING;
+        try {
+            foreach ([[61, true], [62, false]] as [$team, $an]) {
+                $container->instance(\Platform\Recruiting\Services\Zeit\ZeitSchalter::class, new class($team) extends \Platform\Recruiting\Services\Zeit\ZeitSchalter {
+                    public function __construct(private int $team) {}
+
+                    public function teamId(): int
+                    {
+                        return $this->team;
+                    }
+                });
+                DB::table('rec_applicant_settings')->insert(['team_id' => $team, 'settings' => json_encode([$k => $an]), 'created_at' => now(), 'updated_at' => now()]);
+
+                $employee = (new CreateEmployeeFromApplicantService())->createOrUpdate($this->bewerberMitSchulung($team), null);
+
+                $this->assertInstanceOf(RecEmployee::class, $employee);
+                $roh = DB::table('rec_employees')->where('id', $employee->id)->first();
+                $this->assertSame($an, $roh->portal_v2_since !== null, "Team {$team}");
+                $this->assertSame($an, $employee->portal_v2_since !== null, 'auch am zurueckgegebenen Modell');
+                $this->assertNotNull($roh->rec_person_id, 'der Personen-Link laeuft wie bisher');
+                $this->assertTrue((bool) $roh->is_active);
+            }
+        } finally {
+            $container->forgetInstance(\Platform\Recruiting\Services\Zeit\ZeitSchalter::class);
+            unset($container[\Platform\Recruiting\Services\Zeit\ZeitSchalter::class]);
+        }
+    }
+
+    /**
      * Der Idempotenz-Pfad bleibt ein einziger Query: der Hook sitzt HINTER dem
      * frueh zurueckkehrenden Zweig, nicht davor.
      */

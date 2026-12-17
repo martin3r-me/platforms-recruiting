@@ -66,7 +66,8 @@ class PortalNeuFuerAlle
 
     /**
      * Gerade angelegte Anstellung. Liefert den gesetzten Zeitpunkt oder null (aus, anderes Team,
-     * inaktiv, schon umgestellt). Wirft nicht: die Anlage eines Mitarbeiters hängt nie daran.
+     * inaktiv, schon umgestellt). Wirft nicht: die Anlage eines Mitarbeiters hängt nie daran —
+     * einzige Ausnahme ist ein Deadlock, den die Anlage ohnehin nicht überlebt.
      */
     public function fuerNeue(RecEmployee $employee): ?string
     {
@@ -86,6 +87,11 @@ class PortalNeuFuerAlle
             );
 
             return in_array((int) $employee->id, $ergebnis['umgestellt'], true) ? $ergebnis['seit'] : null;
+        } catch (\Illuminate\Database\DeadlockException $e) {
+            // Bei einem Deadlock hat die Datenbank die GANZE Transaktion des Aufrufers verworfen (kein
+            // Rücksprung zum Savepoint). Das zu schlucken ließe die Anlage auf einer toten Transaktion
+            // weiterlaufen — hier muss sie als Ganzes scheitern (Prüf-Lauf 17.12.2026).
+            throw $e;
         } catch (\Throwable) {
             return null;
         }
@@ -140,9 +146,13 @@ class PortalNeuFuerAlle
 
         // Nur dieses Team, nur wer wirklich noch im alten Portal ist (auch inaktive Geschwister).
         $ziel = [];
+        $menschen = [];
         foreach (array_chunk(array_keys($alle), 500) as $teil) {
-            foreach (DB::table('rec_employees')->whereIn('id', $teil)->where('team_id', $team)->whereNull('portal_v2_since')->orderBy('id')->pluck('id') as $id) {
-                $ziel[] = (int) $id;
+            foreach (DB::table('rec_employees')->whereIn('id', $teil)->where('team_id', $team)->orderBy('id')->get(['id', 'portal_v2_since']) as $r) {
+                $menschen[] = (int) $r->id;
+                if ($r->portal_v2_since === null) {
+                    $ziel[] = (int) $r->id;
+                }
             }
         }
         sort($ziel);
@@ -153,7 +163,10 @@ class PortalNeuFuerAlle
             return ['umgestellt' => [], 'nachweise' => 0, 'zweifel' => $zweifel, 'seit' => null];
         }
 
-        $nachweise = $this->nachweiseUmziehen($ziel, $probe);
+        // Über ALLE Anstellungen dieser Menschen im Team, nicht nur über die Umzustellenden: liegt die
+        // Unterlage an einer schon umgestellten Geschwister-Anstellung ohne Nachweis-Zeile, bliebe der
+        // Mensch sonst bei „Fehlt noch“ (Prüf-Lauf 17.12.2026). So rechnet auch nachweise-umziehen.
+        $nachweise = $this->nachweiseUmziehen($menschen, $probe);
 
         $seit = now()->format('Y-m-d H:i:s');
         if (!$probe) {
@@ -166,9 +179,9 @@ class PortalNeuFuerAlle
     }
 
     /**
-     * Nachweise aus den Altspalten dieser Anstellungen, soweit die Person die Art noch nicht hat —
-     * derselbe Planer und derselbe Personen-Schlüssel wie recruiting:nachweise-umziehen, nur auf
-     * die Betroffenen begrenzt.
+     * Nachweise aus den Altspalten dieser Anstellungen (alle Anstellungen der betroffenen Menschen im
+     * Team), soweit die Person die Art noch nicht hat — derselbe Planer und derselbe Personen-Schlüssel
+     * wie recruiting:nachweise-umziehen, nur auf die Betroffenen begrenzt.
      *
      * @param list<int> $ids
      */
