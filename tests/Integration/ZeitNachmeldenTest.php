@@ -361,4 +361,17 @@ class ZeitNachmeldenTest extends ZeitTestCase
         $this->assertSame('01:30', $this->dienst()->zeilen($ma, Carbon::now())[0]['nachgemeldet']);
         $this->assertSame('2026-10-02 01:30', RecZeitNachmeldung::query()->sole()->gemeldet_gehen_at->setTimezone('Europe/Berlin')->format('Y-m-d H:i'));
     }
+    /** Fund des Pruef-Laufs 17.12.: die Schicht wurde verlegt, das Fenster ist wieder offen, er checkt regulaer aus — die alte Angabe ist damit erledigt. */
+    public function test_regulaeres_auschecken_loest_die_nachmeldung_ab(): void
+    {
+        [$ma, $a] = $this->vergessen();
+        $this->assertSame('ok', $this->dienst()->nachmelden($ma, $a->id, '2026-10-01', '22:15', Carbon::now()));
+        $a->forceFill(['datum' => '2026-10-02', 'von' => '08:00', 'bis' => '12:00'])->save();
+
+        $this->assertSame('ok', $this->dienst()->gehen($ma, $a->id, Carbon::now()));
+
+        $n = RecZeitNachmeldung::query()->sole();
+        $this->assertSame(RecZeitNachmeldung::ERSETZT, $n->entscheidung);
+        $this->assertSame('Erika Muster', $n->entschieden_von);
+    }
 }

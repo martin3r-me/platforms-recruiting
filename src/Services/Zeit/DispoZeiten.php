@@ -97,9 +97,12 @@ class DispoZeiten
      * „So uebernehmen“ (Markus 16.12.2026): das vom Mitarbeiter nachgemeldete Ende wird das Gehen — als
      * Korrektur mit festem Grund, gerundet wie jede Zeit. Erst danach laesst sich die Zeit erledigen.
      *
-     * ok | keine | gesperrt | ungueltig | unveraendert | aus | ohne_person
+     * $gesehen = die Angabe, wie sie im Fenster stand (ZeitNachmelden::text). Hat der Mitarbeiter sie inzwischen
+     * geaendert, wird nichts geschrieben — der Projektleiter gibt nur frei, was er gesehen hat.
+     *
+     * ok | keine | geaendert | gesperrt | ungueltig | unveraendert | aus | ohne_person
      */
-    public function nachmeldungUebernehmen(RecDispoAssignment $a, ZeitAkteur $akteur): string
+    public function nachmeldungUebernehmen(RecDispoAssignment $a, ZeitAkteur $akteur, ?string $gesehen = null): string
     {
         $dienst = $this->nachmelden();
         if (!$this->schalter->aktiv() || $dienst === null || !$dienst->aktiv()) {
@@ -113,13 +116,13 @@ class DispoZeiten
         if ($n === null) {
             return 'keine';
         }
+        if ($gesehen !== null && ZeitNachmelden::text($n->gemeldet_gehen_at) !== $gesehen) {
+            return 'geaendert';
+        }
 
         $status = $this->uhr->korrigieren($bezug, $akteur, ['gehen_at' => $n->gemeldet_gehen_at], ZeitNachmelden::GRUND_UEBERNOMMEN);
         if ($status === 'ok') {
             $dienst->alsUebernommen($n, $akteur);
-        } elseif ($status === 'unveraendert') {
-            // Das Gehen stand schon genau so da: die Angabe ist damit erledigt.
-            $dienst->ersetzen($a, $akteur);
         }
 
         return $status;

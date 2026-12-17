@@ -76,12 +76,14 @@
                     <div class="rounded-lg border border-amber-300 bg-amber-50 p-3">
                         <h3 class="text-sm font-medium text-gray-800">Ende vom Mitarbeiter nachgemeldet</h3>
                         <p class="mt-0.5 text-sm text-gray-700">Gemeldet am {{ $zn['gemeldet'] }}: aufgehört am {{ $zn['gehen'] }} Uhr.</p>
-                        @if (!$zfNurLesen)
+                        @if (!$zfNurLesen && !$eventOnly)
                             <div class="mt-2 border-t border-gray-200/70 pt-2">
-                                <button type="button" wire:click="nachmeldungUebernehmen" wire:loading.attr="disabled" class="rounded border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50"
+                                <button type="button" wire:click="nachmeldungUebernehmen('{{ $zn['gehen'] }}')" wire:loading.attr="disabled" class="rounded border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50"
                                         title="Trägt das gemeldete Ende als Gehen ein (gerundet auf die Viertelstunde), Grund: vom Mitarbeiter nachgemeldet">So übernehmen</button>
                                 <p class="mt-1 text-xs text-gray-500">Oder oben selbst „Gehen“ eintragen und speichern.</p>
                             </div>
+                        @elseif (!$zfNurLesen)
+                            <p class="mt-1 text-xs text-gray-500">Die Freigabe macht die Projektleitung mit eigener Anmeldung.</p>
                         @endif
                     </div>
                 @endif

@@ -57,6 +57,14 @@ class NachmeldungRegelTest extends TestCase
         $this->assertSame('2026-07-01 21:15', NachmeldungRegel::ausEingabe('2026-07-01', '23:15')->setTimezone('UTC')->format('Y-m-d H:i'));
     }
 
+    /** Zeitumstellung: 02:30 gibt es am 28.03.2027 nicht — abweisen statt still verschieben (wie ZeitAnzeige::ausEingabe). */
+    public function test_uhrzeit_die_es_nicht_gibt_ergibt_null(): void
+    {
+        $this->assertNull(NachmeldungRegel::ausEingabe('2027-03-28', '02:30'));
+        $this->assertNotNull(NachmeldungRegel::ausEingabe('2027-03-28', '03:30'));
+        $this->assertNotNull(NachmeldungRegel::ausEingabe('2026-10-25', '02:30'));
+    }
+
     public function test_kaputte_eingabe_ergibt_null(): void
     {
         foreach ([['15.12.2026', '23:15'], ['2026-12-15', '25:00'], ['2026-12-15', '23:60'], ['2026-02-30', '10:00'], ['', ''], ['2026-12-15', '23:15:00'], ['2026-12-15 ', '23:15'], ["2026-12-15\n", '23:15']] as [$tag, $zeit]) {

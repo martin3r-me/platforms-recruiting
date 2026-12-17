@@ -272,4 +272,13 @@ class NachmeldungSammelmeldungTest extends ZeitTestCase
         $this->assertStringContainsString('wire:model="filialeZeitMeldungEmail.{{ $nr }}"', $view);
         $this->assertStringContainsString('E-Mail für Zeit-Meldungen', $view);
     }
+    /** Fund des Pruef-Laufs 17.12.: der Lauf startet nie auf die Sekunde gleich — gezaehlt wird nach Kalendertagen. */
+    public function test_erneut_nach_drei_kalendertagen_auch_wenn_der_lauf_frueher_startet(): void
+    {
+        $this->nachgemeldet($this->va(100, 'RG20660'), 951);
+        $this->lauf('2026-10-02 08:00:03');
+
+        $this->assertSame([], $this->lauf('2026-10-04 08:00:01'));
+        $this->assertSame([100 => 1], $this->lauf('2026-10-05 08:00:01'));
+    }
 }

@@ -209,7 +209,21 @@ class PortalStempeln
             return 'nicht_erlaubt';
         }
 
-        return $this->uhr->gehen($k['bezug'], $k['akteur'], Stempeluhr::ART_SELBST, $this->alsCarbon($jetzt));
+        $status = $this->uhr->gehen($k['bezug'], $k['akteur'], Stempeluhr::ART_SELBST, $this->alsCarbon($jetzt));
+        if ($status === 'ok') {
+            // Regulaer ausgecheckt (z. B. weil die Schicht verlegt wurde und das Fenster wieder offen ist):
+            // eine fruehere Nachmeldung ist damit erledigt. Wirft nie (ZeitNachmelden::ersetzen).
+            try {
+                $a = RecDispoAssignment::query()->find($assignmentId);
+                if ($a !== null) {
+                    $this->nachmeldenDienst()?->ersetzen($a, $k['akteur']);
+                }
+            } catch (\Throwable) {
+                // Stempel steht; die Nachmeldung ist Beiwerk.
+            }
+        }
+
+        return $status;
     }
 
     /**
@@ -283,6 +297,10 @@ class PortalStempeln
             'vor_kommen' => 'Das Ende muss nach dem Einchecken liegen.',
             'zukunft' => 'Das Ende darf nicht in der Zukunft liegen.',
             'zu_lang' => 'Das ist zu lange nach dem Einchecken – ' . $dispo,
+            // Die Disposition hat die Zeit inzwischen eingetragen: niemand muss anrufen.
+            'schon_ausgecheckt', 'gesperrt' => $duzen
+                ? 'Deine Zeit ist inzwischen eingetragen. Du musst nichts mehr tun.'
+                : 'Ihre Zeit ist inzwischen eingetragen. Sie müssen nichts mehr tun.',
             default => 'Das hat nicht geklappt – ' . $dispo,
         };
     }

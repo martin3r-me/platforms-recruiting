@@ -81,7 +81,8 @@ class NachmeldungSammelmeldung
         }
         $jetzt = CarbonImmutable::instance($jetzt);
         $jetztDb = $jetzt->setTimezone(date_default_timezone_get())->format('Y-m-d H:i:s');
-        $grenze = $jetzt->subDays(self::ERNEUT_NACH_TAGEN);
+        // Nach Kalendertagen (Ortszeit): der Lauf startet nie auf die Sekunde gleich.
+        $heute = ZeitAnzeige::ortszeit($jetzt)->startOfDay();
 
         try {
             $offene = RecZeitNachmeldung::query()
@@ -93,9 +94,14 @@ class NachmeldungSammelmeldung
             if ($offene->isEmpty()) {
                 return [];
             }
-            // Nur Zeilen, an denen noch dieselbe Person haengt — nur die sieht der Projektleiter (wie fuerEvent).
+            // Nur, was der Projektleiter auch sieht (wie ZeitNachmelden::fuerEvent): der Zeiteintrag ist noch ohne
+            // Gehen und gehoert der Person, die aktuell an seiner Zeile haengt.
+            $eintraege = \Platform\Recruiting\Zeit\ZeitEintrag::query()
+                ->whereIn('id', $offene->pluck('zeit_eintrag_id')->unique()->all())
+                ->whereNotNull('kommen_at')->whereNull('gehen_at')
+                ->get(['id', 'person_id', 'bezug_id'])->keyBy('id');
             $personen = RecDispoAssignment::query()
-                ->whereIn('id', $offene->pluck('rec_dispo_assignment_id')->unique()->all())
+                ->whereIn('id', $eintraege->pluck('bezug_id')->unique()->all())
                 ->get(['id', 'rec_employee_id', 'rec_dispo_event_id'])->keyBy('id');
             $events = RecDispoEvent::query()
                 ->whereIn('id', $personen->pluck('rec_dispo_event_id')->filter()->unique()->all())
@@ -110,8 +116,9 @@ class NachmeldungSammelmeldung
         // Filiale → ['neu' => [eventId => [ids]], 'offen' => [eventId => [ids]]]
         $jeFiliale = [];
         foreach ($offene as $n) {
-            $a = $personen->get((int) $n->rec_dispo_assignment_id);
-            if ($a === null || (int) $a->rec_employee_id !== (int) $n->rec_employee_id) {
+            $e = $eintraege->get((int) $n->zeit_eintrag_id);
+            $a = $e === null ? null : $personen->get((int) $e->bezug_id);
+            if ($a === null || (int) $a->rec_employee_id !== (int) $e->person_id) {
                 continue;
             }
             $event = $events->get((int) $a->rec_dispo_event_id);
@@ -120,7 +127,7 @@ class NachmeldungSammelmeldung
             }
             if ($n->gemeldet_tagesmeldung_at === null) {
                 $art = 'neu';
-            } elseif ($n->erneut_gemeldet_at === null && CarbonImmutable::instance($n->gemeldet_tagesmeldung_at)->lte($grenze)) {
+            } elseif ($n->erneut_gemeldet_at === null && ZeitAnzeige::ortszeit($n->gemeldet_tagesmeldung_at)->startOfDay()->addDays(self::ERNEUT_NACH_TAGEN)->lte($heute)) {
                 $art = 'offen';
             } else {
                 continue;

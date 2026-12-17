@@ -139,21 +139,25 @@ class ZeitNachmelden
     }
 
     /**
-     * Die offene Nachmeldung zu dieser Einbuchung — nur, wenn die Zeit der Person gehoert, die AKTUELL an der
-     * Zeile haengt (wie DispoZeiten::fuerEvent). Ohne Schalter-Pruefung; wirft nie.
+     * Die offene Nachmeldung zu dieser Einbuchung. Verknuepft wird ueber den ZEITEINTRAG der Person, die AKTUELL
+     * an der Zeile haengt (wie DispoZeiten::fuerEvent) — nicht ueber die Anstellung, die an der Nachmeldung steht:
+     * schreibt der ZAS-Import die Zeile auf die andere Anstellung derselben Person um, zieht der Zeiteintrag mit
+     * und die Nachmeldung mit ihm (Pruef-Lauf 17.12.2026). Mit $nurOhneGehen zaehlt sie nur, solange die Zeit
+     * noch kein Gehen hat — eine alte Angabe darf ein echtes Gehen nie ueberschreiben. Ohne Schalter-Pruefung;
+     * wirft nie.
      */
-    public function offeneZu(RecDispoAssignment $a): ?RecZeitNachmeldung
+    public function offeneZu(RecDispoAssignment $a, bool $nurOhneGehen = true): ?RecZeitNachmeldung
     {
         try {
             if (empty($a->rec_employee_id) || !self::tabelleDa()) {
                 return null;
             }
+            $e = ZeitEintrag::finde(DispoZeitBezug::PERSON_TYP, (int) $a->rec_employee_id, DispoZeitBezug::BEZUG_TYP, (int) $a->id);
+            if ($e === null || ($nurOhneGehen && ($e->gehen_at !== null || $e->kommen_at === null))) {
+                return null;
+            }
 
-            return RecZeitNachmeldung::query()
-                ->where('rec_dispo_assignment_id', (int) $a->id)
-                ->where('rec_employee_id', (int) $a->rec_employee_id)
-                ->whereNull('entscheidung')
-                ->first();
+            return RecZeitNachmeldung::query()->where('zeit_eintrag_id', $e->getKey())->whereNull('entscheidung')->first();
         } catch (\Throwable) {
             return null;
         }
@@ -204,15 +208,30 @@ class ZeitNachmelden
             if ($personen === []) {
                 return [];
             }
-            $aus = [];
-            foreach (RecZeitNachmeldung::query()
-                ->whereIn('rec_dispo_assignment_id', array_keys($personen))
-                ->whereNull('entscheidung')
-                ->orderBy('id')->get() as $n) {
-                if ($personen[(int) $n->rec_dispo_assignment_id] === (int) $n->rec_employee_id) {
-                    $aus[(int) $n->rec_dispo_assignment_id] = ZeitAnzeige::uhrzeit($n->gemeldet_gehen_at);
+            // Zeiteintraege der Personen, die aktuell an den Zeilen haengen, eingecheckt und noch ohne Gehen.
+            $zeilen = [];
+            foreach (ZeitEintrag::query()
+                ->where('person_typ', DispoZeitBezug::PERSON_TYP)
+                ->where('bezug_typ', DispoZeitBezug::BEZUG_TYP)
+                ->whereIn('bezug_id', array_keys($personen))
+                ->whereNotNull('kommen_at')
+                ->whereNull('gehen_at')
+                ->get(['id', 'person_id', 'bezug_id']) as $e) {
+                if ($personen[(int) $e->bezug_id] === (int) $e->person_id) {
+                    $zeilen[(int) $e->id] = (int) $e->bezug_id;
                 }
             }
+            if ($zeilen === []) {
+                return [];
+            }
+            $aus = [];
+            foreach (RecZeitNachmeldung::query()
+                ->whereIn('zeit_eintrag_id', array_keys($zeilen))
+                ->whereNull('entscheidung')
+                ->orderBy('id')->get() as $n) {
+                $aus[$zeilen[(int) $n->zeit_eintrag_id]] = ZeitAnzeige::uhrzeit($n->gemeldet_gehen_at);
+            }
+            ksort($aus);
 
             return $aus;
         } catch (\Throwable) {
@@ -234,7 +253,10 @@ class ZeitNachmelden
     /** Der Projektleiter hat die Angabe uebernommen (das Gehen steht schon, mit eigenem Verlauf). */
     public function alsUebernommen(RecZeitNachmeldung $n, ZeitAkteur $akteur): void
     {
-        $this->entscheiden($n, RecZeitNachmeldung::UEBERNOMMEN, $akteur);
+        // Nur, wenn die Angabe noch die ist, die eingetragen wurde (der Mitarbeiter koennte genau jetzt aendern).
+        if ($this->entscheiden($n, RecZeitNachmeldung::UEBERNOMMEN, $akteur, true) === 0) {
+            $this->entscheiden($n, RecZeitNachmeldung::ERSETZT, $akteur);
+        }
     }
 
     /**
@@ -245,7 +267,7 @@ class ZeitNachmelden
     public function ersetzen(RecDispoAssignment $a, ZeitAkteur $akteur): void
     {
         try {
-            $n = $this->offeneZu($a);
+            $n = $this->offeneZu($a, false);
             if ($n === null) {
                 return;
             }
@@ -259,10 +281,12 @@ class ZeitNachmelden
         }
     }
 
-    private function entscheiden(RecZeitNachmeldung $n, string $entscheidung, ZeitAkteur $akteur): void
+    private function entscheiden(RecZeitNachmeldung $n, string $entscheidung, ZeitAkteur $akteur, bool $nurUnveraendert = false): int
     {
         // Nur, solange sie noch offen ist: zwei gleichzeitige Klicks entscheiden einmal.
-        RecZeitNachmeldung::query()->whereKey($n->getKey())->whereNull('entscheidung')->update([
+        return RecZeitNachmeldung::query()->whereKey($n->getKey())->whereNull('entscheidung')
+            ->when($nurUnveraendert, fn ($q) => $q->where('gemeldet_gehen_at', $n->getRawOriginal('gemeldet_gehen_at')))
+            ->update([
             'entscheidung'    => $entscheidung,
             'entschieden_von' => mb_substr($akteur->name, 0, 255),
             'entschieden_at'  => now()->setTimezone(date_default_timezone_get())->format('Y-m-d H:i:s'),

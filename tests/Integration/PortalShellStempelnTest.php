@@ -592,7 +592,11 @@ class PortalShellStempelnTest extends ZeitTestCase
         $this->assertSame('Das Ende muss nach dem Einchecken liegen.', $m('vor_kommen'));
         $this->assertSame('Das Ende darf nicht in der Zukunft liegen.', $m('zukunft'));
         $this->assertSame('Das ist zu lange nach dem Einchecken – bitte melden Sie sich bei der Disposition.', $m('zu_lang'));
-        foreach (['ungueltig', 'nicht_erlaubt', 'aus', 'gesperrt', 'schon_ausgecheckt', 'irgendwas'] as $s) {
+        // Die Zeit ist inzwischen eingetragen: nichts mehr zu tun, niemand muss anrufen.
+        $this->assertSame('Ihre Zeit ist inzwischen eingetragen. Sie müssen nichts mehr tun.', $m('schon_ausgecheckt'));
+        $this->assertSame('Ihre Zeit ist inzwischen eingetragen. Sie müssen nichts mehr tun.', $m('gesperrt'));
+        $this->assertSame('Deine Zeit ist inzwischen eingetragen. Du musst nichts mehr tun.', \Platform\Recruiting\Services\Zeit\PortalStempeln::meldungNachmelden('schon_ausgecheckt', true));
+        foreach (['ungueltig', 'nicht_erlaubt', 'aus', 'irgendwas'] as $s) {
             $this->assertSame('Das hat nicht geklappt – bitte melden Sie sich bei der Disposition.', $m($s), $s);
         }
     }

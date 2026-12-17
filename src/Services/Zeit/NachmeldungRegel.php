@@ -47,7 +47,12 @@ final class NachmeldungRegel
             return null;
         }
 
-        return CarbonImmutable::createFromFormat('Y-m-d H:i:s', $tag . ' ' . $uhrzeit . ':00', self::ZONE)
-            ->setTimezone(date_default_timezone_get());
+        $zeit = CarbonImmutable::createFromFormat('Y-m-d H:i:s', $tag . ' ' . $uhrzeit . ':00', self::ZONE);
+        // Zeitumstellung: eine Uhrzeit, die es an dem Tag nicht gibt, wuerde still um eine Stunde verschoben.
+        if ($zeit === false || $zeit->format('Y-m-d H:i') !== $tag . ' ' . $uhrzeit) {
+            return null;
+        }
+
+        return $zeit->setTimezone(date_default_timezone_get());
     }
 }

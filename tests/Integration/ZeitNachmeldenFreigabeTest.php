@@ -358,7 +358,7 @@ class ZeitNachmeldenFreigabeTest extends ZeitTestCase
 
         $c->openZeit((int) $a->id);
         $this->assertSame('22:07', $c->zeitFenster['nachmeldung']['uhrzeit']);
-        $c->nachmeldungUebernehmen();
+        $c->nachmeldungUebernehmen($c->zeitFenster['nachmeldung']['gehen']);
 
         $this->assertSame('2026-10-01 22:07', $this->gehenOrt($a));
         $this->assertSame([RecZeitNachmeldung::UEBERNOMMEN, 'Sebastian Test'], [$this->meldung($a)->entscheidung, $this->meldung($a)->entschieden_von]);
@@ -398,12 +398,99 @@ class ZeitNachmeldenFreigabeTest extends ZeitTestCase
     {
         $basis = dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/';
         $fenster = file_get_contents($basis . '_zeit-fenster.blade.php');
-        foreach (['wire:click="nachmeldungUebernehmen"', "\$zf['nachmeldung']", 'Ende vom Mitarbeiter nachgemeldet', 'So übernehmen', 'Oder oben selbst „Gehen“ eintragen und speichern.'] as $teil) {
+        foreach (["wire:click=\"nachmeldungUebernehmen('{{ \$zn['gehen'] }}')\"", "\$zf['nachmeldung']", 'Ende vom Mitarbeiter nachgemeldet', 'So übernehmen', 'Oder oben selbst „Gehen“ eintragen und speichern.'] as $teil) {
             $this->assertStringContainsString($teil, $fenster);
         }
         $this->assertStringContainsString('Ende gemeldet {{ $nachgemeldet }}', file_get_contents($basis . '_stempel-zelle.blade.php'));
         $show = file_get_contents($basis . 'show.blade.php');
         $this->assertSame(2, substr_count($show, "'nachgemeldet' => \$zeitNachmeldung[(int) \$assignment->id] ?? null"));
         $this->assertStringContainsString('ZeitNachmelden::hinweis(count($zeitNachmeldung))', $show);
+    }
+    // ---- Funde des Pruef-Laufs 17.12.2026 ----
+
+    /** ZAS schreibt die Zeile auf die andere Anstellung derselben Person um (RG → MA): die Nachmeldung zieht mit. */
+    public function test_personenwechsel_laesst_die_nachmeldung_nicht_haengen(): void
+    {
+        [$event, $a] = $this->nachgemeldet(941);
+        $this->assertSame('ok', (new Stempeluhr($this->regeln()))->personUmschreiben('rec_dispo_assignment', (int) $a->id, 'rec_employee', 941, 950, $this->akteur('system', 0, 'ZAS-Import')));
+        $a->forceFill(['rec_employee_id' => 950])->save();
+        $a = $a->fresh();
+
+        $this->assertSame([(int) $a->id => '22:07'], $this->nachmelden()->fuerEvent((int) $event->id));
+        $this->assertSame('22:07', $this->zeiten()->fenster($a, true)['nachmeldung']['uhrzeit']);
+        $this->assertSame('ok', $this->zeiten()->nachmeldungUebernehmen($a, $this->akteur()));
+        $this->assertSame('2026-10-01 22:07', $this->gehenOrt($a));
+        $this->assertSame(RecZeitNachmeldung::UEBERNOMMEN, RecZeitNachmeldung::query()->sole()->entscheidung);
+    }
+
+    /** Der Mitarbeiter hat seine Angabe geaendert, waehrend das Fenster offen war: uebernommen wird nur, was der Projektleiter gesehen hat. */
+    public function test_geaenderte_angabe_wird_nicht_blind_uebernommen(): void
+    {
+        [, $a] = $this->nachgemeldet();
+        $gesehen = $this->zeiten()->fenster($a, true)['nachmeldung']['gehen'];
+        $this->assertSame('ok', $this->nachmelden()->melden(
+            $this->eintrag($a), $a, $this->akteur('rec_employee', 941, 'Erika Muster'),
+            CarbonImmutable::parse('2026-10-02 05:45', 'Europe/Berlin'), CarbonImmutable::parse('2026-10-02 10:00', 'Europe/Berlin'),
+        ));
+
+        $this->assertSame('geaendert', $this->zeiten()->nachmeldungUebernehmen($a, $this->akteur(), $gesehen));
+        $this->assertNull($this->eintrag($a)->gehen_at);
+        $this->assertTrue($this->meldung($a)->offen());
+
+        $this->assertSame('ok', $this->zeiten()->nachmeldungUebernehmen($a, $this->akteur(), '02.10.2026 05:45'));
+        $this->assertSame('2026-10-02 05:45', $this->gehenOrt($a));
+    }
+
+    public function test_komponente_meldet_die_geaenderte_angabe(): void
+    {
+        [$event, $a] = $this->nachgemeldet();
+        $c = $this->dispoComponent((int) $event->id);
+        $c->openZeit((int) $a->id);
+        $gesehen = $c->zeitFenster['nachmeldung']['gehen'];
+        $this->nachmelden()->melden(
+            $this->eintrag($a), $a, $this->akteur('rec_employee', 941, 'Erika Muster'),
+            CarbonImmutable::parse('2026-10-02 05:45', 'Europe/Berlin'), CarbonImmutable::parse('2026-10-02 10:00', 'Europe/Berlin'),
+        );
+
+        $c->nachmeldungUebernehmen($gesehen);
+
+        $this->assertNull($this->eintrag($a)->gehen_at);
+        $this->assertSame('Der Mitarbeiter hat seine Angabe inzwischen geändert – bitte neu prüfen.', $c->zeitMeldung);
+        $this->assertSame('02.10.2026 05:45', $c->zeitFenster['nachmeldung']['gehen'], 'das Fenster zeigt die neue Angabe');
+    }
+
+    /** Es gibt inzwischen ein echtes Gehen (z. B. selbst ausgecheckt, weil die Schicht verlaengert wurde): die alte Angabe darf es nicht ueberschreiben. */
+    public function test_vorhandenes_gehen_wird_nie_von_einer_alten_angabe_ueberschrieben(): void
+    {
+        [$event, $a] = $this->nachgemeldet();
+        Capsule::table('rec_zeit_eintraege')->where('id', $this->eintrag($a)->id)->update(['gehen_at' => '2026-10-02 08:00:00']);
+
+        $this->assertSame([], $this->nachmelden()->fuerEvent((int) $event->id));
+        $this->assertNull($this->zeiten()->fenster($a, true)['nachmeldung']);
+        $this->assertSame('keine', $this->zeiten()->nachmeldungUebernehmen($a, $this->akteur()));
+        $this->assertSame('2026-10-02 10:00', $this->gehenOrt($a));
+    }
+
+    /** Markus 16.12.2026: Freigabe „durch den Projektleiter … im HCM nicht durch den Teamleiter“. */
+    public function test_eventzugang_kann_nicht_uebernehmen(): void
+    {
+        [$event, $a] = $this->nachgemeldet();
+        $ref = new \ReflectionProperty(DispoAccess::class, 'memo');
+        $ref->setAccessible(true);
+        $ref->setValue(null, [DispoAccess::SETTING_EVENT_ONLY => ['sebastian@test.de']]);
+        $c = $this->dispoComponent((int) $event->id);
+        $c->openZeit((int) $a->id);
+        $c->zeitTeamleiter = 'Tina Teamleitung';
+        $c->zeitTeamleiterFrei = true;
+
+        $c->nachmeldungUebernehmen($c->zeitFenster['nachmeldung']['gehen']);
+
+        $this->assertNull($this->eintrag($a)->gehen_at);
+        $this->assertTrue($this->meldung($a)->offen());
+        $this->assertSame('Nachgemeldete Zeiten gibt die Projektleitung mit eigener Anmeldung frei.', $c->zeitMeldung);
+
+        $fenster = file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/_zeit-fenster.blade.php');
+        $this->assertStringContainsString('@if (!$zfNurLesen && !$eventOnly)', $fenster);
+        $this->assertStringContainsString('Die Freigabe macht die Projektleitung mit eigener Anmeldung.', $fenster);
     }
 }

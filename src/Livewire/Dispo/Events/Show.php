@@ -2586,14 +2586,22 @@ class Show extends Component
     /**
      * „So übernehmen“ im Fenster „Zeit“ (Markus 16.12.2026: Freigabe durch den Projektleiter im HCM).
      * Gleicher Riegel wie bei den anderen Zeit-Aktionen: Schalter, Einbuchung unveraendert, Name am Eventzugang,
-     * keine ungespeicherten Eingaben.
+     * keine ungespeicherten Eingaben. $gesehen = die Angabe, wie sie im Fenster stand: hat der Mitarbeiter sie
+     * inzwischen geaendert, wird nichts geschrieben.
+     * Der Eventzugang (Teamleiter vor Ort) gibt nicht frei — Markus: „durch den Projektleiter … im HCM nicht
+     * durch den Teamleiter“. Zeiten von Hand eintragen kann er weiter wie bisher.
      */
-    public function nachmeldungUebernehmen(): void
+    public function nachmeldungUebernehmen(?string $gesehen = null): void
     {
         if (!$this->zeitAktiv) {
             return;
         }
         if ($this->zeitAssignmentId === null) {
+            return;
+        }
+        if ($this->blockedForEventOnly()) {
+            $this->zeitMeldung = 'Nachgemeldete Zeiten gibt die Projektleitung mit eigener Anmeldung frei.';
+
             return;
         }
         $a = $this->zeitEinbuchung();
@@ -2614,7 +2622,7 @@ class Show extends Component
 
             return;
         }
-        $status = app(\Platform\Recruiting\Services\Zeit\DispoZeiten::class)->nachmeldungUebernehmen($a, $akteur);
+        $status = app(\Platform\Recruiting\Services\Zeit\DispoZeiten::class)->nachmeldungUebernehmen($a, $akteur, $gesehen === null ? null : mb_substr($gesehen, 0, 40));
         if ($status === 'aus') {
             return;
         }
@@ -2714,6 +2722,7 @@ class Show extends Component
         $this->zeitMeldung = match (true) {
             $status === 'ok' => null,
             $status === 'keine' => 'Dazu gibt es keine offene Nachmeldung mehr.',
+            $status === 'geaendert' => 'Der Mitarbeiter hat seine Angabe inzwischen geändert – bitte neu prüfen.',
             $status === 'ungueltig' && $aktion === 'nachmeldung' => 'Das gemeldete Ende liegt vor dem eingetragenen Kommen – bitte die Zeiten prüfen.',
             $status === 'unveraendert' && $aktion === 'nachmeldung' => 'Das Gehen stand schon so da.',
             $status === 'ungueltig' && $aktion === 'oeffnen' => 'Bitte einen Grund angeben (höchstens 255 Zeichen).',
