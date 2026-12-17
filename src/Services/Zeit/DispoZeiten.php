@@ -6,6 +6,7 @@ use Platform\Recruiting\Models\RecDispoAssignment;
 use Platform\Recruiting\Support\NachnameZuerst;
 use Platform\Recruiting\Zeit\Stempeluhr;
 use Platform\Recruiting\Zeit\ZeitAkteur;
+use Platform\Recruiting\Zeit\ZeitBezug;
 use Platform\Recruiting\Zeit\ZeitEintrag;
 use Platform\Recruiting\Zeit\ZeitRechner;
 use Platform\Recruiting\Zeit\ZeitRegeln;
@@ -26,6 +27,7 @@ class DispoZeiten
         'gesperrt_at' => 'Sperre',
         'person_id' => 'Anstellung',
         DispoUeberhang::FELD => 'Über Bedarf',
+        ZeitNachmelden::FELD => 'Ende nachgemeldet',
     ];
 
     private const ARTEN = [
@@ -35,6 +37,7 @@ class DispoZeiten
         Stempeluhr::ART_SPERRE => 'Sperre',
         Stempeluhr::ART_UMZUG => 'Import',
         DispoUeberhang::ART => 'Über Bedarf',
+        ZeitNachmelden::ART => 'nachgemeldet',
     ];
 
     /** Verlaufszeile des Imports, wenn die Einbuchung auf eine andere Anstellung derselben Person wechselt. */
@@ -53,7 +56,73 @@ class DispoZeiten
         private ZeitSchalter $schalter,
         private ZeitRegeln $regeln,
         private ?DispoUeberhang $ueberhang = null,
+        private ?ZeitNachmelden $nachmelden = null,
     ) {
+    }
+
+    /**
+     * Ende nachmelden (ZeitNachmelden). Ohne uebergebenen Dienst (aeltere Aufrufer, Tests) aus dem
+     * Container; scheitert das, gibt es die Funktion in diesem Aufruf nicht.
+     */
+    private function nachmelden(): ?ZeitNachmelden
+    {
+        if ($this->nachmelden === null) {
+            try {
+                $this->nachmelden = app(ZeitNachmelden::class);
+            } catch (\Throwable) {
+                return null;
+            }
+        }
+
+        return $this->nachmelden;
+    }
+
+    /**
+     * Nach einer Aenderung durch die Disposition: steht jetzt ein Gehen (oder gibt es kein Kommen mehr),
+     * ist eine offene Nachmeldung des Mitarbeiters erledigt. Wirft nie.
+     */
+    private function nachmeldungAbloesen(RecDispoAssignment $a, ZeitBezug $bezug, ZeitAkteur $akteur): void
+    {
+        try {
+            $e = ZeitEintrag::finde($bezug->personTyp, $bezug->personId, $bezug->bezugTyp, $bezug->bezugId);
+            if ($e === null || $e->gehen_at !== null || $e->kommen_at === null) {
+                $this->nachmelden()?->ersetzen($a, $akteur);
+            }
+        } catch (\Throwable) {
+            // Die Zeit steht; die Nachmeldung ist Beiwerk.
+        }
+    }
+
+    /**
+     * „So uebernehmen“ (Markus 16.12.2026): das vom Mitarbeiter nachgemeldete Ende wird das Gehen — als
+     * Korrektur mit festem Grund, gerundet wie jede Zeit. Erst danach laesst sich die Zeit erledigen.
+     *
+     * ok | keine | gesperrt | ungueltig | unveraendert | aus | ohne_person
+     */
+    public function nachmeldungUebernehmen(RecDispoAssignment $a, ZeitAkteur $akteur): string
+    {
+        $dienst = $this->nachmelden();
+        if (!$this->schalter->aktiv() || $dienst === null || !$dienst->aktiv()) {
+            return 'aus';
+        }
+        $bezug = DispoZeitBezug::fuer($a, $this->teamId());
+        if ($bezug === null) {
+            return 'ohne_person';
+        }
+        $n = $dienst->offeneZu($a);
+        if ($n === null) {
+            return 'keine';
+        }
+
+        $status = $this->uhr->korrigieren($bezug, $akteur, ['gehen_at' => $n->gemeldet_gehen_at], ZeitNachmelden::GRUND_UEBERNOMMEN);
+        if ($status === 'ok') {
+            $dienst->alsUebernommen($n, $akteur);
+        } elseif ($status === 'unveraendert') {
+            // Das Gehen stand schon genau so da: die Angabe ist damit erledigt.
+            $dienst->ersetzen($a, $akteur);
+        }
+
+        return $status;
     }
 
     /**
@@ -191,8 +260,19 @@ class DispoZeiten
             'an_zas' => $e?->getAttribute('zas_exported_at') !== null,
             // Nur fuers offene Fenster; der Schnappschuss (stand) braucht es nicht.
             'ueberhang' => $mitVerlauf ? $this->ueberhangFenster($a) : null,
+            'nachmeldung' => $mitVerlauf ? $this->nachmeldungFenster($a) : null,
             'verlauf' => $verlauf,
         ];
+    }
+
+    /** Nachgemeldetes Ende fuers Fenster; ein Fehler dort darf das Fenster nicht verhindern. */
+    private function nachmeldungFenster(RecDispoAssignment $a): ?array
+    {
+        try {
+            return $this->nachmelden()?->fenster($a);
+        } catch (\Throwable) {
+            return null;
+        }
     }
 
     /** Vormerkung „ueber Bedarf“ fuers Fenster; ein Fehler dort darf das Fenster nicht verhindern. */
@@ -220,6 +300,8 @@ class DispoZeiten
         if ($status === 'ok') {
             // Kommen nachgetragen oder geleert: Vormerkung „ueber Bedarf“ nachziehen.
             $this->ueberhang()?->abgleichen($a);
+            // Selbst ein Gehen eingetragen: die Angabe des Mitarbeiters ist damit abgeloest.
+            $this->nachmeldungAbloesen($a, $bezug, $akteur);
         }
 
         return $status;
@@ -251,8 +333,15 @@ class DispoZeiten
             return 'aus';
         }
         $bezug = DispoZeitBezug::fuer($a, $this->teamId());
+        if ($bezug === null) {
+            return 'ohne_person';
+        }
+        $status = $this->uhr->gehen($bezug, $akteur, Stempeluhr::ART_STELLVERTRETEND);
+        if ($status === 'ok') {
+            $this->nachmeldungAbloesen($a, $bezug, $akteur);
+        }
 
-        return $bezug === null ? 'ohne_person' : $this->uhr->gehen($bezug, $akteur, Stempeluhr::ART_STELLVERTRETEND);
+        return $status;
     }
 
     /**

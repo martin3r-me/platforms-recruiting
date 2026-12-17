@@ -138,6 +138,137 @@ class ZeitNachmelden
         }
     }
 
+    /**
+     * Die offene Nachmeldung zu dieser Einbuchung — nur, wenn die Zeit der Person gehoert, die AKTUELL an der
+     * Zeile haengt (wie DispoZeiten::fuerEvent). Ohne Schalter-Pruefung; wirft nie.
+     */
+    public function offeneZu(RecDispoAssignment $a): ?RecZeitNachmeldung
+    {
+        try {
+            if (empty($a->rec_employee_id) || !self::tabelleDa()) {
+                return null;
+            }
+
+            return RecZeitNachmeldung::query()
+                ->where('rec_dispo_assignment_id', (int) $a->id)
+                ->where('rec_employee_id', (int) $a->rec_employee_id)
+                ->whereNull('entscheidung')
+                ->first();
+        } catch (\Throwable) {
+            return null;
+        }
+    }
+
+    /**
+     * Fuer den Kasten im Fenster „Zeit“; null ohne offene Nachmeldung oder bei Schalter aus.
+     *
+     * @return array{gemeldet:string, gehen:string, uhrzeit:string}|null
+     */
+    public function fenster(RecDispoAssignment $a): ?array
+    {
+        if (!$this->aktiv()) {
+            return null;
+        }
+        $n = $this->offeneZu($a);
+        if ($n === null) {
+            return null;
+        }
+
+        return [
+            'gemeldet' => ZeitAnzeige::ortszeit($n->gemeldet_at)->format('d.m. \u\m H:i'),
+            'gehen' => self::text($n->gemeldet_gehen_at),
+            'uhrzeit' => ZeitAnzeige::uhrzeit($n->gemeldet_gehen_at),
+        ];
+    }
+
+    /**
+     * Offene Nachmeldungen der Veranstaltung nach Einbuchungs-ID (Uhrzeit H:i) — fuer das Zeichen in der
+     * Stempel-Spalte und die Hinweiszeile. Nur Zeilen, an denen noch dieselbe Person haengt. Leer bei Schalter
+     * aus; wirft nie.
+     *
+     * @return array<int, string>
+     */
+    public function fuerEvent(int $eventId): array
+    {
+        try {
+            if (!$this->aktiv()) {
+                return [];
+            }
+            $personen = [];
+            foreach (RecDispoAssignment::query()
+                ->where('rec_dispo_event_id', $eventId)
+                ->whereNotNull('rec_employee_id')
+                ->get(['id', 'rec_employee_id']) as $a) {
+                $personen[(int) $a->id] = (int) $a->rec_employee_id;
+            }
+            if ($personen === []) {
+                return [];
+            }
+            $aus = [];
+            foreach (RecZeitNachmeldung::query()
+                ->whereIn('rec_dispo_assignment_id', array_keys($personen))
+                ->whereNull('entscheidung')
+                ->orderBy('id')->get() as $n) {
+                if ($personen[(int) $n->rec_dispo_assignment_id] === (int) $n->rec_employee_id) {
+                    $aus[(int) $n->rec_dispo_assignment_id] = ZeitAnzeige::uhrzeit($n->gemeldet_gehen_at);
+                }
+            }
+
+            return $aus;
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /** Hinweiszeile ueber der Zeiten-Tabelle; null bei keiner. */
+    public static function hinweis(int $anzahl): ?string
+    {
+        if ($anzahl <= 0) {
+            return null;
+        }
+
+        return ($anzahl === 1 ? '1 nachgemeldete Zeit wartet' : $anzahl . ' nachgemeldete Zeiten warten')
+            . ' auf Freigabe – die Veranstaltung ist noch nicht abgeschlossen.';
+    }
+
+    /** Der Projektleiter hat die Angabe uebernommen (das Gehen steht schon, mit eigenem Verlauf). */
+    public function alsUebernommen(RecZeitNachmeldung $n, ZeitAkteur $akteur): void
+    {
+        $this->entscheiden($n, RecZeitNachmeldung::UEBERNOMMEN, $akteur);
+    }
+
+    /**
+     * Der Projektleiter hat selbst ein Gehen eingetragen (oder die Zeit geleert): eine offene Nachmeldung ist
+     * damit erledigt. Im Verlauf steht, wessen Eingabe sie abgeloest hat. Gilt auch bei Schalter aus — sonst
+     * bliebe eine alte Angabe liegen und tauchte beim Wiedereinschalten auf. Wirft nie.
+     */
+    public function ersetzen(RecDispoAssignment $a, ZeitAkteur $akteur): void
+    {
+        try {
+            $n = $this->offeneZu($a);
+            if ($n === null) {
+                return;
+            }
+            $this->entscheiden($n, RecZeitNachmeldung::ERSETZT, $akteur);
+            $e = ZeitEintrag::query()->whereKey((int) $n->zeit_eintrag_id)->first();
+            if ($e !== null) {
+                $this->verlauf($e, self::text($n->gemeldet_gehen_at), null, $akteur, 'durch eigene Eingabe ersetzt');
+            }
+        } catch (\Throwable) {
+            // Die Zeit steht; die Nachmeldung ist Beiwerk.
+        }
+    }
+
+    private function entscheiden(RecZeitNachmeldung $n, string $entscheidung, ZeitAkteur $akteur): void
+    {
+        // Nur, solange sie noch offen ist: zwei gleichzeitige Klicks entscheiden einmal.
+        RecZeitNachmeldung::query()->whereKey($n->getKey())->whereNull('entscheidung')->update([
+            'entscheidung'    => $entscheidung,
+            'entschieden_von' => mb_substr($akteur->name, 0, 255),
+            'entschieden_at'  => now()->setTimezone(date_default_timezone_get())->format('Y-m-d H:i:s'),
+        ]);
+    }
+
     /** Tag und Uhrzeit in Ortszeit, wie sie im Verlauf stehen. */
     public static function text(\DateTimeInterface $t): string
     {

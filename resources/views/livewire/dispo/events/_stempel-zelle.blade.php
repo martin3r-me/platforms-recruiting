@@ -1,7 +1,9 @@
 {{-- Stempel-Anzeige einer Einbuchung (Tabelle Desktop + Karte mobil nutzen denselben Aufbau).
      Erwartet $assignment, $zelle (DispoZeiten::zelle) und $eventOnly. Vertragsfrei: keine $this-Aufrufe.
      Optional $ueberhang (RecZeitUeberhang): ueber dem Bedarf eingecheckt — gelb, solange nicht entschieden ist,
-     ob der Kunde zahlt. --}}
+     ob der Kunde zahlt.
+     Optional $nachgemeldet (Uhrzeit H:i): der Mitarbeiter hat sein Ende nachgemeldet, die Freigabe steht aus
+     (Markus 16.12.2026) — gelb wie „über Bedarf: offen“; ein Klick oeffnet das Fenster „Zeit“. --}}
 @php
     $zelleFarbe = match ($zelle['zustand']) {
         'eingecheckt' => 'text-green-700',
@@ -20,6 +22,9 @@
             @else
                 <span class="ml-0.5 rounded bg-gray-100 px-1 text-[11px] font-medium text-gray-700" title="Über dem Bedarf eingecheckt – Kunde zahlt">über Bedarf: Kunde zahlt</span>
             @endif
+        @endif
+        @if (($nachgemeldet ?? null) !== null)
+            <span class="ml-0.5 rounded bg-amber-100 px-1 text-[11px] font-medium text-amber-800" title="Der Mitarbeiter hat sein Ende nachgemeldet – bitte übernehmen oder selbst ein Gehen eintragen">Ende gemeldet {{ $nachgemeldet }}</span>
         @endif
     </button>
 @endif

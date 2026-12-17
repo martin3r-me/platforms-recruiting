@@ -2562,6 +2562,65 @@ class Show extends Component
         }
     }
 
+    // ---- Ende vom Mitarbeiter nachgemeldet (ZeitNachmelden) ----
+
+    /**
+     * Offene Nachmeldungen der Veranstaltung nach Einbuchungs-ID (Uhrzeit) — fuer das Zeichen in der
+     * Stempel-Spalte und die Hinweiszeile ueber der Tabelle. Leer bei Schalter aus; ein Fehler heisst „keine“.
+     *
+     * @return array<int, string>
+     */
+    #[Computed]
+    public function zeitNachmeldungen(): array
+    {
+        if (!$this->zeitAktiv) {
+            return [];
+        }
+        try {
+            return app(\Platform\Recruiting\Services\Zeit\ZeitNachmelden::class)->fuerEvent($this->eventId);
+        } catch (\Throwable) {
+            return [];
+        }
+    }
+
+    /**
+     * „So übernehmen“ im Fenster „Zeit“ (Markus 16.12.2026: Freigabe durch den Projektleiter im HCM).
+     * Gleicher Riegel wie bei den anderen Zeit-Aktionen: Schalter, Einbuchung unveraendert, Name am Eventzugang,
+     * keine ungespeicherten Eingaben.
+     */
+    public function nachmeldungUebernehmen(): void
+    {
+        if (!$this->zeitAktiv) {
+            return;
+        }
+        if ($this->zeitAssignmentId === null) {
+            return;
+        }
+        $a = $this->zeitEinbuchung();
+        if ($a === null) {
+            $this->zeitWeg();
+
+            return;
+        }
+        $this->resetErrorBag();
+        $akteur = $this->zeitAkteur();
+        if ($akteur === null) {
+            $this->zeitFehler('zeitTeamleiter', self::ZEIT_NAME_FEHLT);
+
+            return;
+        }
+        if ($this->zeitUngespeichert()) {
+            $this->zeitMeldung = 'Bitte erst speichern oder die Eingaben verwerfen.';
+
+            return;
+        }
+        $status = app(\Platform\Recruiting\Services\Zeit\DispoZeiten::class)->nachmeldungUebernehmen($a, $akteur);
+        if ($status === 'aus') {
+            return;
+        }
+        $this->zeitNachSchreiben($a, $status, 'nachmeldung');
+    }
+
     // ---- Wäsche im Fenster „Zeit“ ----
 
     /** Posten und Rechnung der offenen Einbuchung; null ohne offenes Fenster. */
@@ -2651,9 +2710,12 @@ class Show extends Component
     private function zeitNachSchreiben(RecDispoAssignment $a, string $status, string $aktion = 'speichern'): void
     {
         // Auch die gefilterten Zeilen und Zaehler: der Stempel-Filter haengt am Zustand, der sich gerade geaendert hat.
-        unset($this->zeitEintraege, $this->zeitFenster, $this->filteredAssignments, $this->rowStempelOptions, $this->zeitErledigbar, $this->rowFilterCounts, $this->zeitUeberhaenge);
+        unset($this->zeitEintraege, $this->zeitFenster, $this->filteredAssignments, $this->rowStempelOptions, $this->zeitErledigbar, $this->rowFilterCounts, $this->zeitUeberhaenge, $this->zeitNachmeldungen);
         $this->zeitMeldung = match (true) {
             $status === 'ok' => null,
+            $status === 'keine' => 'Dazu gibt es keine offene Nachmeldung mehr.',
+            $status === 'ungueltig' && $aktion === 'nachmeldung' => 'Das gemeldete Ende liegt vor dem eingetragenen Kommen – bitte die Zeiten prüfen.',
+            $status === 'unveraendert' && $aktion === 'nachmeldung' => 'Das Gehen stand schon so da.',
             $status === 'ungueltig' && $aktion === 'oeffnen' => 'Bitte einen Grund angeben (höchstens 255 Zeichen).',
             $status === 'ungueltig' && $aktion === 'gehen' => 'Gehen liegt vor dem eingetragenen Kommen – bitte die Zeiten prüfen.',
             $status === 'ungueltig' => 'Bitte Grund angeben und Zeiten prüfen (Gehen nicht vor Kommen).',

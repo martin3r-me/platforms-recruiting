@@ -70,6 +70,22 @@
                     <p class="text-xs text-gray-500">Zeiten werden auf die nächste Viertelstunde gerundet.</p>
                 @endif
 
+                {{-- Ende vom Mitarbeiter nachgemeldet (Markus 16.12.2026): die Zeit zaehlt erst nach der Freigabe hier. --}}
+                @php $zn = $zf['nachmeldung'] ?? null; @endphp
+                @if ($zn !== null)
+                    <div class="rounded-lg border border-amber-300 bg-amber-50 p-3">
+                        <h3 class="text-sm font-medium text-gray-800">Ende vom Mitarbeiter nachgemeldet</h3>
+                        <p class="mt-0.5 text-sm text-gray-700">Gemeldet am {{ $zn['gemeldet'] }}: aufgehört am {{ $zn['gehen'] }} Uhr.</p>
+                        @if (!$zfNurLesen)
+                            <div class="mt-2 border-t border-gray-200/70 pt-2">
+                                <button type="button" wire:click="nachmeldungUebernehmen" wire:loading.attr="disabled" class="rounded border border-gray-300 bg-white px-3 py-1 text-sm text-gray-700 hover:bg-gray-50"
+                                        title="Trägt das gemeldete Ende als Gehen ein (gerundet auf die Viertelstunde), Grund: vom Mitarbeiter nachgemeldet">So übernehmen</button>
+                                <p class="mt-1 text-xs text-gray-500">Oder oben selbst „Gehen“ eintragen und speichern.</p>
+                            </div>
+                        @endif
+                    </div>
+                @endif
+
                 @php $zu = $zf['ueberhang'] ?? null; @endphp
                 @if ($zu !== null)
                     <div class="rounded-lg border {{ $zu['entscheidung'] === null ? 'border-amber-300 bg-amber-50' : 'border-gray-200' }} p-3">
