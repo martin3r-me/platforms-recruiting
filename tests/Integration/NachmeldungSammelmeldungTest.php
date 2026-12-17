@@ -281,4 +281,14 @@ class NachmeldungSammelmeldungTest extends ZeitTestCase
         $this->assertSame([], $this->lauf('2026-10-04 08:00:01'));
         $this->assertSame([100 => 1], $this->lauf('2026-10-05 08:00:01'));
     }
+
+    /** Die Zeit hat inzwischen ein Gehen (selbst ausgecheckt oder eingetragen): es gibt nichts mehr freizugeben, also keine Mail. */
+    public function test_zeit_mit_gehen_wird_nicht_gemeldet(): void
+    {
+        $a = $this->nachgemeldet($this->va(100, 'RG20660'), 951);
+        Capsule::table('rec_zeit_eintraege')->where('bezug_id', $a->id)->update(['gehen_at' => '2026-10-02 05:00:00']);
+
+        $this->assertSame([], $this->lauf('2026-10-02 08:00'));
+        $this->assertSame([], $this->mail->gesendet);
+    }
 }
