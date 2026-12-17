@@ -231,6 +231,65 @@ final class StatisticsCampaignFilterTest extends TestCase
         $this->assertSame(['thekenkraft' => 'Thekenkraft'], $o['taetigkeiten']);
     }
 
+    public function testFensterZeigtFilterWarnungUndPassendenKnopf(): void
+    {
+        $c = $this->component();
+        $c->campaignSelection = [101 => true, 102 => true, 104 => true];
+        $html = $this->fenster($c->neu());
+
+        foreach (['nachricht', 'von', 'bis', 'wunschort', 'taetigkeit', 'kontakt', 'warteliste', 'freier_termin'] as $feld) {
+            $this->assertStringContainsString('"campaignFilter.' . $feld . '"', $html);
+        }
+        $this->assertStringContainsString('3 von 3', $html);
+        $this->assertStringContainsString('WhatsApp an 3 Personen senden', $html);
+        $this->assertMatchesRegularExpression('#<strong>1 von 2</strong>\s+Personen mit „Termine ansehen“ finden gerade keinen freien Termin#u', $html);
+        $this->assertStringContainsString('ACHTUNG: 1 von 2 finden gerade keinen freien Termin', $html);
+        $this->assertStringContainsString('Thekenkraft, Kellner', $html, 'Taetigkeiten stehen an der Zeile');
+        $this->assertStringNotContainsString('Filter zurücksetzen', $html);
+
+        $c->campaignFilter['freier_termin'] = true;
+        $html = $this->fenster($c->neu());
+        $this->assertStringContainsString('WhatsApp an 2 Personen senden', $html);
+        $this->assertStringNotContainsString('keinen freien Termin. Besser', $html);
+        $this->assertStringContainsString('Filter zurücksetzen', $html);
+        $this->assertStringNotContainsString('kampagne-zeile-101', $html);
+
+        $c->campaignFilter['bis'] = '2020-01-01';
+        $html = $this->fenster($c->neu());
+        $this->assertStringContainsString('Niemand passt zu diesen Filtern', $html);
+        $this->assertStringContainsString('WhatsApp an 0 Personen senden', $html);
+    }
+
+    /** Kampagnen-Fenster aus der ECHTEN Vorlage, Komponenten-Tags neutralisiert. */
+    private function fenster(CampaignFilterProbe $c): string
+    {
+        $dir = dirname(__DIR__, 2) . '/resources/views/livewire/statistics/';
+        $blade = (string) file_get_contents($dir . 'index.blade.php');
+        $blade = substr($blade, (int) strrpos(substr($blade, 0, (int) strpos($blade, '$campaignEnabled = $this->campaignEnabled();')), '@php'));
+        $blade = str_replace("@include('recruiting::livewire.statistics.campaign-filter')", (string) file_get_contents($dir . 'campaign-filter.blade.php'), $blade);
+        $blade = (string) preg_replace('/@include\([^)]*\)/', '', $blade);
+        $blade = (string) preg_replace('#<(/?)x-[\w.-]+#', '<$1div', $blade);
+
+        $container = Container::getInstance();
+        $container->instance('url', new class { public function route($name, $p = [], $abs = true) { return '/' . $name; } });
+        $php = (new \Illuminate\View\Compilers\BladeCompiler(new \Illuminate\Filesystem\Filesystem(), sys_get_temp_dir()))->compileString($blade);
+        $__env = new \Illuminate\View\Factory(new \Illuminate\View\Engines\EngineResolver(), new \Illuminate\View\FileViewFinder(new \Illuminate\Filesystem\Filesystem(), []), new \Illuminate\Events\Dispatcher($container));
+
+        $level = ob_get_level();
+        ob_start();
+        try {
+            (function () use ($php, $__env) {
+                eval('?>' . $php);
+            })->call($c);
+
+            return (string) ob_get_clean();
+        } finally {
+            while (ob_get_level() > $level) {
+                ob_end_clean();
+            }
+        }
+    }
+
     public function testPoolFolgtStatusUndTaetigkeitDerSeiteAberNichtDemOrt(): void
     {
         $r = fn (string $type, array $ids, string $t = 'Service', bool $zu = false) => ['type' => $type, 'ids' => $ids, 'group' => ['ort' => 'x', 'taetigkeit' => $t], 'posting_closed' => $zu];
@@ -246,6 +305,9 @@ final class StatisticsCampaignFilterTest extends TestCase
 final class CampaignFilterProbe extends Index
 {
     public array $campaignRows = [];
+    public ?array $campaignProgress = null;
+    public array $campaignTemplates = [];
+    public array $campaignTemplatePreviews = [];
 
     protected function forgetCampaignRows(): void
     {
