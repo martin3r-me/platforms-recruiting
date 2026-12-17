@@ -241,6 +241,37 @@ class DispoSettingsVersandwegTest extends TestCase
         $this->assertSame('recruiting:auscheck-erinnerung', (new \Platform\Recruiting\Console\Commands\AuscheckErinnerungSenden())->getName());
     }
 
+    /** Markus 16.12.2026: je Filiale eine Adresse fuer die Sammelmeldung „nachgemeldete Zeiten“. */
+    public function test_filiale_speichert_die_adresse_fuer_zeit_meldungen_und_weist_ungueltige_ab(): void
+    {
+        $own = dirname(__DIR__, 2) . '/database/migrations/';
+        if (!Capsule::schema()->hasTable('rec_dispo_filiale_settings')) {
+            (require $own . '2026_08_24_000001_create_rec_dispo_filiale_settings_table.php')->up();
+            (require $own . '2026_10_08_000002_add_decline_check_to_rec_dispo_filiale_settings.php')->up();
+        }
+        (require $own . '2026_12_17_000003_add_zeit_meldung_email_to_rec_dispo_filiale_settings.php')->up();
+        Capsule::table('rec_dispo_filiale_settings')->delete();
+        $zeile = fn () => Capsule::table('rec_dispo_filiale_settings')->where('team_id', self::TEAM)->where('filial_nr', 100)->first();
+
+        $c = self::komponente('anna@rg.de', ['filialeDutyPhone' => [100 => '0170 1'], 'filialeZeitMeldungEmail' => [100 => ' Sheran@RG.de ']]);
+        $c->saveFiliale(100);
+        $this->assertSame(['sheran@rg.de', '0170 1'], [$zeile()->zeit_meldung_email, $zeile()->duty_phone]);
+        $this->assertSame('sheran@rg.de', $c->filialeZeitMeldungEmail[100]);
+        $this->assertSame(100, $c->savedFilialNr);
+
+        // Ungueltig: nichts wird gespeichert, auch das Diensthandy nicht.
+        $c = self::komponente('anna@rg.de', ['filialeDutyPhone' => [100 => '0170 2'], 'filialeZeitMeldungEmail' => [100 => 'sheran, janine']]);
+        $c->saveFiliale(100);
+        $this->assertSame(['sheran@rg.de', '0170 1'], [$zeile()->zeit_meldung_email, $zeile()->duty_phone]);
+        $this->assertNotSame(100, $c->savedFilialNr);
+        $this->assertTrue($c->getErrorBag()->has('filialeZeitMeldungEmail.100'));
+
+        // Leer: Adresse weg.
+        $c = self::komponente('anna@rg.de', ['filialeDutyPhone' => [100 => '0170 1'], 'filialeZeitMeldungEmail' => [100 => '']]);
+        $c->saveFiliale(100);
+        $this->assertNull($zeile()->zeit_meldung_email);
+    }
+
     public function test_speichern_aus_einem_teilbereich_laesst_den_rest_stehen(): void
     {
         self::einstellungen([

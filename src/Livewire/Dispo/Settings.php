@@ -88,6 +88,8 @@ class Settings extends Component
     public array $filialeChannelId = [];
     /** @var array<int, string> */
     public array $filialeDutyPhone = [];
+    /** E-Mail je Filiale fuer die Sammelmeldung „nachgemeldete Zeiten“ (Markus 16.12.2026). */
+    public array $filialeZeitMeldungEmail = [];
     /** Absage-Erkennung je Filiale (Checkbox, Livewire liefert bool). @var array<int, bool|string> */
     public array $filialeDeclineCheck = [];
     /** Checkbox-Stand beim Laden — trennt einen frischen Klick vom Haken einer ueber Nacht offenen Seite. @var array<int, bool> */
@@ -151,6 +153,7 @@ class Settings extends Component
             $row = $this->filialeSettings->get($nr);
             $this->filialeChannelId[$nr] = $row ? (string) $row->comms_channel_id : '';
             $this->filialeDutyPhone[$nr] = $row ? (string) $row->duty_phone : '';
+            $this->filialeZeitMeldungEmail[$nr] = $row ? (string) $row->getAttribute('zeit_meldung_email') : '';
             $this->filialeDeclineCheck[$nr] = RecDispoFilialeSettings::isDeclineCheckActive($row?->decline_check_enabled_at, now());
             $this->filialeDeclineCheckLoaded[$nr] = $this->filialeDeclineCheck[$nr];
         }
@@ -436,9 +439,41 @@ class Settings extends Component
         return ($value !== '' && ctype_digit($value)) ? (int) $value : null;
     }
 
+    /**
+     * Adresse fuer die Sammelmeldung „nachgemeldete Zeiten“: bereinigt und klein geschrieben, null = leer,
+     * false = keine gueltige einzelne Adresse (hoechstens 190 Zeichen).
+     */
+    public static function zeitMeldungEmail(string $roh): string|false|null
+    {
+        $mail = mb_strtolower(trim($roh));
+        if ($mail === '') {
+            return null;
+        }
+
+        return mb_strlen($mail) <= 190 && filter_var($mail, FILTER_VALIDATE_EMAIL) !== false ? $mail : false;
+    }
+
+    /** Gibt es die Spalte schon? (Deploy ohne migrate: Speichern der Filiale darf nicht scheitern.) */
+    private static function zeitMeldungSpalteDa(): bool
+    {
+        try {
+            return (new RecDispoFilialeSettings())->getConnection()->getSchemaBuilder()->hasColumn('rec_dispo_filiale_settings', 'zeit_meldung_email');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     /** Speichert Kanal + Diensthandy fuer genau eine Filiale (Zeilen-Speichern, kein @entangle). */
     public function saveFiliale(int $filialNr): void
     {
+        $this->resetErrorBag('filialeZeitMeldungEmail.' . $filialNr);
+        $zeitMail = self::zeitMeldungEmail((string) ($this->filialeZeitMeldungEmail[$filialNr] ?? ''));
+        if ($zeitMail === false) {
+            $this->addError('filialeZeitMeldungEmail.' . $filialNr, 'Bitte eine einzelne gültige E-Mail-Adresse eintragen.');
+
+            return;
+        }
+
         $channelRaw = $this->filialeChannelId[$filialNr] ?? '';
         $channelId  = ($channelRaw !== '' && ctype_digit($channelRaw)) ? (int) $channelRaw : null;
         $dutyPhone  = trim((string) ($this->filialeDutyPhone[$filialNr] ?? ''));
@@ -459,8 +494,9 @@ class Settings extends Component
                 'comms_channel_id'         => $channelId,
                 'duty_phone'               => $dutyPhone !== '' ? $dutyPhone : null,
                 'decline_check_enabled_at' => $declineCheckAt,
-            ]
+            ] + (self::zeitMeldungSpalteDa() ? ['zeit_meldung_email' => $zeitMail] : [])
         );
+        $this->filialeZeitMeldungEmail[$filialNr] = (string) $zeitMail;
         $this->filialeDeclineCheck[$filialNr] = $this->filialeDeclineCheckLoaded[$filialNr] = $declineCheckAt !== null;
         unset($this->filialeSettings, $this->declineCheckCounts);
 

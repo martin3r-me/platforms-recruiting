@@ -9,7 +9,7 @@ class RecDispoFilialeSettings extends Model
 {
     protected $table = 'rec_dispo_filiale_settings';
 
-    protected $fillable = ['team_id', 'filial_nr', 'comms_channel_id', 'duty_phone', 'decline_check_enabled_at'];
+    protected $fillable = ['team_id', 'filial_nr', 'comms_channel_id', 'duty_phone', 'decline_check_enabled_at', 'zeit_meldung_email'];
 
     protected $casts = [
         'team_id'          => 'integer',

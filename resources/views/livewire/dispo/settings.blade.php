@@ -159,6 +159,7 @@
                         <th class="pb-2 pr-4">Filiale</th>
                         <th class="pb-2 pr-4">Kanal (WhatsApp)</th>
                         <th class="pb-2 pr-4">Diensthandy</th>
+                        <th class="pb-2 pr-4" title="Hierhin geht morgens eine gebündelte Mail, wenn Mitarbeiter ihr Ende nachgemeldet haben und die Freigabe aussteht">E-Mail für Zeit-Meldungen</th>
                         <th class="pb-2 pr-4">Absage-Erkennung</th>
                         <th class="pb-2"></th>
                     </tr>
@@ -177,6 +178,10 @@
                             </td>
                             <td class="py-2 pr-4">
                                 <input type="text" wire:model="filialeDutyPhone.{{ $nr }}" placeholder="z. B. 0170 1234567" class="w-full rounded-lg border border-gray-300 px-3 py-2">
+                            </td>
+                            <td class="py-2 pr-4">
+                                <input type="email" wire:model="filialeZeitMeldungEmail.{{ $nr }}" maxlength="190" placeholder="z. B. dispo@beispiel.de" class="w-full rounded-lg border border-gray-300 px-3 py-2">
+                                @error('filialeZeitMeldungEmail.' . $nr) <span class="block text-xs text-red-600">{{ $message }}</span> @enderror
                             </td>
                             <td class="py-2 pr-4 whitespace-nowrap">
                                 @php

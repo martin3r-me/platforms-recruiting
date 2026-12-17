@@ -25,6 +25,7 @@ class RecruitingServiceProvider extends ServiceProvider
                 \Platform\Recruiting\Console\Commands\VorschussSepaLauf::class,
                 \Platform\Recruiting\Console\Commands\IbanWacheLauf::class,
                 \Platform\Recruiting\Console\Commands\AuscheckErinnerungSenden::class,
+                \Platform\Recruiting\Console\Commands\ZeitNachmeldungenMelden::class,
                 \Platform\Recruiting\Console\Commands\SyncContactPhonesCommand::class,
                 \Platform\Recruiting\Console\Commands\DispatchAutoPilotApplicants::class,
                 \Platform\Recruiting\Console\Commands\EnrichInboxApplicants::class,
@@ -370,6 +371,14 @@ class RecruitingServiceProvider extends ServiceProvider
             ->everyTenMinutes()
             ->timezone('Europe/Berlin')
             ->withoutOverlapping(10)
+            ->runInBackground();
+
+        // Nachgemeldete Zeiten (Markus 16.12.2026: „müssen wir irgendwie bündeln“): einmal am Morgen je Filiale
+        // EINE Mail. Laeuft leer, solange der Schalter „Ende nachmelden“ aus ist.
+        Schedule::command('recruiting:zeit-nachmeldungen-melden')
+            ->dailyAt('08:00')
+            ->timezone('Europe/Berlin')
+            ->withoutOverlapping(30)
             ->runInBackground();
 
         Schedule::command('recruiting:vorschuss-sepa')
