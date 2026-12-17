@@ -12,6 +12,17 @@ namespace Platform\Recruiting\Support;
  * Die Liste enthaelt auch Nachweise, die nicht Pflicht sind, aber vorliegen —
  * es sind die Unterlagen des Menschen, er soll sie sehen.
  *
+ * OHNE DATUM IST NICHT GUELTIG (Sebastian 17.12.2026: „das ist echt ne lücke die
+ * nicht offen bleiben darf … alle regeln sollen dann greifen“): eine Unterlage
+ * MIT Ablauf (Ausweis, Aufenthaltstitel, …), aber OHNE „gültig bis“, zählt als
+ * „fehlt“ — mit allen Folgen (Aufgabenliste, Akten-Ampel, Vorschuss,
+ * Arbeitserlaubnis). Solche Nachweise entstehen nur beim Umzug der Altdaten
+ * (leere Spalte, siehe ProofWriter); das Portal verlangt das Datum zwingend,
+ * „unbefristet“ gibt es bewusst nicht (Kundenfeedback 24.09.2026). Vorher
+ * galt null als „läuft nie ab“ — die Akte war grün, obwohl niemand wusste,
+ * ob das Dokument noch gilt. Die Zeile trägt `ohne_datum`, damit Portal und
+ * Akte sagen können, WAS fehlt.
+ *
  * Reine Logik (kein Framework/DB) → pure-unit-testbar.
  */
 final class ProofChecklist
@@ -29,7 +40,7 @@ final class ProofChecklist
      * @param  list<array{proof_type_code:string, valid_until:?string}> $vorhanden
      *         Nur die jeweils aktuelle Fassung je Art.
      * @param  string $heute              Y-m-d
-     * @return list<array{code:string, label:string, status:string, valid_until:?string, offen:bool}>
+     * @return list<array{code:string, label:string, status:string, valid_until:?string, offen:bool, ohne_datum:bool}>
      */
     public static function build(array $pflicht, array $vorhanden, string $heute): array
     {
@@ -51,8 +62,12 @@ final class ProofChecklist
             $hatNachweis = array_key_exists($code, $jeArt);
             $gueltigBis = $hatNachweis ? $jeArt[$code] : null;
 
+            $gueltigBis = is_string($gueltigBis) && trim($gueltigBis) !== '' ? substr(trim($gueltigBis), 0, 10) : null;
+            $ohneDatum = $hatNachweis && $gueltigBis === null && ProofTypes::hasExpiry($code);
+
             $status = match (true) {
                 !$hatNachweis                                   => self::FEHLT,
+                $ohneDatum                                      => self::FEHLT,
                 $gueltigBis === null                            => self::OK,
                 $gueltigBis < $heute                            => self::ABGELAUFEN,
                 self::laeuftBaldAb($code, $gueltigBis, $heute)  => self::LAEUFT_AB,
@@ -65,6 +80,7 @@ final class ProofChecklist
                 'status'      => $status,
                 'valid_until' => $gueltigBis,
                 'offen'       => $status !== self::OK,
+                'ohne_datum'  => $ohneDatum,
             ];
         }
 

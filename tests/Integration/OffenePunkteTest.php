@@ -268,11 +268,22 @@ final class OffenePunkteTest extends TestCase
     public function test_erledigte_punkte_stehen_nicht_in_der_liste(): void
     {
         $ma = $this->mitarbeiter(['rec_person_id' => $this->personAnlegen()]);
-        $this->nachweis($ma, 'ausweis');
+        $this->nachweis($ma, 'ausweis', '2030-01-01');
 
         $codes = array_column((new OffenePunkte())->fuer($ma, '2026-12-01')['punkte'], 'code');
 
         $this->assertNotContains('ausweis', $codes);
+    }
+
+    /** 17.12.2026: Ausweis ohne „gültig bis“ ist ein offener Punkt — damit ist auch die Akten-Ampel rot. */
+    public function test_ausweis_ohne_gueltig_bis_ist_ein_offener_punkt(): void
+    {
+        $ma = $this->mitarbeiter(['rec_person_id' => $this->personAnlegen()]);
+        $this->nachweis($ma, 'ausweis');
+
+        $punkt = $this->zeileMitCode((new OffenePunkte())->fuer($ma, '2026-12-01')['punkte'], 'ausweis');
+
+        $this->assertSame('fehlt', $punkt['status']);
     }
 
     /**

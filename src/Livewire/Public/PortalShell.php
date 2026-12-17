@@ -2387,7 +2387,7 @@ class PortalShell extends Component
 
             [$punkt, $text] = match ($z['status']) {
                 ProofChecklist::ABGELAUFEN => ['crit', 'Abgelaufen am ' . $datum],
-                ProofChecklist::FEHLT      => ['crit', 'Fehlt noch'],
+                ProofChecklist::FEHLT      => ['crit', ($z['ohne_datum'] ?? false) ? 'Gültig-bis-Datum fehlt – bitte neu hochladen' : 'Fehlt noch'],
                 ProofChecklist::LAEUFT_AB  => ['warn', 'Läuft ab am ' . $datum],
                 default                    => ['ok', $datum !== null ? 'Gültig bis ' . $datum : 'Liegt vor'],
             };

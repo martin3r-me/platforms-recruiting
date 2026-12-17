@@ -354,9 +354,10 @@ final class PortalPflichtangabenTest extends TestCase
     public function test_die_ersthelfer_kopplung_zaehlt_mit(): void
     {
         // "Ja" mit Schein, aber OHNE Datum. Der Waechter blockt das Speichern
-        // der Gruppe Arbeitsschutz -- die Nachweisliste sagt dagegen "liegt
-        // vor", denn der Schein IST da. Genau diese Luecke hatte vorher gar
-        // keinen Druck: kein Nachweis offen, kein Pflichtfeld im Zaehler.
+        // der Gruppe Arbeitsschutz. Seit 17.12.2026 meldet auch die
+        // Nachweisliste den Schein (ohne "gueltig bis" zaehlt er als fehlt,
+        // ProofChecklist) -- vorher sagte sie "liegt vor", und nur das
+        // Pflichtfeld machte Druck.
         $ma = $this->mitarbeiter([
             'is_first_aider'                  => true,
             'first_aider_valid_until'         => null,
@@ -366,12 +367,13 @@ final class PortalPflichtangabenTest extends TestCase
 
         $daten = $this->ansicht($this->shell($ma));
 
-        $this->assertSame(
-            [],
-            array_column(array_filter($daten['aufgaben'], fn ($a) => $a['offen']), 'code'),
-            'Der Schein liegt vor — die Nachweisliste darf nichts melden.',
-        );
-        $this->assertSame(['first_aider_valid_until'], array_column($daten['pflicht'], 'feld'));
+        $offen = array_values(array_filter($daten['aufgaben'], fn ($a) => $a['offen']));
+        $this->assertSame(['ersthelfer'], array_column($offen, 'code'), 'Schein ohne Datum ist eine offene Aufgabe.');
+        $this->assertSame('Gültig-bis-Datum fehlt – bitte neu hochladen', $offen[0]['text']);
+        $this->assertSame('crit', $offen[0]['punkt']);
+        // Kein Doppel: wer den Schein neu hochlädt, trägt das Datum dort ein — die Pflichtangabe
+        // dazu steht nicht noch einmal daneben, der Zähler bleibt bei eins.
+        $this->assertSame([], array_column($daten['pflicht'], 'feld'));
         $this->assertSame(1, $daten['offen']);
     }
 

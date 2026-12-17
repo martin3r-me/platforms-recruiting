@@ -555,7 +555,7 @@
                                 };
                                 $badgeLabel = match($n['status']) {
                                     'abgelaufen' => 'Abgelaufen',
-                                    'fehlt'      => 'Fehlt',
+                                    'fehlt'      => ($n['ohne_datum'] ?? false) ? 'Gültig bis fehlt' : 'Fehlt',
                                     'laeuft_ab'  => 'Läuft bald ab',
                                     default      => 'OK',
                                 };

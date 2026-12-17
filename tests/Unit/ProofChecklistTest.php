@@ -128,20 +128,71 @@ final class ProofChecklistTest extends TestCase
     }
 
     /**
-     * Ein Nachweis mit einer Art, die MIT Ablauf gilt (anders als
-     * selfie/krankenkasse, die von Haus aus keinen Ablauf kennen), kann
-     * trotzdem ohne Datum in der Tabelle stehen: Der Umzug der Altdaten
-     * uebernimmt eine leere Spalte unveraendert — es gibt seit dem Revert vom
-     * 24.09.2026 keinen Weg mehr, das ueber das Portal ("unbefristet"-Haekchen,
-     * verworfen) neu zu erzeugen. Dieser Zustand kann also weiterhin
-     * entstehen und muss weiterhin als OK gelten, nicht als offene Aufgabe.
+     * OHNE DATUM IST NICHT GUELTIG (Sebastian 17.12.2026: „das ist echt ne lücke die nicht offen
+     * bleiben darf … alle regeln sollen dann greifen“). Bis dahin galt hier das Gegenteil (Test
+     * „…aus_altbestand_gilt_als_ok“, 24.09.2026): der Umzug der Altdaten übernimmt eine leere Spalte,
+     * und das zählte als „liegt vor“ — die Akte war grün, der Vorschuss frei, ohne dass jemand
+     * wusste, ob das Dokument noch gilt.
      */
-    public function test_nachweis_ohne_datum_aus_altbestand_gilt_als_ok(): void
+    #[\PHPUnit\Framework\Attributes\DataProvider('artenMitAblauf')]
+    public function test_unterlage_mit_ablauf_aber_ohne_datum_zaehlt_als_fehlt(string $code): void
     {
-        $liste = ProofChecklist::build(['aufenthaltstitel'], [$this->nachweis('aufenthaltstitel', null)], self::HEUTE);
+        foreach ([null, '', '   '] as $leer) {
+            $liste = ProofChecklist::build([$code], [$this->nachweis($code, $leer)], self::HEUTE);
 
+            $this->assertSame(ProofChecklist::FEHLT, $liste[0]['status'], $code);
+            $this->assertTrue($liste[0]['offen']);
+            $this->assertTrue($liste[0]['ohne_datum']);
+            $this->assertNull($liste[0]['valid_until']);
+            $this->assertSame(1, ProofChecklist::offeneAnzahl($liste));
+        }
+    }
+
+    public static function artenMitAblauf(): array
+    {
+        $arten = [];
+        foreach (\Platform\Recruiting\Support\ProofTypes::all() as $code) {
+            if (\Platform\Recruiting\Support\ProofTypes::hasExpiry($code)) {
+                $arten[$code] = [$code];
+            }
+        }
+        // Nagelt die Liste fest: wer eine Art mit Ablauf ergänzt, sieht hier, dass die Regel sie mitnimmt.
+        \PHPUnit\Framework\Assert::assertSame(
+            ['arbeitsgenehmigung', 'aufenthaltstitel', 'ausweis', 'ersthelfer', 'fiktionsbescheinigung', 'immatrikulation', 'nationalpass', 'schulbescheinigung', 'visum'],
+            (function (array $k) { sort($k); return $k; })(array_keys($arten)),
+        );
+
+        return $arten;
+    }
+
+    public function test_unterlage_ohne_ablauf_braucht_weiter_kein_datum(): void
+    {
+        foreach (['selfie', 'krankenkasse', 'erstbescheinigung'] as $code) {
+            $liste = ProofChecklist::build([$code], [$this->nachweis($code, null)], self::HEUTE);
+
+            $this->assertSame(ProofChecklist::OK, $liste[0]['status'], $code);
+            $this->assertFalse($liste[0]['ohne_datum']);
+        }
+    }
+
+    public function test_mit_datum_gelten_die_bekannten_regeln_und_ohne_datum_ist_false(): void
+    {
+        $liste = ProofChecklist::build(['ausweis'], [$this->nachweis('ausweis', '2030-01-01 00:00:00')], self::HEUTE);
         $this->assertSame(ProofChecklist::OK, $liste[0]['status']);
-        $this->assertFalse($liste[0]['offen']);
-        $this->assertNull($liste[0]['valid_until']);
+        $this->assertFalse($liste[0]['ohne_datum']);
+        $this->assertSame('2030-01-01', $liste[0]['valid_until']);
+
+        $fehlt = ProofChecklist::build(['ausweis'], [], self::HEUTE);
+        $this->assertFalse($fehlt[0]['ohne_datum'], 'gar kein Nachweis ist „fehlt“, nicht „Datum fehlt“');
+    }
+
+    /** Die K.-o.-Regel liest denselben Status: ein Titel ohne Datum erlaubt das Arbeiten nicht. */
+    public function test_aufenthaltstitel_ohne_datum_sperrt_wie_ein_fehlender(): void
+    {
+        $ohne = ProofChecklist::build(['aufenthaltstitel', 'arbeitsgenehmigung'], [$this->nachweis('aufenthaltstitel', null)], self::HEUTE);
+        $this->assertTrue(\Platform\Recruiting\Support\Arbeitserlaubnis::istGesperrt($ohne));
+
+        $mit = ProofChecklist::build(['aufenthaltstitel', 'arbeitsgenehmigung'], [$this->nachweis('aufenthaltstitel', '2030-01-01')], self::HEUTE);
+        $this->assertFalse(\Platform\Recruiting\Support\Arbeitserlaubnis::istGesperrt($mit), 'einer der beiden gültig reicht, wie bisher');
     }
 }
