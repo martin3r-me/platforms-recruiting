@@ -1295,6 +1295,33 @@ class PortalShell extends Component
         $this->stempelAusfuehren($employee, $assignmentId, false);
     }
 
+    /**
+     * Ende nachmelden (Markus 16.12.2026): Auschecken vergessen, das Zeitfenster ist zu. Gleiche Wache wie
+     * stempelKommen(); ob es fuer diese Einbuchung geht und ob die Angabe plausibel ist, prueft der Dienst.
+     * Die Zeit selbst bleibt offen, bis der Projektleiter freigibt.
+     */
+    public function stempelNachmelden(int $assignmentId, string $tag, string $uhrzeit): void
+    {
+        $this->stempelMeldung = null;
+        $employee = $this->berechtigterMitarbeiter();
+        if (!$employee) {
+            return;
+        }
+
+        try {
+            $status = app(\Platform\Recruiting\Services\Zeit\PortalStempeln::class)->nachmelden($employee, $assignmentId, $tag, $uhrzeit, now());
+        } catch (\Throwable $e) {
+            try {
+                Log::warning('recruiting.portal.nachmelden_fehlgeschlagen', ['employee_id' => $employee->id, 'assignment_id' => $assignmentId, 'exception' => $e]);
+            } catch (\Throwable) {
+                // ohne Log (Test-Container) bleibt nur die Meldung
+            }
+            $status = 'fehler';
+        }
+        $this->stempelMeldung = \Platform\Recruiting\Services\Zeit\PortalStempeln::meldungNachmelden($status, $this->duzen);
+        $this->dispatch('stempel-geaendert', meldung: $this->stempelMeldung, assignmentId: $assignmentId);
+    }
+
     private function stempelAusfuehren(RecEmployee $employee, int $assignmentId, bool $kommen): void
     {
         try {

@@ -5,6 +5,8 @@
     Uhrzeiten kommen fertig als Ortszeit aus PortalStempeln.
     Die Meldung steht auch ohne Zeilen da (Fenster zwischen Seite und Klick abgelaufen).
     Zeilen mit nur_teamleiter haben keine Knoepfe; ende_vorbei zeigt die Erinnerung ans Auschecken.
+    Ende nachmelden (Markus 16.12.2026): bei kann_nachmelden stehen statt „Zeitfenster vorbei“ Tag, Uhrzeit und
+    „Ende melden“ (Aktion stempelNachmelden). @click.stop am Formular: die Kachel springt sonst zur Einsatz-Karte.
 --}}
 @if (!empty($stempelZeilen) || !empty($stempelMeldung))
     @php
@@ -24,6 +26,11 @@
         $stempelNurTeamleiter = $duzen
             ? 'Deine Zeiten erfasst bei diesem Einsatz die Teamleitung.'
             : 'Ihre Zeiten erfasst bei diesem Einsatz die Teamleitung.';
+        $stempelWann = $duzen ? 'Wann hast du aufgehört?' : 'Wann haben Sie aufgehört?';
+        $stempelPrueft = $duzen
+            ? 'Deine Angabe prüft die Projektleitung, bevor die Zeit zählt.'
+            : 'Ihre Angabe prüft die Projektleitung, bevor die Zeit zählt.';
+        $stempelFeld = 'box-sizing:border-box; padding:11px 12px; border:1px solid #d1d5db; border-radius:8px; font-size:16px; background:#fff; color:#111827; color-scheme:light';
     @endphp
     {{-- data-tour: die Kurze Tour zeigt auf die Kachel, wenn sie gerade da ist (Sebastian 14.12.2026). --}}
     <div data-tour="stempel">
@@ -46,6 +53,10 @@
                 $zeileZusammen = $zeile['kommen'] . ' – ' . $zeile['gehen']
                     . ', Pause ' . (int) $zeile['pause'] . ' Min, Arbeitszeit ' . $zeile['arbeitszeit'] . ' Std';
             }
+            $zeileNachmelden = (bool) ($zeile['kann_nachmelden'] ?? false);
+            $zeileGemeldet = $zeileNachmelden ? ($zeile['nachgemeldet'] ?? null) : null;
+            $zeileGemeldetText = $zeileGemeldet === null ? null
+                : ((($zeile['nachgemeldet_tag'] ?? null) !== null && $zeile['nachgemeldet_tag'] !== $zeile['tag']) ? $zeile['nachgemeldet_tag'] . ', ' : '') . $zeileGemeldet;
         @endphp
         <div class="card kachel" style="margin-top:11px; cursor:pointer" role="link" tabindex="0"
              @click="{{ $zeileSprung }}" @keydown.enter.self="{{ $zeileSprung }}">
@@ -68,6 +79,25 @@
             @endif
             @if ($zeile['kann_gehen'])
                 <button type="button" class="btn primary" wire:click="stempelGehen({{ $zeileId }})" wire:confirm="{{ $zeileFrage }}" @click.stop wire:loading.attr="disabled">Auschecken</button>
+            @elseif ($zeileNachmelden)
+                <div wire:key="kachel-nachmelden-{{ $zeileId }}-{{ $zeileGemeldet ?? 'neu' }}" style="cursor:auto" @click.stop
+                     x-data="{ aendern: false, tag: '{{ e($zeile['nachmelden_tag'] ?? '') }}', zeit: '', gesperrt: false }">
+                    @if ($zeileGemeldet !== null)
+                        <p x-show="!aendern">Ende gemeldet: {{ $zeileGemeldetText }} – wird geprüft.
+                            <button type="button" @click="aendern = true" style="background:none; border:none; padding:0; margin-left:6px; color:var(--brand); font:inherit; font-weight:600; text-decoration:underline; cursor:pointer">Ändern</button>
+                        </p>
+                    @endif
+                    <div @if ($zeileGemeldet !== null) x-show="aendern" style="display:none" @endif>
+                        <p class="klein">Auschecken geht hier nicht mehr.</p>
+                        <p style="font-weight:600">{{ $stempelWann }}</p>
+                        <div style="display:flex; gap:8px; margin:8px 0">
+                            <input type="date" x-model="tag" aria-label="Tag" style="flex:1 1 0; min-width:0; {{ $stempelFeld }}">
+                            <input type="time" x-model="zeit" aria-label="Uhrzeit" style="flex:1 1 0; min-width:0; {{ $stempelFeld }}">
+                        </div>
+                        <button type="button" class="btn primary" :disabled="gesperrt || !zeit || !tag" @click.stop="gesperrt = true; setTimeout(() => { gesperrt = false }, 4000); aendern = false; $wire.stempelNachmelden({{ $zeileId }}, tag, zeit)">Ende melden</button>
+                        <p class="klein" style="margin-top:8px">{{ $stempelPrueft }}</p>
+                    </div>
+                </div>
             @elseif ($zeile['fenster_vorbei'])
                 <p class="klein">{{ $stempelVorbei }}</p>
             @endif

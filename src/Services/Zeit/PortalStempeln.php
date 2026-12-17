@@ -273,6 +273,20 @@ class PortalStempeln
         };
     }
 
+    /** Text nach „Ende melden“ (Spec 2026-12-16 §6.1). Immer ein Text — der Mitarbeiter soll wissen, ob es ankam. */
+    public static function meldungNachmelden(string $status, bool $duzen): string
+    {
+        $dispo = $duzen ? 'bitte melde dich bei der Disposition.' : 'bitte melden Sie sich bei der Disposition.';
+
+        return match ($status) {
+            'ok' => $duzen ? 'Danke, dein Ende ist gemeldet.' : 'Danke, Ihr Ende ist gemeldet.',
+            'vor_kommen' => 'Das Ende muss nach dem Einchecken liegen.',
+            'zukunft' => 'Das Ende darf nicht in der Zukunft liegen.',
+            'zu_lang' => 'Das ist zu lange nach dem Einchecken – ' . $dispo,
+            default => 'Das hat nicht geklappt – ' . $dispo,
+        };
+    }
+
     /**
      * Alle Zeilen, die der Mitarbeiter bedienen duerfte, nach Einbuchungs-ID.
      * Leer bei Schalter aus oder gesperrter Identitaetsgruppe.

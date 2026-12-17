@@ -496,4 +496,162 @@ class PortalShellStempelnTest extends ZeitTestCase
         $gemischt = $this->kachel(['stempelZeilen' => [$this->zeile(), $vergessen], 'stempelMeldung' => null, 'duzen' => false]);
         $this->assertStringContainsString('Ihr Einsatz</', $gemischt);
     }
+    // ---- Ende nachmelden (Markus 16.12.2026) ----
+
+    private function nachmeldenAn(bool $an = true): void
+    {
+        if (!Capsule::schema()->hasTable('rec_applicant_settings')) {
+            (require dirname(__DIR__, 2) . '/database/migrations/2026_02_09_000008_create_rec_applicant_settings_table.php')->up();
+        }
+        Capsule::table('rec_applicant_settings')->delete();
+        Capsule::table('rec_applicant_settings')->insert([
+            'team_id' => self::TEAM,
+            'settings' => json_encode([\Platform\Recruiting\Services\Zeit\ZeitNachmelden::SETTING_AKTIV => $an]),
+        ]);
+    }
+
+    /** Eingecheckt, Auschecken vergessen, naechster Morgen 09:40. */
+    private function vergessen(): array
+    {
+        $this->nachmeldenAn();
+        [$shell, $id] = $this->offenerStempel();
+        Carbon::setTestNow(Carbon::parse('2026-10-02 09:40', 'Europe/Berlin'));
+
+        return [$shell, $id];
+    }
+
+    public function test_nachmelden_ohne_sitzung_passiert_nichts(): void
+    {
+        [$shell, $id] = $this->vergessen();
+        TestPortalSitzung::aufraeumen();
+        Container::getInstance()->instance('session', new Store('leer', new ArraySessionHandler(60)));
+        Facade::clearResolvedInstance('session');
+
+        $shell->stempelNachmelden($id, '2026-10-01', '22:15');
+
+        $this->assertSame(0, \Platform\Recruiting\Models\RecZeitNachmeldung::query()->count());
+        $this->assertSame('unverified', $shell->state);
+        $this->assertNull($shell->stempelMeldung);
+    }
+
+    public function test_nachmelden_mit_sitzung_legt_die_meldung_an_und_zeit_bleibt_offen(): void
+    {
+        [$shell, $id] = $this->vergessen();
+
+        $shell->stempelNachmelden($id, '2026-10-01', '22:15');
+
+        $n = \Platform\Recruiting\Models\RecZeitNachmeldung::query()->sole();
+        $this->assertSame('2026-10-01 22:15', $n->gemeldet_gehen_at->setTimezone('Europe/Berlin')->format('Y-m-d H:i'));
+        $this->assertNull(ZeitEintrag::query()->first()->gehen_at);
+        $this->assertSame('Danke, dein Ende ist gemeldet.', $shell->stempelMeldung);
+    }
+
+    public function test_nachmelden_fehler_ergeben_klare_meldungen(): void
+    {
+        [$shell, $id] = $this->vergessen();
+
+        $shell->stempelNachmelden($id, '2026-10-01', '13:00');
+        $this->assertSame('Das Ende muss nach dem Einchecken liegen.', $shell->stempelMeldung);
+        $shell->stempelNachmelden($id, '2026-10-02', '12:00');
+        $this->assertSame('Das Ende darf nicht in der Zukunft liegen.', $shell->stempelMeldung);
+        $shell->stempelNachmelden($id, '2026-10-02', '09:00');
+        $this->assertSame('Das ist zu lange nach dem Einchecken – bitte melde dich bei der Disposition.', $shell->stempelMeldung);
+        $shell->stempelNachmelden($id, 'kaputt', '22:15');
+        $this->assertSame('Das hat nicht geklappt – bitte melde dich bei der Disposition.', $shell->stempelMeldung);
+        $shell->stempelNachmelden($id + 999, '2026-10-01', '22:15');
+        $this->assertSame('Das hat nicht geklappt – bitte melde dich bei der Disposition.', $shell->stempelMeldung);
+
+        $this->assertSame(0, \Platform\Recruiting\Models\RecZeitNachmeldung::query()->count());
+    }
+
+    public function test_nachmelden_bei_gesperrtem_portal_passiert_nichts(): void
+    {
+        [$shell, $id] = $this->vergessen();
+        Capsule::table('rec_employees')->where('id', 901)->update(['portal_locked_at' => '2026-10-02 06:00:00']);
+
+        $shell->stempelNachmelden($id, '2026-10-01', '22:15');
+
+        $this->assertSame(0, \Platform\Recruiting\Models\RecZeitNachmeldung::query()->count());
+    }
+
+    public function test_nachmelden_schalter_aus_passiert_nichts(): void
+    {
+        [$shell, $id] = $this->vergessen();
+        $this->nachmeldenAn(false);
+
+        $shell->stempelNachmelden($id, '2026-10-01', '22:15');
+
+        $this->assertSame(0, \Platform\Recruiting\Models\RecZeitNachmeldung::query()->count());
+        $this->assertSame('Das hat nicht geklappt – bitte melde dich bei der Disposition.', $shell->stempelMeldung);
+    }
+
+    public function test_nachmelde_meldungen_in_der_sie_form(): void
+    {
+        $m = fn (string $s) => \Platform\Recruiting\Services\Zeit\PortalStempeln::meldungNachmelden($s, false);
+        $this->assertSame('Danke, Ihr Ende ist gemeldet.', $m('ok'));
+        $this->assertSame('Das Ende muss nach dem Einchecken liegen.', $m('vor_kommen'));
+        $this->assertSame('Das Ende darf nicht in der Zukunft liegen.', $m('zukunft'));
+        $this->assertSame('Das ist zu lange nach dem Einchecken – bitte melden Sie sich bei der Disposition.', $m('zu_lang'));
+        foreach (['ungueltig', 'nicht_erlaubt', 'aus', 'gesperrt', 'schon_ausgecheckt', 'irgendwas'] as $s) {
+            $this->assertSame('Das hat nicht geklappt – bitte melden Sie sich bei der Disposition.', $m($s), $s);
+        }
+    }
+
+    public function test_block_in_der_einsatz_karte_ende_nachmelden(): void
+    {
+        $vorbei = ['fenster_vorbei' => true, 'heute' => false, 'kann_nachmelden' => true, 'nachgemeldet' => null, 'nachgemeldet_tag' => null, 'nachmelden_tag' => '2026-10-01'];
+
+        $form = $this->einsatzBlock($this->zeile($vorbei));
+        $this->assertStringContainsString('Eingecheckt um 13:52', $form);
+        $this->assertStringContainsString('Auschecken geht hier nicht mehr.', $form);
+        $this->assertStringContainsString('Wann hast du aufgehört?', $form);
+        $this->assertStringContainsString('type="date"', $form);
+        $this->assertStringContainsString('type="time"', $form);
+        $this->assertStringContainsString("tag: '2026-10-01'", $form, 'Vorgabe: Tag des Schichtendes');
+        $this->assertStringContainsString('$wire.$parent.stempelNachmelden(5, tag, zeit)', $form);
+        $this->assertStringContainsString('>Ende melden</button>', $form);
+        $this->assertStringContainsString('Deine Angabe prüft die Projektleitung, bevor die Zeit zählt.', $form);
+        $this->assertStringContainsString('setTimeout(() => { gesperrt = false }, 4000)', $form, 'Sperre gegen Doppeltipp');
+        $this->assertStringNotContainsString('Zeitfenster vorbei', $form);
+        $this->assertStringNotContainsString('Ende gemeldet', $form);
+
+        $gemeldet = $this->einsatzBlock($this->zeile(['nachgemeldet' => '22:15', 'nachgemeldet_tag' => '01.10.2026'] + $vorbei));
+        $this->assertStringContainsString('Ende gemeldet: 22:15 – wird geprüft.', $gemeldet);
+        $this->assertStringContainsString('>Ändern</button>', $gemeldet);
+        $this->assertStringNotContainsString('Zeitfenster vorbei', $gemeldet);
+
+        // Ende an einem anderen Tag als dem Einsatztag (Nachtschicht): der Tag steht dabei.
+        $nacht = $this->einsatzBlock($this->zeile(['nachgemeldet' => '01:30', 'nachgemeldet_tag' => '02.10.2026'] + $vorbei));
+        $this->assertStringContainsString('Ende gemeldet: 02.10.2026, 01:30 – wird geprüft.', $nacht);
+
+        // Ohne die neuen Schluessel oder mit kann_nachmelden false: der bisherige Satz.
+        $alt = $this->einsatzBlock($this->zeile(['fenster_vorbei' => true, 'kann_nachmelden' => false]));
+        $this->assertStringContainsString('Zeitfenster vorbei – bitte melde dich bei der Disposition.', $alt);
+        $this->assertStringNotContainsString('Ende melden', $alt);
+        $this->assertStringNotContainsString('type="time"', $alt);
+    }
+
+    public function test_kachel_ende_nachmelden_du_und_sie(): void
+    {
+        $vorbei = $this->zeile(['fenster_vorbei' => true, 'heute' => false, 'kann_nachmelden' => true, 'nachgemeldet' => null, 'nachgemeldet_tag' => null, 'nachmelden_tag' => '2026-10-01']);
+
+        $du = $this->kachel(['stempelZeilen' => [$vorbei], 'stempelMeldung' => null, 'duzen' => true]);
+        $this->assertStringContainsString('Auschecken geht hier nicht mehr.', $du);
+        $this->assertStringContainsString('Wann hast du aufgehört?', $du);
+        $this->assertStringContainsString('$wire.stempelNachmelden(5, tag, zeit)', $du);
+        $this->assertStringNotContainsString('$parent', $du);
+        $this->assertStringContainsString('>Ende melden</button>', $du);
+        $this->assertStringContainsString('Deine Angabe prüft die Projektleitung, bevor die Zeit zählt.', $du);
+        $this->assertStringNotContainsString('Zeitfenster vorbei', $du);
+        // Tippen in die Felder darf nicht zur Einsatz-Karte springen.
+        $this->assertSame(2, substr_count($du, '@click.stop'), 'Formular und Knopf halten den Klick fest');
+
+        $sie = $this->kachel(['stempelZeilen' => [$vorbei], 'stempelMeldung' => null, 'duzen' => false]);
+        $this->assertStringContainsString('Wann haben Sie aufgehört?', $sie);
+        $this->assertStringContainsString('Ihre Angabe prüft die Projektleitung, bevor die Zeit zählt.', $sie);
+
+        $gemeldet = $this->kachel(['stempelZeilen' => [['nachgemeldet' => '22:15', 'nachgemeldet_tag' => '01.10.2026'] + $vorbei], 'stempelMeldung' => null, 'duzen' => true]);
+        $this->assertStringContainsString('Ende gemeldet: 22:15 – wird geprüft.', $gemeldet);
+        $this->assertStringContainsString('>Ändern</button>', $gemeldet);
+    }
 }
