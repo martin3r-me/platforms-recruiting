@@ -165,6 +165,21 @@ final class ProofChecklistTest extends TestCase
         return $arten;
     }
 
+    /**
+     * Prüf-Lauf 17.12.2026: nur VERLANGTE Arten. Ein alter Titel-Scan ohne Datum bei jemandem, von dem
+     * niemand einen Titel verlangt (EU oder Status unbekannt), bleibt „liegt vor“ und sperrt nicht.
+     */
+    public function test_nicht_verlangte_unterlage_ohne_datum_bleibt_ok_und_sperrt_nicht(): void
+    {
+        $liste = ProofChecklist::build(['ausweis'], [$this->nachweis('ausweis', '2030-01-01'), $this->nachweis('aufenthaltstitel', null), $this->nachweis('visum', null)], self::HEUTE);
+
+        $this->assertSame(0, ProofChecklist::offeneAnzahl($liste));
+        foreach ($liste as $zeile) {
+            $this->assertFalse($zeile['ohne_datum'], $zeile['code']);
+        }
+        $this->assertFalse(\Platform\Recruiting\Support\Arbeitserlaubnis::istGesperrt($liste));
+    }
+
     public function test_unterlage_ohne_ablauf_braucht_weiter_kein_datum(): void
     {
         foreach (['selfie', 'krankenkasse', 'erstbescheinigung'] as $code) {

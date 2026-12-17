@@ -7,6 +7,7 @@ use Platform\Recruiting\Models\RecEmployee;
 use Platform\Recruiting\Models\RecEmployeeProof;
 use Platform\Recruiting\Support\PersonPflichten;
 use Platform\Recruiting\Support\ProofChecklist;
+use Platform\Recruiting\Support\ProofTypes;
 
 /**
  * Der Leseweg: was hat dieser Mensch, was fehlt ihm, was laeuft ab.
@@ -63,6 +64,7 @@ final class ProofReader
                 'valid_until'     => $p->valid_until?->toDateString(),
             ])
             ->all();
+        $vorhanden = $this->datumAusDerAkte($vorhanden, $ids);
 
         return ProofChecklist::build($pflicht, $vorhanden, $heute ?? now()->toDateString());
     }
@@ -119,6 +121,52 @@ final class ProofReader
             ])
             ->values()
             ->all();
+    }
+
+    /**
+     * Nachweis ohne „gültig bis“, aber die Akte kennt das Datum (17.12.2026): seit ein fehlendes Datum
+     * als „fehlt“ zählt (ProofChecklist), darf niemand rot werden, dessen Datum bei uns steht. Das kommt
+     * vor — der Umzug nimmt das Datum nur von der Anstellung mit der Datei, ZAS und das alte Portal
+     * schreiben das Datum in die Akte, ohne den Nachweis nachzuziehen. Gelesen wird über alle
+     * Anstellungen des Menschen; bei mehreren Daten gilt das späteste (das neueste Dokument). Nur
+     * gelesen, nichts geschrieben; ein abgelaufenes Datum zählt danach ganz normal als abgelaufen.
+     *
+     * @param  list<array{proof_type_code:string, valid_until:?string}> $vorhanden
+     * @param  list<int> $ids
+     * @return list<array{proof_type_code:string, valid_until:?string}>
+     */
+    private function datumAusDerAkte(array $vorhanden, array $ids): array
+    {
+        $spalten = [];
+        foreach ($vorhanden as $n) {
+            $spalte = $n['valid_until'] === null ? ProofTypes::legacyExpiryColumn($n['proof_type_code']) : null;
+            if ($spalte !== null) {
+                $spalten[$n['proof_type_code']] = $spalte;
+            }
+        }
+        if ($spalten === [] || $ids === []) {
+            return $vorhanden;
+        }
+
+        $zeilen = RecEmployee::query()->whereIn('id', $ids)->toBase()->get(array_values(array_unique($spalten)));
+        foreach ($vorhanden as $i => $n) {
+            $spalte = $n['valid_until'] === null ? ($spalten[$n['proof_type_code']] ?? null) : null;
+            if ($spalte === null) {
+                continue;
+            }
+            $daten = [];
+            foreach ($zeilen as $z) {
+                $tag = substr(trim((string) ($z->{$spalte} ?? '')), 0, 10);
+                if (preg_match('/^\d{4}-\d{2}-\d{2}$/', $tag) && $tag !== '0000-00-00') {
+                    $daten[] = $tag;
+                }
+            }
+            if ($daten !== []) {
+                $vorhanden[$i]['valid_until'] = max($daten);
+            }
+        }
+
+        return $vorhanden;
     }
 
     public function openCount(RecEmployee $employee, ?string $heute = null): int

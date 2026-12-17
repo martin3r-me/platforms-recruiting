@@ -183,6 +183,74 @@ final class ProofReaderTest extends TestCase
         $this->assertArrayNotHasKey('schulbescheinigung', $status);
     }
 
+    /** Umzugszeile: Nachweis ohne „gültig bis“, wie ihn recruiting:nachweise-umziehen anlegt. */
+    private function umzugszeile(int $anstellung, string $code): void
+    {
+        DB::table('rec_employee_proofs')->insert([
+            'uuid' => "um-{$anstellung}-{$code}", 'team_id' => 3, 'rec_employee_id' => $anstellung, 'person_key' => 'p-1',
+            'proof_type_code' => $code, 'file_id' => 111, 'valid_until' => null, 'version' => 1, 'uploaded_via' => 'import',
+        ]);
+    }
+
+    /** 17.12.2026: verlangte Unterlage ohne Datum ist offen — die Akte ist nicht grün. */
+    public function test_ausweis_ohne_datum_ist_offen_wenn_auch_die_akte_keins_kennt(): void
+    {
+        $ma = $this->anstellung(1, ['is_eu_citizen' => true]);
+        $this->umzugszeile(1, 'ausweis');
+
+        $liste = (new ProofReader())->checklist($ma, self::HEUTE);
+
+        $this->assertSame(ProofChecklist::FEHLT, $this->statusJeArt($liste)['ausweis']);
+        $this->assertTrue($liste[0]['ohne_datum']);
+        $this->assertSame(1, (new ProofReader())->openCount($ma, self::HEUTE));
+    }
+
+    /** Kennt die Akte das Datum, gilt es — auch wenn es an der Geschwister-Anstellung steht; das späteste zählt. */
+    public function test_datum_aus_der_akte_gilt_fuer_den_nachweis_ohne_datum(): void
+    {
+        $rg = $this->anstellung(1, ['is_eu_citizen' => true, 'identity_card_valid_until' => '2027-03-01']);
+        $this->anstellung(2, ['is_eu_citizen' => true, 'identity_card_valid_until' => '2031-01-01']);
+        $this->umzugszeile(1, 'ausweis');
+
+        $liste = (new ProofReader())->checklist($rg, self::HEUTE);
+
+        $this->assertSame(ProofChecklist::OK, $this->statusJeArt($liste)['ausweis']);
+        $this->assertSame('2031-01-01', $liste[0]['valid_until']);
+        $this->assertFalse($liste[0]['ohne_datum']);
+        $this->assertNull(DB::table('rec_employee_proofs')->value('valid_until'), 'nur gelesen, nichts geschrieben');
+    }
+
+    /** Alle Regeln greifen: ein abgelaufenes Datum aus der Akte macht den Nachweis „abgelaufen“. */
+    public function test_abgelaufenes_datum_aus_der_akte_zaehlt_als_abgelaufen(): void
+    {
+        $ma = $this->anstellung(1, ['is_eu_citizen' => true, 'identity_card_valid_until' => '2026-08-01']);
+        $this->umzugszeile(1, 'ausweis');
+
+        $this->assertSame(ProofChecklist::ABGELAUFEN, $this->statusJeArt((new ProofReader())->checklist($ma, self::HEUTE))['ausweis']);
+    }
+
+    /** Das Datum am Nachweis selbst hat Vorrang vor der Akte; fremde Menschen zählen nicht. */
+    public function test_datum_am_nachweis_geht_vor_und_fremde_akten_zaehlen_nicht(): void
+    {
+        $ma = $this->anstellung(1, ['is_eu_citizen' => true, 'identity_card_valid_until' => '2035-01-01']);
+        (new ProofWriter())->store($ma, 'ausweis', ['file_id' => 111, 'valid_until' => '2030-01-01']);
+        $this->assertSame('2030-01-01', (new ProofReader())->checklist($ma, self::HEUTE)[0]['valid_until']);
+
+        $anderer = $this->anstellung(5, ['person_key' => 'p-9', 'phone' => '+4915199999999', 'is_eu_citizen' => true]);
+        DB::table('rec_employee_proofs')->insert(['uuid' => 'x', 'team_id' => 3, 'rec_employee_id' => 5, 'person_key' => 'p-9', 'proof_type_code' => 'ausweis', 'file_id' => 5, 'valid_until' => null, 'version' => 1, 'uploaded_via' => 'import']);
+        $this->assertSame(ProofChecklist::FEHLT, $this->statusJeArt((new ProofReader())->checklist($anderer, self::HEUTE))['ausweis']);
+    }
+
+    /** Nicht verlangt (EU-Status unbekannt): alter Titel-Scan ohne Datum macht nichts rot. */
+    public function test_nicht_verlangter_titel_ohne_datum_bleibt_gruen(): void
+    {
+        $ma = $this->anstellung(1, ['is_eu_citizen' => null]);
+        (new ProofWriter())->store($ma, 'ausweis', ['file_id' => 111, 'valid_until' => '2030-01-01']);
+        $this->umzugszeile(1, 'aufenthaltstitel');
+
+        $this->assertSame(0, (new ProofReader())->openCount($ma, self::HEUTE));
+    }
+
     public function test_abgelaufener_nachweis_zaehlt_als_offen(): void
     {
         $ma = $this->anstellung(1, ['is_eu_citizen' => true]);

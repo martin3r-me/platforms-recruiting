@@ -14,7 +14,7 @@ namespace Platform\Recruiting\Support;
  *
  * OHNE DATUM IST NICHT GUELTIG (Sebastian 17.12.2026: „das ist echt ne lücke die
  * nicht offen bleiben darf … alle regeln sollen dann greifen“): eine Unterlage
- * MIT Ablauf (Ausweis, Aufenthaltstitel, …), aber OHNE „gültig bis“, zählt als
+ * MIT Ablauf (Ausweis, Aufenthaltstitel, …), die VERLANGT ist, aber OHNE „gültig bis“, zählt als
  * „fehlt“ — mit allen Folgen (Aufgabenliste, Akten-Ampel, Vorschuss,
  * Arbeitserlaubnis). Solche Nachweise entstehen nur beim Umzug der Altdaten
  * (leere Spalte, siehe ProofWriter); das Portal verlangt das Datum zwingend,
@@ -63,7 +63,10 @@ final class ProofChecklist
             $gueltigBis = $hatNachweis ? $jeArt[$code] : null;
 
             $gueltigBis = is_string($gueltigBis) && trim($gueltigBis) !== '' ? substr(trim($gueltigBis), 0, 10) : null;
-            $ohneDatum = $hatNachweis && $gueltigBis === null && ProofTypes::hasExpiry($code);
+            // Nur bei VERLANGTEN Arten (Prüf-Lauf 17.12.2026): ein alter Visum- oder Titel-Scan ohne Datum,
+            // den niemand verlangt, darf die Akte nicht rot machen oder gar „darf nicht arbeiten“ auslösen —
+            // wer die Unterlage gar nicht hätte, wäre ja auch grün.
+            $ohneDatum = $hatNachweis && $gueltigBis === null && ProofTypes::hasExpiry($code) && in_array($code, $pflicht, true);
 
             $status = match (true) {
                 !$hatNachweis                                   => self::FEHLT,
