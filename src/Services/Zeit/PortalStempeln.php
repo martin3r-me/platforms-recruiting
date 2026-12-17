@@ -37,7 +37,25 @@ class PortalStempeln
         private ZeitSchalter $schalter,
         private DispoIdentityResolver $identitaet,
         private ZeitRegeln $regeln,
+        private ?ZeitNachmelden $nachmelden = null,
     ) {
+    }
+
+    /**
+     * Ende nachmelden (ZeitNachmelden). Ohne uebergebenen Dienst (aeltere Aufrufer, Tests) aus dem
+     * Container; scheitert das, gibt es die Funktion in diesem Aufruf nicht.
+     */
+    private function nachmeldenDienst(): ?ZeitNachmelden
+    {
+        if ($this->nachmelden === null) {
+            try {
+                $this->nachmelden = app(ZeitNachmelden::class);
+            } catch (\Throwable) {
+                return null;
+            }
+        }
+
+        return $this->nachmelden;
     }
 
     /**
@@ -194,6 +212,34 @@ class PortalStempeln
         return $this->uhr->gehen($k['bezug'], $k['akteur'], Stempeluhr::ART_SELBST, $this->alsCarbon($jetzt));
     }
 
+    /**
+     * Ende nachmelden (Markus 16.12.2026): Auschecken vergessen, das Zeitfenster ist zu. Der Mitarbeiter gibt
+     * Tag und Uhrzeit an (Ortszeit); die Zeit selbst bleibt offen, bis der Projektleiter freigibt.
+     * Ob es fuer diese Einbuchung geht, wird hier neu geprueft — nie aus dem Browser uebernommen.
+     *
+     * ok | vor_kommen | zukunft | zu_lang | ungueltig | schon_ausgecheckt | gesperrt | aus | nicht_erlaubt
+     */
+    public function nachmelden(RecEmployee $angemeldet, int $assignmentId, string $tag, string $uhrzeit, \DateTimeInterface $jetzt): string
+    {
+        if (!$this->schalter->aktiv()) {
+            return 'aus';
+        }
+        $k = $this->kandidaten($angemeldet, $jetzt)[$assignmentId] ?? null;
+        if ($k === null || !$k['zeile']['kann_nachmelden'] || $k['eintrag'] === null || $k['einbuchung'] === null) {
+            return 'nicht_erlaubt';
+        }
+        $dienst = $this->nachmeldenDienst();
+        if ($dienst === null) {
+            return 'nicht_erlaubt';
+        }
+        $gemeldet = NachmeldungRegel::ausEingabe($tag, $uhrzeit);
+        if ($gemeldet === null) {
+            return 'ungueltig';
+        }
+
+        return $dienst->melden($k['eintrag'], $k['einbuchung'], $k['akteur'], $gemeldet, $this->alsCarbon($jetzt));
+    }
+
     /** Fruehester Kommen-Zeitpunkt dieser Einbuchung (fuer „ab 13:00 moeglich“); null wenn nicht der Gruppe oder ohne Grenze. */
     public function fruehestes(RecEmployee $angemeldet, int $assignmentId): ?CarbonImmutable
     {
@@ -231,7 +277,9 @@ class PortalStempeln
      * Alle Zeilen, die der Mitarbeiter bedienen duerfte, nach Einbuchungs-ID.
      * Leer bei Schalter aus oder gesperrter Identitaetsgruppe.
      *
-     * @return array<int, array{zeile:array, bezug:ZeitBezug, akteur:ZeitAkteur, weg1:bool}>
+     * `eintrag` und `einbuchung` sind nur gesetzt, wo ein Ende nachgemeldet werden duerfte (siehe unten).
+     *
+     * @return array<int, array{zeile:array, bezug:ZeitBezug, akteur:ZeitAkteur, weg1:bool, eintrag:?ZeitEintrag, einbuchung:?RecDispoAssignment}>
      */
     private function kandidaten(RecEmployee $angemeldet, \DateTimeInterface $jetzt): array
     {
@@ -247,6 +295,7 @@ class PortalStempeln
         $team = $this->teamId();
         $name = trim($angemeldet->first_name . ' ' . $angemeldet->last_name);
         $aus = [];
+        $nachmeldenAktiv = null;
 
         // Weg 1: regulaer.
         foreach (EmployeeAssignments::sichtbareEinsaetze($ids, $jetzt) as $a) {
@@ -292,6 +341,9 @@ class PortalStempeln
                 'bezug' => $bezug,
                 'akteur' => new ZeitAkteur('rec_employee', $akteurId, $name),
                 'weg1' => true,
+                // Weg 1 endet mit dem Zeitfenster: hier gibt es nie etwas nachzumelden.
+                'eintrag' => null,
+                'einbuchung' => null,
             ];
         }
 
@@ -321,12 +373,28 @@ class PortalStempeln
                 continue;
             }
             $spaet = $this->regeln->spaetestesStempeln($bezug);
+            $zeile = $this->zeile($id, $a?->event?->name, $bezug, $e, $spaet, $jetzt, false, (bool) $a?->event?->zeit_nur_teamleiter)
+                + ['event_id' => $a?->rec_dispo_event_id !== null ? (int) $a->rec_dispo_event_id : null];
+            // Ende nachmelden: nur, wenn die Einbuchung noch besteht und noch GENAU dieser Anstellung gehoert.
+            // Nur dann sieht der Projektleiter den Stempel auf der Veranstaltungsseite (DispoZeiten::fuerEvent)
+            // und kann freigeben; sonst bleibt der Satz „bitte melde dich bei der Disposition“.
+            $gehoert = $a !== null && (int) $a->rec_employee_id === (int) $e->person_id;
+            if ($gehoert && $zeile['fenster_vorbei']) {
+                $nachmeldenAktiv ??= (bool) $this->nachmeldenDienst()?->aktiv();
+                if ($nachmeldenAktiv) {
+                    $zeile['kann_nachmelden'] = true;
+                    $offen = $this->nachmeldenDienst()->offeneFuer((int) $e->id);
+                    $zeile['nachgemeldet'] = $offen === null ? null : ZeitAnzeige::uhrzeit($offen->gemeldet_gehen_at);
+                    $zeile['nachgemeldet_tag'] = $offen === null ? null : ZeitAnzeige::ortszeit($offen->gemeldet_gehen_at)->format('d.m.Y');
+                }
+            }
             $aus[$id] = [
-                'zeile' => $this->zeile($id, $a?->event?->name, $bezug, $e, $spaet, $jetzt, false, (bool) $a?->event?->zeit_nur_teamleiter)
-                    + ['event_id' => $a?->rec_dispo_event_id !== null ? (int) $a->rec_dispo_event_id : null],
+                'zeile' => $zeile,
                 'bezug' => $bezug,
                 'akteur' => new ZeitAkteur('rec_employee', (int) $e->person_id, $name),
                 'weg1' => false,
+                'eintrag' => $zeile['kann_nachmelden'] ? $e : null,
+                'einbuchung' => $zeile['kann_nachmelden'] ? $a : null,
             ];
         }
 
@@ -403,6 +471,12 @@ class PortalStempeln
             'heute' => $bezug->tag === ZeitAnzeige::ortszeit($jetzt)->format('Y-m-d'),
             'nur_teamleiter' => $nurTeamleiter,
             'ende_vorbei' => !$nurTeamleiter && $zustand === 'eingecheckt' && $innerhalb && $bezug->sollBis !== null && $jetzt->gt($bezug->sollBis),
+            // Ende nachmelden (ZeitNachmelden): setzt kandidaten(), wo es erlaubt ist.
+            'kann_nachmelden' => false,
+            'nachgemeldet' => null,
+            'nachgemeldet_tag' => null,
+            // Vorbelegung des Formulars: der Tag, an dem die Schicht laut Plan endete (sonst der Einsatztag).
+            'nachmelden_tag' => ($bezug->sollBis !== null ? ZeitAnzeige::ortszeit($bezug->sollBis)->format('Y-m-d') : $bezug->tag),
         ];
     }
 
