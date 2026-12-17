@@ -439,7 +439,8 @@ class RecEmployee extends Model
      *  - first_name, last_name (Identitaet → HR-Aenderung in eigener UI)
      *  - birth_date (Login-Faktor 1)
      *  - identity_card_number (Login-Faktor 2 → Aenderung wuerde Aussperren)
-     *  - is_eu_citizen, legal-status file_ids (Legal-Status → HR/Schreibtisch)
+     *  - legal-status file_ids (Legal-Status → HR/Schreibtisch). is_eu_citizen steht seit 17.12.2026
+     *    im Katalog, aber nur solange es unbeantwortet ist (siehe Gruppe Adresse).
      *  - recruited_by_personnel_number (read-only, einmalig in P3 gesetzt)
      *  - personnel_number (Backoffice-/HR-Feld, ZAS-Personalnummer)
      */
@@ -505,7 +506,14 @@ class RecEmployee extends Model
                 // Staatsangehoerigkeit — eigene Spalte seit 23.09.2026; bis dahin ging
                 // das Geburtsland als `Nation` nach ZAS (Clara-Liste, 28.08.).
                 'nationality'   => ['type' => 'lookup', 'label' => 'Staatsangehörigkeit', 'lookup' => 'geburtsland'],
-            ],
+            ] + ($this->is_eu_citizen === null ? [
+                // EU-Bürger ja/nein — Pflichtangabe, NUR solange die Antwort fehlt (Sebastian 17.12.2026,
+                // EuStatusRequiredGuard). An ihr hängen die Folgeaufgaben (Nationalpass, Aufenthaltstitel,
+                // Arbeitsgenehmigung bei „nein“). Steht eine Antwort, fällt das Feld aus dem Katalog und ist
+                // damit über kein Portal mehr schreibbar — sonst wäre man die Aufgaben mit einem Klick auf
+                // „ja“ wieder los. Korrigieren kann HR in der Akte.
+                'is_eu_citizen' => ['type' => 'bool', 'label' => 'EU-Bürger (Staatsangehörigkeit eines EU-Landes)?'],
+            ] : []),
             'Persoenliches' => [
                 // Leer = wie der Nachname, nie "fehlt" (Pilot-Feedback Markus 29.10.2026).
                 'birth_name'         => ['type' => 'text', 'label' => 'Geburtsname (nur falls abweichend)', 'leer_ok' => true],

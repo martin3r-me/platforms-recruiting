@@ -308,7 +308,7 @@ final class PortalPflichtangabenTest extends TestCase
         // Anzeige-Menge abgetippt, wuerde dieser Test das nicht merken --
         // deshalb wird hier die Quelle selbst festgehalten.
         $this->assertSame(
-            ['ersthelfer', 'staatsangehoerigkeit', 'hauptarbeitgeber'],
+            ['ersthelfer', 'staatsangehoerigkeit', 'eu_status', 'hauptarbeitgeber'],
             array_keys(PortalProfileGuards::WAECHTER),
             'Die Waechter-Kaskade hat sich geaendert — die Pflichtangaben-Anzeige muss mitwandern.',
         );
@@ -375,6 +375,118 @@ final class PortalPflichtangabenTest extends TestCase
         // dazu steht nicht noch einmal daneben, der Zähler bleibt bei eins.
         $this->assertSame([], array_column($daten['pflicht'], 'feld'));
         $this->assertSame(1, $daten['offen']);
+    }
+
+    // -----------------------------------------------------------------
+    // EU-Bürger ja/nein (Sebastian 17.12.2026: „bauen wir es so das es pflicht ist und der
+    // mitarbeiter es selbst einstellen kann … daraus ergeben sich dann die folgeaufgaben“)
+    // -----------------------------------------------------------------
+
+    public function test_unbeantworteter_eu_status_ist_eine_pflichtangabe(): void
+    {
+        $ma = $this->mitarbeiter(['is_eu_citizen' => null, 'nationality' => 'tn']);
+
+        $daten = $this->ansicht($this->shell($ma));
+
+        $this->assertSame(['is_eu_citizen'], array_column($daten['pflicht'], 'feld'));
+        $this->assertSame('Adresse', $daten['pflicht'][0]['gruppe']);
+        $this->assertSame(1, $daten['offen']);
+        $this->assertArrayHasKey('is_eu_citizen', $ma->editableFieldGroups()['Adresse']);
+        // Vorher: unbeantwortet verlangte nichts — kein Titel, keine Genehmigung.
+        $this->assertSame([], array_column(array_filter($daten['aufgaben'], fn ($a) => $a['offen']), 'code'));
+    }
+
+    public function test_ohne_antwort_laesst_sich_die_gruppe_nicht_speichern(): void
+    {
+        $ma = $this->mitarbeiter(['is_eu_citizen' => null, 'city' => 'Koeln']);
+        $shell = $this->shell($ma);
+
+        $shell->oeffneGruppe('Adresse');
+        $shell->profilWerte['city'] = 'Bonn';
+        $shell->speichereGruppe();
+
+        $this->assertStringContainsString('EU-Bürger: bitte Ja oder Nein auswählen', $shell->profilFehler);
+        $this->assertSame('Koeln', $ma->fresh()->city, 'Es wurde nichts gespeichert.');
+        $this->assertNull($ma->fresh()->is_eu_citizen);
+
+        // Eine andere Gruppe bleibt speicherbar — kein eingefrorenes Profil.
+        $shell = $this->shell($ma->fresh());
+        $shell->oeffneGruppe('Bankdaten');
+        $shell->profilWerte['bank_institute'] = 'Sparkasse';
+        $shell->speichereGruppe();
+        $this->assertSame('', $shell->profilFehler);
+        $this->assertSame('Sparkasse', $ma->fresh()->bank_institute);
+    }
+
+    public function test_nein_erzeugt_die_folgeaufgaben_und_die_frage_ist_erledigt(): void
+    {
+        $ma = $this->mitarbeiter(['is_eu_citizen' => null, 'nationality' => 'tn']);
+        $shell = $this->shell($ma);
+
+        $shell->oeffneGruppe('Adresse');
+        $shell->profilWerte['is_eu_citizen'] = '0';
+        $shell->speichereGruppe();
+
+        $this->assertSame('', $shell->profilFehler);
+        $this->assertFalse($ma->fresh()->is_eu_citizen);
+
+        $daten = $this->ansicht($this->shell($ma->fresh()));
+        $offen = array_column(array_filter($daten['aufgaben'], fn ($a) => $a['offen']), 'code');
+        sort($offen);
+        $this->assertSame(['arbeitsgenehmigung', 'aufenthaltstitel', 'nationalpass'], $offen);
+        $this->assertSame([], array_column($daten['pflicht'], 'feld'));
+        $this->assertSame(3, $daten['offen'], 'nicht 100 %, bis die drei Unterlagen da sind');
+    }
+
+    public function test_ja_erzeugt_keine_folgeaufgaben_und_alles_ist_erledigt(): void
+    {
+        $ma = $this->mitarbeiter(['is_eu_citizen' => null]);
+        $shell = $this->shell($ma);
+
+        $shell->oeffneGruppe('Adresse');
+        $shell->profilWerte['is_eu_citizen'] = '1';
+        $shell->speichereGruppe();
+
+        $this->assertSame('', $shell->profilFehler);
+        $this->assertTrue($ma->fresh()->is_eu_citizen);
+        $daten = $this->ansicht($this->shell($ma->fresh()));
+        $this->assertSame(0, $daten['offen']);
+        $this->assertSame([], array_column($daten['pflicht'], 'feld'));
+    }
+
+    /** Einmal beantwortet, ist die Frage aus dem Portal: sonst wäre man die Folgeaufgaben mit einem Klick wieder los. */
+    public function test_eine_gesetzte_antwort_laesst_sich_im_portal_nicht_mehr_aendern(): void
+    {
+        foreach ([true, false] as $antwort) {
+            $ma = $this->mitarbeiter(['is_eu_citizen' => $antwort, 'city' => 'Koeln']);
+            $this->assertArrayNotHasKey('is_eu_citizen', $ma->editableFieldsFlat());
+
+            $shell = $this->shell($ma);
+            $shell->oeffneGruppe('Adresse');
+            $this->assertArrayNotHasKey('is_eu_citizen', $shell->profilWerte);
+            // Manipulierter POST: der Wert kommt trotzdem mit.
+            $shell->profilWerte['is_eu_citizen'] = $antwort ? '0' : '1';
+            $shell->profilWerte['city'] = 'Bonn';
+            $shell->speichereGruppe();
+
+            $this->assertSame('', $shell->profilFehler);
+            $this->assertSame('Bonn', $ma->fresh()->city);
+            $this->assertSame($antwort, $ma->fresh()->is_eu_citizen, 'die Antwort bleibt');
+        }
+    }
+
+    public function test_die_eu_pruefung_ist_dreiwertig(): void
+    {
+        foreach (['1', '0', true, false, 'ja', 'nein'] as $antwort) {
+            $this->assertNull(\Platform\Recruiting\Support\EuStatusRequiredGuard::error($antwort));
+        }
+        foreach ([null, '', '  ', 'vielleicht'] as $keine) {
+            $this->assertNotNull(\Platform\Recruiting\Support\EuStatusRequiredGuard::error($keine));
+        }
+        // Der Rückfall auf den Datensatz geht nie über (string): false ist eine Antwort.
+        $this->assertFalse(PortalProfileGuards::blocktWaechter('eu_status', ['is_eu_citizen' => false]));
+        $this->assertFalse(PortalProfileGuards::blocktWaechter('eu_status', ['is_eu_citizen' => true]));
+        $this->assertTrue(PortalProfileGuards::blocktWaechter('eu_status', ['is_eu_citizen' => null]));
     }
 
     public function test_wer_kein_ersthelfer_ist_bekommt_keine_pflichtangabe(): void

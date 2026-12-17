@@ -50,6 +50,9 @@ final class PortalProfileGuards
     /** @var list<string> */
     private const NATIONALITY_FELDER = ['nationality'];
 
+    /** @var list<string> EU-Bürger ja/nein (17.12.2026) — steht in derselben Gruppe wie nationality (Adresse). */
+    private const EU_STATUS_FELDER = ['is_eu_citizen'];
+
     /** @var list<string> */
     private const MAIN_EMPLOYER_FELDER = ['is_main_employer', 'other_employer'];
 
@@ -72,6 +75,7 @@ final class PortalProfileGuards
     public const WAECHTER = [
         'ersthelfer'           => self::FIRST_AIDER_FELDER,
         'staatsangehoerigkeit' => self::NATIONALITY_FELDER,
+        'eu_status'            => self::EU_STATUS_FELDER,
         'hauptarbeitgeber'     => self::MAIN_EMPLOYER_FELDER,
     ];
 
@@ -85,6 +89,7 @@ final class PortalProfileGuards
      *     first_aider_valid_until:mixed,
      *     first_aider_certificate_file_id:?int,
      *     nationality:?string,
+     *     is_eu_citizen?:?bool,
      *     is_main_employer:?bool,
      *     other_employer:?string,
      * } $datensatz gecastete Werte des Mitarbeiters
@@ -114,6 +119,17 @@ final class PortalProfileGuards
         if (self::betrifft($reichweite, self::NATIONALITY_FELDER)) {
             $fehler = NationalityRequiredGuard::error(
                 $formwerte['nationality'] ?? ($datensatz['nationality'] ?? null),
+            );
+            if ($fehler !== null) {
+                return $fehler;
+            }
+        }
+
+        // 2b. EU-Bürger ja/nein (17.12.2026). Betroffen nur, solange das Feld im Katalog steht — also
+        //     solange die Antwort fehlt (RecEmployee::editableFieldGroups). Dreiwertig, nie (string).
+        if (self::betrifft($reichweite, self::EU_STATUS_FELDER)) {
+            $fehler = EuStatusRequiredGuard::error(
+                $formwerte['is_eu_citizen'] ?? self::dreiwertig($datensatz['is_eu_citizen'] ?? null),
             );
             if ($fehler !== null) {
                 return $fehler;

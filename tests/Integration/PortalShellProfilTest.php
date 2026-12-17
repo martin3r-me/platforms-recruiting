@@ -147,6 +147,8 @@ final class PortalShellProfilTest extends TestCase
             'employment_type' => 'aushilfe',
             'is_first_aider'  => false,
             'nationality'     => 'deutsch',
+            // EU-Bürger beantwortet (Pflichtangabe seit 17.12.2026) — hier nie das Thema.
+            'is_eu_citizen'   => true,
             'portal_v2_since' => '2026-09-24 08:00:00',
         ], $attr));
     }

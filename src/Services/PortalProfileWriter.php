@@ -203,6 +203,7 @@ final class PortalProfileWriter
             'first_aider_valid_until'         => $ablauf instanceof \DateTimeInterface ? $ablauf->format('Y-m-d') : $ablauf,
             'first_aider_certificate_file_id' => $person('first_aider_certificate_file_id'),
             'nationality'                     => $person('nationality'),
+            'is_eu_citizen'                   => $person('is_eu_citizen'),
             'is_main_employer'                => $employee->is_main_employer,
             'other_employer'                  => $employee->other_employer,
         ], $reichweite);

@@ -179,6 +179,8 @@ class PortalProfileWriterTest extends TestCase
             'is_active'        => true,
             'nationality'      => 'deutsch',
             'is_main_employer' => true,
+            // EU-Bürger beantwortet (Pflichtangabe seit 17.12.2026) — hier nie das Thema.
+            'is_eu_citizen'    => true,
         ], $attr));
 
         // Der Marker des Anlegens interessiert hier nie — gemessen wird

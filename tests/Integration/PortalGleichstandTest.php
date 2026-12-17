@@ -308,6 +308,8 @@ final class PortalGleichstandTest extends TestCase
             'portal_token'    => 'tok-' . uniqid('', true),
             'is_active'       => true,
             'portal_v2_since' => '2026-09-24 08:00:00',
+            // EU-Bürger beantwortet (Pflichtangabe seit 17.12.2026) — hier nie das Thema.
+            'is_eu_citizen'   => true,
         ], $attr));
 
         // Den Marker des ANLEGENS misst hier nie jemand — gemessen wird
