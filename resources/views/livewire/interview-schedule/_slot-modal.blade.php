@@ -39,7 +39,7 @@
                     <button type="button" wire:click="slotTagHinzufuegen" class="text-sm font-medium text-blue-700 hover:underline">+ weiterer Tag</button>
                 </div>
             </div>
-            <div class="grid grid-cols-2 gap-4 sm:grid-cols-5">
+            <div class="grid grid-cols-2 gap-4 sm:grid-cols-3">
                 <label class="text-sm font-medium text-[var(--ui-secondary)]">Von
                     <input type="time" wire:model.live="slotVon" class="{{ $slotFeld }}">
                 </label>

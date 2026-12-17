@@ -76,6 +76,14 @@
         </header>
 
         <main class="max-w-3xl mx-auto px-6 py-8">
+            @php
+                // Einzelgespräche (erst Tag, dann Uhrzeit) neben den Karten der Schulungen.
+                $alleTermine = collect($this->visibleInterviews);
+                $nurSlots = $alleTermine->isNotEmpty() && $alleTermine->every(fn ($i) => (bool) $i->interviewType?->als_zeitslots);
+                $slotsAlleVoll = $nurSlots && collect($this->slotGruppen($alleTermine))->every(fn ($g) => $g['tage'] === []);
+                $einOrt = $alleTermine->pluck('rec_position_id')->unique()->count() <= 1;
+            @endphp
+            @if(!$nurSlots || !$einOrt)
             {{-- Info-Banner: Ortswahl-Hinweis --}}
             <div class="mb-6 bg-blue-50/95 border border-blue-200 rounded-2xl p-4 flex items-start gap-3">
                 <svg class="w-5 h-5 text-blue-600 flex-shrink-0 mt-0.5" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -85,6 +93,7 @@
                     {{ $duzen ? 'Nimm den Ort der für dich am besten passt, danach kannst du dich nur noch innerhalb des Standortes umbuchen.' : 'Nehmen Sie den Ort, der für Sie am besten passt — danach können Sie sich nur noch innerhalb des Standortes umbuchen.' }}
                 </p>
             </div>
+            @endif
 
             @if(count($this->visibleInterviews) > 0)
                 @php
@@ -98,7 +107,8 @@
                                 @php
                                     $groupPos = $interviewsInGroup->first()->position;
                                     $groupName = $groupPos->location ?: $groupPos->title;
-                                    $groupCount = $interviewsInGroup->count();
+                                    $groupCount = $interviewsInGroup->reject(fn ($i) => (bool) $i->interviewType?->als_zeitslots)->count()
+                                        + collect($this->slotGruppen($interviewsInGroup))->sum(fn ($g) => array_sum(array_map('count', $g['tage'])));
                                 @endphp
                                 <div class="flex items-center gap-2 mb-4 px-1">
                                     <svg class="w-5 h-5 text-white/80 flex-shrink-0" fill="none" stroke="currentColor" viewBox="0 0 24 24">
@@ -110,7 +120,10 @@
                                 </div>
                             @endif
                             <div class="space-y-4">
-                    @foreach($interviewsInGroup as $interview)
+                    @foreach($this->slotGruppen($interviewsInGroup) as $slotGruppe)
+                        @include('recruiting::livewire.public._zeitslots', ['slotGruppe' => $slotGruppe])
+                    @endforeach
+                    @foreach($interviewsInGroup->reject(fn ($i) => (bool) $i->interviewType?->als_zeitslots) as $interview)
                         <div class="applicant-card p-6">
                             <div class="flex items-start justify-between gap-4">
                                 <div class="flex-1 min-w-0">
@@ -256,7 +269,7 @@
                 {{-- Nur anbieten, wenn ein Ort-Eintrag überhaupt entstehen kann
                      (ortResolvable) — sonst wäre der Klick ein stiller Noop
                      (Planner-Guard gegen Geister-Einträge). --}}
-                @if($this->waitlistEnabled && $this->ortResolvable)
+                @if($this->waitlistEnabled && $this->ortResolvable && !$slotsAlleVoll)
                     @php
                         $ortEntry = $this->waitlistEntry;
                         $ortWaiting = $ortEntry && !$ortEntry->notified_at;

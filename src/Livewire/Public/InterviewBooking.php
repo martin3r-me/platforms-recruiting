@@ -27,6 +27,11 @@ class InterviewBooking extends Component
     public ?int $teamId = null;
     public bool $duzen = false;
 
+    /** Einzelgespräche: gewählter Tag je Karte, gewählte Uhrzeit, „war schon weg“-Hinweis. */
+    public array $slotTag = [];
+    public ?int $slotId = null;
+    public bool $slotVergeben = false;
+
     /** Fertige, registergerechte Termin-Sätze (Wort aus der Gesprächsart,
      *  du/Sie bereits aufgelöst — bewusst im PHP statt Blade-Ternary,
      *  wegen satzinitialem Casing und JS-Attribut-Escaping). */
@@ -264,6 +269,79 @@ class InterviewBooking extends Component
             ->unique()
             ->values()
             ->all();
+    }
+
+    /**
+     * Einzelgespraeche (Gespraechsart mit als_zeitslots) fuer die Auswahl „erst
+     * Tag, dann Uhrzeit“: eine Karte je Titel und Ort, darin die Tage mit ihren
+     * FREIEN Zeiten. Ausgebuchte Zeiten fallen weg — bleibt gar keine, steht die
+     * Karte trotzdem da und bietet die Warteliste an.
+     *
+     * @param iterable<RecInterview>|null $termine Vorgabe: alle sichtbaren
+     * @return list<array{key:string, titel:string, ort:string, art:string, beschreibung:string, tage:array<string, array<int, RecInterview>>, aktiverTag:?string}>
+     */
+    public function slotGruppen(?iterable $termine = null): array
+    {
+        return collect($termine ?? $this->visibleInterviews())
+            ->filter(fn (RecInterview $i) => (bool) $i->interviewType?->als_zeitslots)
+            ->groupBy(fn (RecInterview $i) => md5($i->rec_position_id . '|' . trim((string) $i->title) . '|' . trim((string) $i->location)))
+            ->map(function ($gruppe, $key) {
+                $erster = $gruppe->first();
+                $tage = $gruppe
+                    ->reject(fn (RecInterview $i) => $i->max_participants && $i->bookings_count >= $i->max_participants)
+                    // Zwei Gespraechsfuehrer zur selben Zeit: eine Uhrzeit, nicht zwei gleiche Knoepfe.
+                    ->unique(fn (RecInterview $i) => $i->starts_at->format('Y-m-d H:i'))
+                    ->groupBy(fn (RecInterview $i) => $i->starts_at->format('Y-m-d'))
+                    ->map(fn ($t) => $t->values()->all())
+                    ->all();
+                $gewaehlt = $this->slotTag[$key] ?? null;
+
+                return [
+                    'key' => (string) $key,
+                    'titel' => (string) ($erster->title ?: $erster->interviewType->name),
+                    'ort' => (string) $erster->location,
+                    'art' => (string) $erster->interviewType->name,
+                    'beschreibung' => (string) $erster->description,
+                    'tage' => $tage,
+                    'aktiverTag' => isset($tage[$gewaehlt]) ? $gewaehlt : (count($tage) === 1 ? array_key_first($tage) : null),
+                ];
+            })
+            ->values()
+            ->all();
+    }
+
+    public function tagWaehlen(string $key, string $tag): void
+    {
+        $this->slotTag[$key] = $tag;
+        $this->slotId = null;
+        $this->slotVergeben = false;
+    }
+
+    public function slotWaehlen(int $interviewId): void
+    {
+        $this->slotId = $interviewId;
+        $this->slotVergeben = false;
+    }
+
+    /**
+     * Bucht die gewaehlte Uhrzeit ueber denselben Weg wie jede andere Buchung.
+     * Bei einem einzigen Platz je Uhrzeit ist „war gerade noch frei“ der
+     * Normalfall und kein Randfall — deshalb ein Hinweis statt der stillen
+     * Rueckkehr von bookInterview().
+     */
+    public function bookSlot(): void
+    {
+        if ($this->slotId === null) {
+            return;
+        }
+
+        $this->bookInterview($this->slotId);
+        $this->slotId = null;
+
+        if ($this->state === 'selection') {
+            unset($this->visibleInterviews, $this->existingBooking);
+            $this->slotVergeben = true;
+        }
     }
 
     public function bookInterview(int $interviewId): void

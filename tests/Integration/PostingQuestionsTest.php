@@ -302,4 +302,40 @@ class PostingQuestionsTest extends TestCase
             $geloest->id => ['filled' => 1, 'total' => 2],
         ], $dashboard->extraFieldCountsMap());
     }
+
+    /** Das echte Formular aus dem Core — ohne Core-Aenderung. */
+    public function testBewerbungsformularFragtSpeichertUndFragtNichtNochmal(): void
+    {
+        foreach (array_keys(PostingQuestions::vorlagen()) as $key) {
+            $this->fragen->vorlageUebernehmen($this->medica, $key);
+        }
+        $a = self::bewerber($this->stelle, $this->p1, [$this->medica->id]);
+        $laden = function ($applicant) {
+            $form = new \Platform\Core\Livewire\Public\PublicExtraFieldForm();
+            (new \ReflectionMethod($form, 'loadFormFields'))->invoke($form, $applicant);
+
+            return $form;
+        };
+
+        $form = $laden($a);
+        $this->assertSame(
+            ['Vorname', 'An wie vielen Tagen kannst du tagsüber arbeiten?', 'Hast du schon auf Messen gearbeitet?', 'Hast du zurzeit einen anderen Minijob?'],
+            array_column($form->missingRequiredFields, 'label'),
+            'die Folgefrage zaehlt erst nach „Ja“'
+        );
+        $this->assertCount(5, $form->openFieldIds, 'keine Frage landet im eingeklappten „freiwillig“-Teil');
+
+        $ids = array_column($form->extraFieldDefinitions, 'id', 'label');
+        $form->extraFieldValues[$ids['Vorname']] = 'Ute';
+        $form->extraFieldValues[$ids['An wie vielen Tagen kannst du tagsüber arbeiten?']] = 0;
+        $form->extraFieldValues[$ids['Hast du schon auf Messen gearbeitet?']] = 'Ja';
+        $form->extraFieldValues[$ids['Wo und als was hast du auf Messen gearbeitet?']] = 'Medica, Garderobe';
+        $form->extraFieldValues[$ids['Hast du zurzeit einen anderen Minijob?']] = 'Nein';
+        $form->saveExtraFieldValues($a);
+
+        $a = self::frisch($a->id);
+        $this->assertTrue($a->isPhaseComplete());
+        $this->assertSame('completed', $laden($a)->state);
+        $this->assertSame('Medica, Garderobe', $a->getExtraField('zf_wo_und_als_was_hast_du_auf_messen_gearbeitet'));
+    }
 }
