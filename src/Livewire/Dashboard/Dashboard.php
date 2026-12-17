@@ -990,10 +990,32 @@ class Dashboard extends Component
             ->pluck('context_id')
             ->flip();
 
+        // Zusatzfragen haengen an der Ausschreibung: dieselbe Phase heisst dann nicht
+        // mehr dieselbe Feldliste. Ohne Fragen bleibt $fragePostings leer und alles
+        // laeuft wie bisher.
+        $fragePostings = CoreExtraFieldDefinition::query()
+            ->where('context_type', RecPosting::class)
+            ->distinct()
+            ->pluck('context_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+        $postingQuestions = new \Platform\Recruiting\Services\PostingQuestions();
+
         $definitionIdsByGroup = [];
         $map = [];
         foreach ($applicants as $applicant) {
-            if (isset($instanceSpecificIds[$applicant->id])) {
+            $eigeneFragen = $fragePostings === []
+                ? []
+                : array_values(array_intersect($postingQuestions->fragendeAusschreibungen($applicant), $fragePostings));
+            // Einzelpfad, sobald die Liste von den ANTWORTEN abhaengt: mehrere
+            // Ausschreibungen (gleiche Frage nur einmal) oder Antworten auf eine
+            // inzwischen geloeste Ausschreibung.
+            $haengtAnAntworten = count($eigeneFragen) > 1 || ($fragePostings !== [] && $applicant->extraFieldValues->contains(
+                fn ($v) => $v->definition?->context_type === RecPosting::class
+                    && !in_array((int) $v->definition->context_id, $eigeneFragen, true)
+            ));
+
+            if ($haengtAnAntworten || isset($instanceSpecificIds[$applicant->id])) {
                 $map[$applicant->id] = $this->legacyExtraFieldCounts($applicant);
                 continue;
             }
@@ -1001,6 +1023,7 @@ class Dashboard extends Component
             $group = $applicant->rec_phase_id
                 ? 'phase_' . $applicant->rec_phase_id
                 : ($applicant->import_source ? 'import' : 'phase_none');
+            $group .= $eigeneFragen === [] ? '' : '_anzeige_' . $eigeneFragen[0];
             if (!array_key_exists($group, $definitionIdsByGroup)) {
                 $definitionIdsByGroup[$group] = $applicant->getExtraFieldDefinitions()->pluck('id')->all();
             }

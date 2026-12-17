@@ -269,12 +269,20 @@ class RecApplicant extends Model implements InheritsExtraFields
             return [];
         }
 
-        return RecPhase::where('rec_position_id', $phase->rec_position_id)
+        $parents = RecPhase::where('rec_position_id', $phase->rec_position_id)
             ->where('order', '<=', $phase->order)
             ->where('is_active', true)
             ->orderBy('order')
             ->get()
             ->all();
+
+        // Zusatzfragen der Ausschreibung (Messe, 17.12.2026) — hinter den Phasen.
+        $fragen = (new \Platform\Recruiting\Services\PostingQuestions())->fuerBewerber($this);
+        if ($fragen->isNotEmpty()) {
+            $parents[] = new \Platform\Recruiting\Support\PostingQuestionParent($fragen);
+        }
+
+        return $parents;
     }
 
     public function phase()
@@ -2478,6 +2486,7 @@ class RecApplicant extends Model implements InheritsExtraFields
         }
 
         $this->load('postings.position');
+        $this->clearExtraFieldDefinitionsCache();
 
         if (! $posting->loadMissing('position')->position?->is_sammelstelle) {
             $platzhalter = $this->postings
@@ -2755,6 +2764,13 @@ class RecApplicant extends Model implements InheritsExtraFields
         foreach ($values as $value) {
             $oldDef = $value->definition;
             if (!$oldDef || empty($oldDef->name)) {
+                continue;
+            }
+
+            // Antworten auf Zusatzfragen gehoeren zur AUSSCHREIBUNG und bleiben dort.
+            // Ohne diese Zeile entschiede unten die blosse Nummer: Ausschreibung 54
+            // und Phase 54 sind nicht dasselbe.
+            if ($oldDef->context_type === RecPosting::class) {
                 continue;
             }
 

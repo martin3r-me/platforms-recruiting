@@ -82,6 +82,7 @@ class Show extends Component
             'position.location' => 'nullable|string|max:255',
             'position.hcm_job_title_id' => 'nullable|exists:hcm_job_titles,id',
             'position.is_active' => 'boolean',
+            'position.zusatzfragen_aktiv' => 'boolean',
             'position.owned_by_user_id' => 'nullable|exists:users,id',
             'position.cost_center' => 'nullable|integer|min:0',
             'autoPilotSettings.auto_pilot_enabled' => 'nullable|boolean',

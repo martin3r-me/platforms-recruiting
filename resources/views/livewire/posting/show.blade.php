@@ -201,6 +201,8 @@
             </div>
         </div>
 
+        @include('recruiting::livewire.posting._zusatzfragen')
+
         {{-- Comms Channels --}}
         <x-ui-panel title="Dedizierter Kanal (Kampagne)" subtitle="Nur für exklusive Kampagnen-Kanäle. Reguläre Eingänge laufen über die Eingangskanäle (Bewerber-Einstellungen) und werden automatisch zugeordnet.">
             @if($posting->commsChannels->count() > 0)

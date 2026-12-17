@@ -16,6 +16,7 @@ use Platform\Recruiting\Services\PostingRefCodeService;
 class Show extends Component
 {
     use WithFileUploads;
+    use WithPostingQuestions;
 
     public RecPosting $posting;
 

@@ -50,6 +50,7 @@
                 <x-ui-input-text name="position.location" label="Standort" wire:model.live="position.location" />
                 <x-ui-input-select name="position.owned_by_user_id" label="Verantwortlicher" :options="$this->teamUsers" optionValue="id" optionLabel="name" :nullable="true" nullLabel="Kein Verantwortlicher" wire:model.live="position.owned_by_user_id" />
                 <x-ui-input-checkbox model="position.is_active" name="position.is_active" label="Aktiv" wire:model.live="position.is_active" />
+                <x-ui-input-checkbox model="position.zusatzfragen_aktiv" name="position.zusatzfragen_aktiv" checkedLabel="Ausschreibungen dürfen eigene Zusatzfragen haben" uncheckedLabel="Keine Zusatzfragen je Ausschreibung" wire:model.live="position.zusatzfragen_aktiv" />
                 <x-ui-input-text name="position.cost_center" label="Kostenstelle (nur Zahlen, fuer ZAS-Export)" wire:model.live.debounce.500ms="position.cost_center" placeholder="z.B. 4711" />
             </div>
             <div class="mt-6">
