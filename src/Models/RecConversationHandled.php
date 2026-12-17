@@ -19,6 +19,9 @@ class RecConversationHandled extends Model
     /** Themen-Auswahl: Mitarbeiter wurde per Link an die Dispo weitergeleitet — keine Arbeit fuer HR. */
     public const REASON_ROUTED_DISPO = 'routed_dispo';
 
+    /** Themen-Auswahl: Mitarbeiter wollte nur den Link zum Portal und hat ihn bekommen — keine Arbeit fuer HR. */
+    public const REASON_PORTAL_LINK = 'portal_link';
+
     protected $table = 'rec_conversation_handled';
 
     protected $fillable = [

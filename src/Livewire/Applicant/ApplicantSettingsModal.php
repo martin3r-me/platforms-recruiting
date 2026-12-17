@@ -451,6 +451,7 @@ class ApplicantSettingsModal extends Component
         // Pilot-Sperre: fehlt der Schluessel (Altbestand), gilt die Vorgabe AN —
         // sonst oeffnete das blosse Speichern die Auswahl fuer alle.
         $settings['comms_topic_nur_pilot'] = PilotKreis::sperreAn($settings['comms_topic_nur_pilot'] ?? null);
+        $settings['comms_topic_portal_link'] = filter_var($settings['comms_topic_portal_link'] ?? false, FILTER_VALIDATE_BOOLEAN);
         $settings['comms_topic_quiet_hours'] = HrEinstellungen::begrenze($settings['comms_topic_quiet_hours'] ?? null, 0, 48, 8);
 
         foreach (['comms_topic_lohn_url', 'comms_topic_text_ask', 'comms_topic_text_lohn_offen', 'comms_topic_text_lohn_ok', 'comms_topic_text_lohn_frei'] as $schluessel) {

@@ -1194,6 +1194,19 @@
                                 </p>
                             </div>
                         </label>
+                        <label class="flex items-center gap-3 cursor-pointer mt-3">
+                            <input type="checkbox"
+                                   wire:model="settings.comms_topic_portal_link"
+                                   class="w-5 h-5 text-[var(--ui-primary)] border-[var(--ui-border)] rounded focus:ring-[var(--ui-primary)]">
+                            <div>
+                                <span class="text-sm font-medium text-[var(--ui-secondary)]">Punkt „Link zum Portal“ anbieten</span>
+                                <p class="text-xs text-[var(--ui-muted)] mt-0.5">
+                                    Die Auswahl wird dann eine Liste mit vier Punkten. Wer „Link zum Portal“ wählt, bekommt seinen Zugang
+                                    geschickt; der Chat bleibt für HR erledigt. Nur für Mitarbeiter mit neuem Portal — alle anderen sehen
+                                    weiter die drei Knöpfe.
+                                </p>
+                            </div>
+                        </label>
                     </div>
 
                     <div class="grid grid-cols-1 md:grid-cols-2 gap-4">

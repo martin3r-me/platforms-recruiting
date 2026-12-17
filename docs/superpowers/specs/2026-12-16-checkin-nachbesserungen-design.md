@@ -245,12 +245,21 @@ Oder oben selbst „Gehen“ eintragen und speichern.
 Die Auswahl wird immer von einer getippten Nachricht ausgelöst. Tippt jemand „Link zum
 Portal“, obwohl er vorher etwas anderes geschrieben hat, darf das nicht still verloren gehen.
 
-Vorschlag (noch von Sebastian zu bestätigen): Das Anliegen gilt als beantwortet, der Chat
-bleibt für HR geschlossen. Direkt nach dem Link geht die vorhandene zweite Nachricht
-„Geht es um etwas anderes? Dann wähl hier aus.“ mit den Knöpfen Disposition und HR allgemein
-raus (`ThemenTexte::andereThemen`/`andereKnoepfe`, wie im Lohn-Zweig). Wer doch ein Anliegen
-hat, kommt darüber zu Dispo oder HR; der zuvor getippte Text wird dabei wie heute
-mitgenommen.
+Entschieden (Sebastian 17.12.2026): **eine** Nachricht, keine Rückfrage. Der Text mit dem
+Link-Knopf endet mit „Brauchst du noch etwas anderes? Dann schreib uns einfach.“ Der Chat
+bleibt für HR geschlossen (Stempel `portal_link`, Thema `portal`, kein Chip). Verworfen:
+die zweite Nachricht „Geht es um etwas anderes?“ mit Knöpfen und eine Frage „Wurde dein
+Anliegen geklärt?“ — fast immer überflüssig, eine Antwort darauf wäre wieder ein Eingang.
+
+Entscheidungen des Bauers dazu:
+- Wer nach dem Link schreibt, bekommt die Auswahl sofort wieder, auch innerhalb der
+  Ruhezeit — außer HR hat inzwischen selbst geantwortet. Sonst landete ein „Danke“ als
+  ungelesene Nachricht bei HR.
+- Nur eine frische Frage (noch kein Thema gewählt) gilt durch den Link als erledigt. Hat der
+  Mitarbeiter schon Disposition, Lohn oder HR gewählt, kommt nur der Link; Chat, Parken und
+  Thema bleiben unverändert.
+- Bei RG + MA zählt der Zugang der umgestellten aktiven Schwester (`PortalZugang`, Schnitt
+  wie `PilotKreis`).
 - Kosten: keine, die Antwort geht innerhalb des Gesprächs, das der Mitarbeiter begonnen hat.
 
 ## 8. Baustein D — Portal als App am Handy

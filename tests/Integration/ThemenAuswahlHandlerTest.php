@@ -101,6 +101,7 @@ final class ThemenAuswahlHandlerTest extends TestCase
             $table->unsignedBigInteger('rec_person_id')->nullable();
             $table->boolean('is_active')->default(true);
             $table->timestamp('portal_v2_since')->nullable();
+            $table->string('portal_token')->nullable();
         });
 
         self::$kontoId = (int) Capsule::table('integrations_whatsapp_accounts')->insertGetId([
@@ -583,6 +584,106 @@ final class ThemenAuswahlHandlerTest extends TestCase
         $this->assertSame('uebersprungen:button_klick', $this->handler()->beiEingang($this->kanal, $thread, $msg));
     }
 
+    // ------------------------------------------------ „Link zum Portal“ (Check-in-Nachbesserungen, Baustein C)
+
+    public function test_schalter_an_und_neues_portal_ergibt_eine_liste_mit_vier_punkten(): void
+    {
+        $this->einstellungen(['comms_topic_enabled' => true, 'use_informal_address' => true, 'comms_topic_portal_link' => true]);
+        [$thread, $msg] = $this->eingang();
+
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+
+        $i = $this->gesendet[0]['interactive'];
+        $this->assertSame('list', $i['type']);
+        $this->assertSame('Auswählen', $i['action']['button']);
+        $this->assertSame(
+            [['id' => 'topic_dispo', 'title' => 'Disposition'], ['id' => 'topic_lohn', 'title' => 'Lohn & Gehalt'],
+             ['id' => 'topic_hr', 'title' => 'HR allgemein'], ['id' => 'topic_portal', 'title' => 'Link zum Portal']],
+            $i['action']['sections'][0]['rows'],
+        );
+        $this->assertStringContainsString('Worum geht es?', $i['body']['text']);
+        $this->assertSame(RecConversationTopic::STATE_ASKED, RecConversationTopic::query()->sole()->state);
+    }
+
+    public function test_schalter_fehlt_oder_aus_bleibt_bei_drei_knoepfen(): void
+    {
+        foreach ([[], ['comms_topic_portal_link' => false]] as $fall) {
+            Capsule::table('rec_conversation_topics')->delete();
+            $this->gesendet->exchangeArray([]);
+            $this->einstellungen(['comms_topic_enabled' => true] + $fall);
+            [$thread, $msg] = $this->eingang();
+
+            $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+            $this->assertSame('button', $this->gesendet[0]['interactive']['type']);
+            $this->assertCount(3, $this->gesendet[0]['interactive']['action']['buttons']);
+        }
+    }
+
+    /** Ohne neues Portal gaebe es keinen Link, den man schicken koennte — der Punkt erscheint nicht. */
+    public function test_ohne_neues_portal_kein_vierter_punkt(): void
+    {
+        Capsule::table('rec_employees')->where('id', 42)->update(['portal_v2_since' => null]);
+        $this->einstellungen(['comms_topic_enabled' => true, 'comms_topic_nur_pilot' => false, 'comms_topic_portal_link' => true]);
+        [$thread, $msg] = $this->eingang();
+
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+        $this->assertSame('button', $this->gesendet[0]['interactive']['type']);
+    }
+
+    public function test_ohne_zugangs_schluessel_kein_vierter_punkt(): void
+    {
+        Capsule::table('rec_employees')->where('id', 42)->update(['portal_token' => null]);
+        $this->einstellungen(['comms_topic_enabled' => true, 'comms_topic_portal_link' => true]);
+        [$thread, $msg] = $this->eingang();
+
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+        $this->assertSame('button', $this->gesendet[0]['interactive']['type']);
+    }
+
+    /** RG + MA, nur die MA-Zeile ist umgestellt, geschrieben wird ueber die RG-Nummer: der Mensch hat ein Portal. */
+    public function test_umgestellte_schwester_zaehlt_fuer_den_vierten_punkt(): void
+    {
+        Capsule::table('rec_employees')->where('id', 42)->update(['portal_v2_since' => null, 'rec_person_id' => 7]);
+        $this->anstellung(43, portal: true, person: 7);
+        $this->einstellungen(['comms_topic_enabled' => true, 'comms_topic_portal_link' => true]);
+        [$thread, $msg] = $this->eingang();
+
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+        $this->assertSame('list', $this->gesendet[0]['interactive']['type']);
+    }
+
+    /** Nach „Link zum Portal“ ist nichts besprochen: wer danach schreibt, bekommt die Auswahl sofort wieder. */
+    public function test_nach_dem_portal_link_gilt_die_ruhezeit_nicht(): void
+    {
+        $thread = $this->thread();
+        $this->nachricht($thread, 'inbound', -600);
+        $this->nachricht($thread, 'outbound', -590, autoReply: true);
+        $this->nachricht($thread, 'outbound', -500, autoReply: true);
+        RecConversationTopic::create([
+            'team_id' => self::TEAM, 'comms_whatsapp_thread_id' => (int) $thread->id,
+            'topic' => RecConversationTopic::TOPIC_PORTAL, 'state' => RecConversationTopic::STATE_CHOSEN,
+            'asked_at' => date('Y-m-d H:i:s', time() - 590), 'chosen_at' => date('Y-m-d H:i:s', time() - 500),
+        ]);
+        $msg = $this->nachricht($thread, 'inbound', -5);
+
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+    }
+
+    public function test_hat_hr_nach_dem_portal_link_geantwortet_gilt_die_ruhezeit_wieder(): void
+    {
+        $thread = $this->thread();
+        $this->nachricht($thread, 'inbound', -600);
+        RecConversationTopic::create([
+            'team_id' => self::TEAM, 'comms_whatsapp_thread_id' => (int) $thread->id,
+            'topic' => RecConversationTopic::TOPIC_PORTAL, 'state' => RecConversationTopic::STATE_CHOSEN,
+            'asked_at' => date('Y-m-d H:i:s', time() - 590), 'chosen_at' => date('Y-m-d H:i:s', time() - 500),
+        ]);
+        $this->nachricht($thread, 'outbound', -100);
+        $msg = $this->nachricht($thread, 'inbound', -5);
+
+        $this->assertSame('uebersprungen:ruhezeit', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+    }
+
     // ------------------------------------------------ Pilot-Sperre (19.10.2026)
 
     public function test_nicht_im_pilot_bekommt_keine_frage(): void
@@ -657,6 +758,7 @@ final class ThemenAuswahlHandlerTest extends TestCase
         Capsule::table('rec_employees')->insert([
             'id' => $id, 'team_id' => self::TEAM, 'rec_person_id' => $person, 'is_active' => $aktiv,
             'portal_v2_since' => $portal ? '2026-10-01 00:00:00' : null,
+            'portal_token' => 'tok-' . $id,
         ]);
     }
 

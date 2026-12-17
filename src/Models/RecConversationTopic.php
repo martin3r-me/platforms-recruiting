@@ -13,6 +13,8 @@ class RecConversationTopic extends Model
     public const TOPIC_DISPO = 'dispo';
     public const TOPIC_LOHN = 'lohn';
     public const TOPIC_HR = 'hr';
+    /** „Link zum Portal“ (12/2026): Zugang geschickt, der Chat ist fuer HR erledigt. Kein Chip, kein Filter. */
+    public const TOPIC_PORTAL = 'portal';
 
     public const STATE_ASKED = 'asked';
     public const STATE_CHOSEN = 'chosen';

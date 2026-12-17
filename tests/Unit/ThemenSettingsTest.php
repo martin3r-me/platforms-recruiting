@@ -99,4 +99,28 @@ final class ThemenSettingsTest extends TestCase
         $blade = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/contract-templates/index.blade.php');
         $this->assertMatchesRegularExpression("~'Lohn' => \\[\\s*'lohn\\.eg1' => 'Grundlohn MA – Entgeltgruppe 1 zum Vertragsbeginn',\\s*'contract\\.extra_field\\.zuschlag' => 'Zuschlag aus dem Vertrag',~u", $blade);
     }
+
+    // ---- „Link zum Portal“ (Check-in-Nachbesserungen, Baustein C)
+
+    public function test_portal_link_schalter_ist_per_vorgabe_aus_und_steht_im_fenster(): void
+    {
+        $this->assertFalse(RecApplicantSettings::DEFAULT_SETTINGS['comms_topic_portal_link']);
+        $this->assertMatchesRegularExpression('~<input type="checkbox"[^>]*wire:model="settings\.comms_topic_portal_link"~s', $this->blade());
+        $this->assertStringContainsString('Punkt „Link zum Portal“ anbieten', $this->blade());
+    }
+
+    public function test_portal_link_schalter_wird_als_wahrheitswert_gespeichert(): void
+    {
+        $this->assertFalse(ApplicantSettingsModal::themenEinstellungen([])['settings']['comms_topic_portal_link']);
+        $this->assertFalse(ApplicantSettingsModal::themenEinstellungen(['comms_topic_portal_link' => 'false'])['settings']['comms_topic_portal_link']);
+        $this->assertTrue(ApplicantSettingsModal::themenEinstellungen(['comms_topic_portal_link' => '1'])['settings']['comms_topic_portal_link']);
+    }
+
+    public function test_portal_zeile_haelt_die_grenze_von_whatsapp_ein(): void
+    {
+        $z = \Platform\Recruiting\Support\Comms\ThemenTexte::portalZeile();
+        $this->assertSame(['id' => 'topic_portal', 'title' => 'Link zum Portal'], $z);
+        $this->assertLessThanOrEqual(\Platform\Recruiting\Support\Comms\ThemenTexte::MAX_LIST, mb_strlen($z['title']));
+        $this->assertLessThanOrEqual(\Platform\Recruiting\Support\Comms\ThemenTexte::MAX_BUTTON, mb_strlen(\Platform\Recruiting\Support\Comms\ThemenTexte::LISTEN_KNOPF));
+    }
 }

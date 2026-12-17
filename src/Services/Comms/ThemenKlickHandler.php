@@ -34,6 +34,9 @@ use Platform\Recruiting\Support\PublicAddressStyle;
  *                   (LohnParken, Variante B 26.10.2026). Sonst Login-Anleitung,
  *                   kein Stempel — eine echte Lohnfrage bleibt bei HR.
  *  - topic_hr     → nur das Thema setzen.
+ *  - topic_portal → Zugang zum neuen Portal als Link-Knopf; eine frische Frage
+ *                   gilt damit als erledigt (Stempel portal_link). Ein schon
+ *                   gewaehltes Thema bleibt unangetastet (12/2026).
  *  - topic_ack    → Quittungsknopf ohne Wirkung (s. sendeHinweis()).
  *
  * Die IDs kommen von WhatsApp und sind damit frei waehlbar: eine Dispo-ID muss
@@ -57,6 +60,8 @@ final class ThemenKlickHandler
     private const LISTEN_KNOPF = 'Dispo wählen';
     /** Der Text nennt die Filiale schon; „Zur Dispo Düsseldorf & …“ waere abgeschnitten. */
     private const LINK_KNOPF = 'Zur Dispo';
+    private const PORTAL_ID = 'topic_portal';
+    private const PORTAL_KNOPF = 'Zum Portal';
     private const MAX_LISTE = 10;
     private const MAX_TEXT = 1000;
     private const MAX_URL = 2000;
@@ -174,7 +179,7 @@ final class ThemenKlickHandler
 
         if (!str_starts_with($status, 'verarbeitet:')) {
             $this->freigeben($topic, (int) $message->id, $vorher);
-        } elseif ($gerettet !== null) {
+        } elseif ($gerettet !== null && $id !== self::PORTAL_ID) {
             // Aus dem Parken heraus gewaehlt: die Lohnfrage (origin) gehoert
             // nicht zur Dispo. Grenze = Zeitpunkt der Lohn-Wahl; nur, was
             // danach getippt wurde, wandert mit (getippteEingaenge). Ohne
@@ -206,6 +211,7 @@ final class ThemenKlickHandler
             'topic_dispo' => $this->dispoGewaehlt($channel, $topic, $teamId, $duzen, $phone),
             'topic_lohn' => $this->lohnGewaehlt($channel, $topic, $settings, $teamId, $duzen, $phone),
             'topic_hr' => $this->themaSetzen($topic, RecConversationTopic::TOPIC_HR, RecConversationTopic::STATE_CHOSEN, 'topic_hr'),
+            self::PORTAL_ID => $this->portalGewaehlt($channel, $thread, $message, $topic, $settings, $teamId, $duzen, $phone),
             'topic_agenda_anfordern', 'topic_agenda_ok' => $this->agendaGewaehlt($id, $channel, $topic, $settings, $duzen, $phone),
             'topic_lohn_frage', 'topic_lohn_erledigt' => $this->pruefGewaehlt($id, $channel, $topic, $duzen, $phone),
             default => 'ignoriert:unbekannte_auswahl',
@@ -485,8 +491,48 @@ final class ThemenKlickHandler
         }
     }
 
+    // ------------------------------------------------------------ Link zum Portal
+
+    /**
+     * „Link zum Portal“: der Zugang geht als Link-Knopf raus (kein reiner Text,
+     * der zaehlte als Antwort von HR). Nur eine FRISCHE Frage gilt damit als
+     * erledigt — hat der Mitarbeiter schon ein Thema gewaehlt (Chat liegt bei HR
+     * oder ist geparkt), kommt nur der Link, und alles andere bleibt, wie es ist.
+     */
+    private function portalGewaehlt(
+        CommsChannel $channel,
+        CommsWhatsAppThread $thread,
+        CommsWhatsAppMessage $message,
+        RecConversationTopic $topic,
+        ?RecApplicantSettings $settings,
+        int $teamId,
+        bool $duzen,
+        string $phone,
+    ): string {
+        if (!(bool) $settings?->getSetting('comms_topic_portal_link', false)) {
+            return 'ignoriert:portal_link_aus';
+        }
+        $employeeId = $phone !== '' ? $this->empfaenger()->aktiverMitarbeiter($phone, $teamId) : null;
+        $token = $employeeId === null ? null : PortalZugang::tokenFuer((int) $employeeId, $teamId);
+        if ($token === null) {
+            return 'ignoriert:kein_portal';
+        }
+
+        $r = $this->sender()->linkKnopf($channel, $phone, ThemenTexte::portalLink($duzen), self::PORTAL_KNOPF, PortalZugang::url($token));
+        if ($r['status'] !== InteraktivSender::STATUS_SENT) {
+            return $this->sendGescheitert('portal_link', $topic, $r);
+        }
+        if ($topic->topic !== null) {
+            return 'verarbeitet:' . self::PORTAL_ID;
+        }
+
+        $this->stempeln($thread, $message, RecConversationHandled::REASON_PORTAL_LINK);
+
+        return $this->themaSetzen($topic, RecConversationTopic::TOPIC_PORTAL, RecConversationTopic::STATE_CHOSEN, self::PORTAL_ID);
+    }
+
     /** Wie QuickReplyStamper::stampIfQuickReply — Zeitpunkt des Klicks, ein neuer Eingang hebt ihn auf. */
-    private function stempeln(CommsWhatsAppThread $thread, CommsWhatsAppMessage $message): void
+    private function stempeln(CommsWhatsAppThread $thread, CommsWhatsAppMessage $message, string $grund = RecConversationHandled::REASON_ROUTED_DISPO): void
     {
         $now = Carbon::now();
         RecConversationHandled::query()->upsert(
@@ -495,7 +541,7 @@ final class ThemenKlickHandler
                 'comms_whatsapp_thread_id' => (int) $thread->id,
                 'handled_at' => $message->sent_at ?? $message->created_at ?? $now,
                 'handled_by_user_id' => null,
-                'handled_reason' => RecConversationHandled::REASON_ROUTED_DISPO,
+                'handled_reason' => $grund,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]],

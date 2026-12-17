@@ -106,8 +106,13 @@ final class ThemenAuswahlHandler
         }
 
         // 5. Ruhezeit (eine indizierte Abfrage).
+        //    Nach „Link zum Portal“ ist nichts besprochen: wer danach schreibt,
+        //    bekommt die Auswahl sofort wieder (12/2026) — ausser HR hat inzwischen
+        //    selbst geantwortet.
         if ($grund = $pruefe([
-            'letzte_aktivitaet_ts' => $this->letzteAktivitaetVor($thread, $message, PortalVorlagen::systemVorlagenNamen($settings)),
+            'letzte_aktivitaet_ts' => $this->nurPortalLinkSeither($thread, $message)
+                ? null
+                : $this->letzteAktivitaetVor($thread, $message, PortalVorlagen::systemVorlagenNamen($settings)),
             'jetzt_ts' => ($message->sent_at ?? $message->created_at ?? Carbon::now())->getTimestamp(),
             // 0 = keine Ruhezeit, sofort fragen (nur zum Testen, 22.10.2026).
             'ruhe_stunden' => max(0, (int) $settings->getSetting('comms_topic_quiet_hours', 8)),
@@ -153,7 +158,15 @@ final class ThemenAuswahlHandler
         $vorspann = ($this->ooo ?? app(OooAutoReplyHandler::class))->vorspann($teamId);
         $body = ThemenTexte::frage($duzen, $settings->getSetting('comms_topic_text_ask'), $vorspann);
 
-        $r = ($this->sender ?? app(InteraktivSender::class))->knoepfe($channel, $phone, $body, ThemenTexte::knoepfe());
+        // Vierter Punkt „Link zum Portal“ (12/2026): nur mit Schalter und nur,
+        // wenn es fuer diesen Menschen einen Zugang gibt. Ab vier Punkten sendet
+        // WhatsApp eine Liste; sonst bleibt es exakt bei den drei Knoepfen.
+        $sender = $this->sender ?? app(InteraktivSender::class);
+        $mitPortal = (bool) $settings->getSetting('comms_topic_portal_link', false)
+            && PortalZugang::tokenFuer((int) $mitarbeiterId, $teamId) !== null;
+        $r = $mitPortal
+            ? $sender->liste($channel, $phone, $body, ThemenTexte::LISTEN_KNOPF, [...ThemenTexte::knoepfe(), ThemenTexte::portalZeile()])
+            : $sender->knoepfe($channel, $phone, $body, ThemenTexte::knoepfe());
         if ($r['status'] !== InteraktivSender::STATUS_SENT) {
             Log::warning('recruiting.themen.frage_nicht_gesendet', [
                 'thread_id' => $thread->id,
@@ -187,6 +200,29 @@ final class ThemenAuswahlHandler
         }
 
         return self::GESENDET;
+    }
+
+    /**
+     * Ist das juengste Anliegen dieses Threads ein geschickter Portal-Link, und
+     * hat seither kein Mensch von HR geantwortet?
+     */
+    private function nurPortalLinkSeither(CommsWhatsAppThread $thread, CommsWhatsAppMessage $message): bool
+    {
+        $juengste = RecConversationTopic::query()
+            ->where('comms_whatsapp_thread_id', (int) $thread->id)
+            ->orderByDesc('id')
+            ->first(['id', 'topic', 'chosen_at']);
+        if ($juengste === null || $juengste->topic !== RecConversationTopic::TOPIC_PORTAL || $juengste->chosen_at === null) {
+            return false;
+        }
+
+        return !CommsWhatsAppMessage::query()
+            ->where('comms_whatsapp_thread_id', (int) $thread->id)
+            ->where('id', '<', (int) $message->id)
+            ->where('direction', 'outbound')
+            ->where('is_auto_reply', false)
+            ->where(DB::raw('COALESCE(sent_at, created_at)'), '>', $juengste->chosen_at)
+            ->exists();
     }
 
     /** Juengste Nachricht im Thread VOR dieser — egal welche Richtung, egal ob Auto-Antwort. */

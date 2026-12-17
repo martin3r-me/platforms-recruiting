@@ -92,6 +92,7 @@ final class ThemenKlickHandlerTest extends TestCase
             $t->string('last_name')->nullable();
             $t->string('portal_token')->nullable();
             $t->timestamp('portal_v2_since')->nullable();
+            $t->integer('rec_person_id')->nullable();
             $t->boolean('is_active')->nullable();
             $t->boolean('agenda_zugang')->nullable();
             $t->timestamps();
@@ -859,6 +860,154 @@ final class ThemenKlickHandlerTest extends TestCase
         $this->assertCount(0, $this->gesendet);
         $this->assertSame($vorher, $topic->fresh()->toArray());
         $this->assertSame(0, RecConversationHandled::query()->count());
+    }
+
+    // ------------------------------------------------------------ „Link zum Portal“ (Baustein C)
+
+    private function portalAn(): void
+    {
+        $this->einstellungen(['comms_topic_enabled' => true, 'use_informal_address' => true, 'comms_topic_portal_link' => true]);
+    }
+
+    public function test_topic_portal_schickt_den_zugang_und_laesst_den_chat_geschlossen(): void
+    {
+        $this->portalAn();
+        [$thread, , $topic] = $this->gefragt();
+        $klick = $this->klick($thread, 'topic_portal');
+
+        $this->assertSame('verarbeitet:topic_portal', $this->handler()->beiEingang($this->kanal, $thread, $klick));
+
+        $this->assertCount(1, $this->gesendet, 'eine Nachricht, keine Rückfrage (Sebastian 17.12.2026)');
+        $i = $this->gesendet[0]['interactive'];
+        $this->assertSame('cta_url', $i['type']);
+        $this->assertSame('Zum Portal', $i['action']['parameters']['display_text']);
+        $this->assertSame('https://app.test/recruiting.public.employee-portal/tok-erika', $i['action']['parameters']['url']);
+        $this->assertSame(
+            "Hier ist dein Zugang zum Mitarbeiter-Portal. Tipp: Leg es dir auf den Startbildschirm, dann hast du es immer zur Hand.\nBrauchst du noch etwas anderes? Dann schreib uns einfach.",
+            $i['body']['text'],
+        );
+        $this->assertTrue($this->gesendet[0]['isAutoReply'], 'zählt nicht als Antwort von HR');
+
+        $topic->refresh();
+        $this->assertSame(RecConversationTopic::TOPIC_PORTAL, $topic->topic);
+        $this->assertSame(RecConversationTopic::STATE_CHOSEN, $topic->state);
+        $h = RecConversationHandled::query()->sole();
+        $this->assertSame(RecConversationHandled::REASON_PORTAL_LINK, $h->handled_reason);
+        $this->assertSame((int) $thread->id, (int) $h->comms_whatsapp_thread_id);
+        $this->assertSame($klick->sent_at->format('Y-m-d H:i:s'), $h->handled_at->format('Y-m-d H:i:s'));
+    }
+
+    public function test_topic_portal_in_der_sie_form(): void
+    {
+        $this->einstellungen(['comms_topic_enabled' => true, 'use_informal_address' => false, 'comms_topic_portal_link' => true]);
+        [$thread] = $this->gefragt();
+
+        $this->handler()->beiEingang($this->kanal, $thread, $this->klick($thread, 'topic_portal'));
+
+        $this->assertSame(
+            "Hier ist Ihr Zugang zum Mitarbeiter-Portal. Tipp: Legen Sie es sich auf den Startbildschirm, dann haben Sie es immer zur Hand.\nBrauchen Sie noch etwas anderes? Dann schreiben Sie uns einfach.",
+            $this->gesendet[0]['interactive']['body']['text'],
+        );
+    }
+
+    public function test_topic_portal_bei_schalter_aus_tut_nichts(): void
+    {
+        [$thread, , $topic] = $this->gefragt();
+
+        $this->assertSame('ignoriert:portal_link_aus', $this->handler()->beiEingang($this->kanal, $thread, $this->klick($thread, 'topic_portal')));
+
+        $this->assertCount(0, $this->gesendet);
+        $this->assertSame(0, RecConversationHandled::query()->count());
+        $this->assertNull($topic->fresh()->topic);
+        $this->assertNull($topic->fresh()->last_click_message_id, 'Anspruch zurückgegeben');
+    }
+
+    public function test_topic_portal_ohne_neues_portal_schickt_keinen_link(): void
+    {
+        $this->portalAn();
+        $this->mitarbeiter(portalV2: false);
+        [$thread, , $topic] = $this->gefragt();
+
+        $this->assertSame('ignoriert:kein_portal', $this->handler()->beiEingang($this->kanal, $thread, $this->klick($thread, 'topic_portal')));
+
+        $this->assertCount(0, $this->gesendet);
+        $this->assertSame(0, RecConversationHandled::query()->count(), 'der Chat bleibt bei HR');
+        $this->assertNull($topic->fresh()->topic);
+    }
+
+    public function test_topic_portal_nimmt_den_zugang_der_umgestellten_schwester(): void
+    {
+        $this->portalAn();
+        $this->mitarbeiter(portalV2: false);
+        Capsule::table('rec_employees')->where('id', self::MA_ID)->update(['rec_person_id' => 5]);
+        Capsule::table('rec_employees')->insert([
+            'id' => self::MA_ID + 1, 'team_id' => self::TEAM, 'portal_token' => 'tok-schwester', 'rec_person_id' => 5,
+            'portal_v2_since' => date('Y-m-d H:i:s', time() - 86400), 'is_active' => true,
+        ]);
+        Capsule::table('rec_employees')->insert([
+            'id' => self::MA_ID + 2, 'team_id' => self::FREMDES_TEAM, 'portal_token' => 'tok-fremd', 'rec_person_id' => 5,
+            'portal_v2_since' => date('Y-m-d H:i:s', time() - 86400), 'is_active' => true,
+        ]);
+        [$thread] = $this->gefragt();
+
+        $this->assertSame('verarbeitet:topic_portal', $this->handler()->beiEingang($this->kanal, $thread, $this->klick($thread, 'topic_portal')));
+        $this->assertSame('https://app.test/recruiting.public.employee-portal/tok-schwester', $this->gesendet[0]['interactive']['action']['parameters']['url']);
+    }
+
+    public function test_topic_portal_meta_lehnt_ab_dann_kein_stempel(): void
+    {
+        $this->portalAn();
+        $this->sendStatus = ['failed'];
+        [$thread, , $topic] = $this->gefragt();
+
+        $this->assertSame('ignoriert:send_failed', $this->handler()->beiEingang($this->kanal, $thread, $this->klick($thread, 'topic_portal')));
+
+        $this->assertSame(0, RecConversationHandled::query()->count());
+        $this->assertNull($topic->fresh()->topic);
+        $this->assertSame(RecConversationTopic::STATE_ASKED, $topic->fresh()->state);
+    }
+
+    /** Ein Chat, der schon bei HR liegt, darf durch den Portal-Punkt nicht verschwinden. */
+    public function test_topic_portal_nach_gewaehltem_thema_schickt_nur_den_link(): void
+    {
+        $this->portalAn();
+        [$thread, , $topic] = $this->gefragt();
+        $topic->forceFill(['topic' => RecConversationTopic::TOPIC_HR, 'state' => RecConversationTopic::STATE_CHOSEN, 'chosen_at' => date('Y-m-d H:i:s', time() - 200)])->save();
+
+        $this->assertSame('verarbeitet:topic_portal', $this->handler()->beiEingang($this->kanal, $thread, $this->klick($thread, 'topic_portal')));
+
+        $this->assertCount(1, $this->gesendet);
+        $this->assertSame(0, RecConversationHandled::query()->count());
+        $this->assertSame(RecConversationTopic::TOPIC_HR, $topic->fresh()->topic);
+    }
+
+    /** Geparkter Lohn-Chat: der Link kommt, die geparkte Lohnfrage bleibt unangetastet. */
+    public function test_topic_portal_aus_dem_geparkten_lohn_chat_laesst_das_parken_stehen(): void
+    {
+        $this->portalAn();
+        [$thread, $ursprung, $topic] = $this->gefragt();
+        $topic->forceFill(['topic' => RecConversationTopic::TOPIC_LOHN, 'state' => RecConversationTopic::STATE_GEPARKT, 'chosen_at' => date('Y-m-d H:i:s', time() - 200)])->save();
+        $gefragtAm = $topic->fresh()->asked_at->format('Y-m-d H:i:s');
+
+        $this->assertSame('verarbeitet:topic_portal', $this->handler()->beiEingang($this->kanal, $thread, $this->klick($thread, 'topic_portal')));
+
+        $topic->refresh();
+        $this->assertSame(RecConversationTopic::STATE_GEPARKT, $topic->state);
+        $this->assertSame(RecConversationTopic::TOPIC_LOHN, $topic->topic);
+        $this->assertSame((int) $ursprung->id, (int) $topic->origin_message_id);
+        $this->assertSame($gefragtAm, $topic->asked_at->format('Y-m-d H:i:s'));
+        $this->assertSame(0, RecConversationHandled::query()->count());
+    }
+
+    public function test_doppelter_webhook_schickt_den_portal_link_einmal(): void
+    {
+        $this->portalAn();
+        [$thread] = $this->gefragt();
+        $klick = $this->klick($thread, 'topic_portal');
+
+        $this->handler()->beiEingang($this->kanal, $thread, $klick);
+        $this->assertSame(ThemenKlickHandler::SCHON_VERARBEITET, $this->handler()->beiEingang($this->kanal, $thread, $klick));
+        $this->assertCount(1, $this->gesendet);
     }
 
     // ------------------------------------------------------------ HR / Allgemein

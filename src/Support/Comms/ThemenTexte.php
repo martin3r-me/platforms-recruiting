@@ -12,6 +12,8 @@ final class ThemenTexte
 {
     public const MAX_BUTTON = 20;
     public const MAX_LIST = 24;
+    /** Knopf, der die Liste aufklappt (ab vier Punkten sendet WhatsApp eine Liste statt Knoepfen). */
+    public const LISTEN_KNOPF = 'Auswählen';
 
     /** @return list<array{id:string,title:string}> */
     public static function knoepfe(): array
@@ -21,6 +23,29 @@ final class ThemenTexte
             ['id' => 'topic_lohn',  'title' => 'Lohn & Gehalt'],
             ['id' => 'topic_hr',    'title' => 'HR allgemein'],
         ];
+    }
+
+    /**
+     * Vierter Punkt der Auswahl (Check-in-Nachbesserungen 12/2026): nur mit
+     * Schalter comms_topic_portal_link und nur fuer Mitarbeiter im neuen Portal.
+     *
+     * @return array{id:string, title:string}
+     */
+    public static function portalZeile(): array
+    {
+        return ['id' => 'topic_portal', 'title' => 'Link zum Portal'];
+    }
+
+    /**
+     * Antwort auf „Link zum Portal“. Eine Nachricht, keine Rueckfrage
+     * (Sebastian 17.12.2026): der letzte Satz ist der Weg zurueck fuer den, der
+     * eigentlich etwas anderes wollte.
+     */
+    public static function portalLink(bool $duzen): string
+    {
+        return $duzen
+            ? "Hier ist dein Zugang zum Mitarbeiter-Portal. Tipp: Leg es dir auf den Startbildschirm, dann hast du es immer zur Hand.\nBrauchst du noch etwas anderes? Dann schreib uns einfach."
+            : "Hier ist Ihr Zugang zum Mitarbeiter-Portal. Tipp: Legen Sie es sich auf den Startbildschirm, dann haben Sie es immer zur Hand.\nBrauchen Sie noch etwas anderes? Dann schreiben Sie uns einfach.";
     }
 
     /**
