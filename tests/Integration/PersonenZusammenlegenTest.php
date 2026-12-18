@@ -389,6 +389,16 @@ class PersonenZusammenlegenTest extends TestCase
         $this->assertNull(Capsule::table('rec_persons')->find($f['pB'])->merged_into_person_id);
     }
 
+    public function test_stillgelegte_akten_zaehlen_weder_als_doppelt_noch_fuer_den_lohn(): void
+    {
+        $f = $this->fall();
+        Capsule::table('rec_employees')->where('id', $f['maNeu'])->update(['is_active' => 0]);
+        [, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+
+        $this->assertStringNotContainsString('AKTIVE Akten in derselben Firma', $aus);
+        $this->assertStringNotContainsString('Lohn', $aus);
+    }
+
     public function test_schon_zusammengelegt_aendert_nichts(): void
     {
         $f = $this->fall();
