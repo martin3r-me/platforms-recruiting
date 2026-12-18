@@ -73,8 +73,10 @@ class PersonenZusammenlegen extends Command
             $this->warn('Die Handynummer von Eintrag ' . implode(', ', $b['nummer_gesperrt']) . ' bleibt dort gesperrt und kann nicht mehr fuer ein Konto benutzt werden.');
         }
         $this->hinweise($b);
+        $this->line('Ab dann gehoeren diese Akten zusammen: wer Adresse, Bank oder andere Personendaten an EINER aendert '
+            . '(auch an einer stillgelegten), aendert sie an allen, und die aktiven werden an ZAS gemeldet.');
         $this->line($schreiben
-            ? 'Ausgefuehrt. An den Akten selbst wurde nichts geaendert, kein Export-Marker gesetzt.'
+            ? 'Ausgefuehrt. In diesem Lauf wurde an den Akten selbst nichts geaendert, kein Export-Marker gesetzt.'
             : 'Probelauf — nichts geschrieben. Mit --ausfuehren wird es gemacht.');
 
         return self::SUCCESS;
@@ -90,6 +92,28 @@ class PersonenZusammenlegen extends Command
         if ($b['andere_nummer'] !== []) {
             $this->warn('Aktive Akten, deren Handynummer von der des Personen-Eintrags abweicht: ' . implode(', ', $b['andere_nummer'])
                 . ' — bitte in der Akte ueber den Konto-Kasten angleichen.');
+        }
+        if ($b['lohn'] !== []) {
+            $this->warn('Lohn MA bitte ansehen, diese Akten haben erst jetzt eine aktive RG-Akte neben sich und werden anders gerechnet: '
+                . implode(', ', $b['lohn']) . '. An ZAS geht der neue Wert erst mit der naechsten Aenderung an der Akte.');
+        }
+        if (in_array('steuerklasse', $b['regeln'], true)) {
+            $this->warn('Mehr als eine aktive Akte traegt Steuerklasse 1 bis 5. Das bleibt so stehen; sobald jemand an einer die '
+                . 'Steuerklasse aendert, werden die anderen auf 6 gestellt und an ZAS gemeldet. Bitte vorher von HR klaeren lassen.');
+        }
+        if (in_array('haupt', $b['regeln'], true)) {
+            $this->warn('Mehr als eine aktive Akte steht auf Hauptarbeitgeber. Das bleibt so stehen; sobald jemand das an einer '
+                . 'aendert, werden die anderen auf Nebenarbeitgeber gestellt und an ZAS gemeldet. Bitte vorher von HR klaeren lassen.');
+        }
+        if ($b['einladung_verfaellt'] !== []) {
+            $this->warn('Die offene Einladung an Eintrag ' . implode(', ', $b['einladung_verfaellt'])
+                . ' wird ungueltig — danach den bleibenden Eintrag ' . $b['sieger'] . ' neu einladen.');
+        }
+        if ($b['wechsel_offen'] !== []) {
+            $this->warn('Offener Nummernwechsel an Eintrag ' . implode(', ', $b['wechsel_offen']) . ' — er wird nicht mehr wirksam.');
+        }
+        if ($b['konto_gesperrt']) {
+            $this->warn('Das Konto ist gesperrt (Eintrag ' . $b['sieger'] . '). Alle Akten haengen danach an diesem Konto — bitte erst entsperren lassen.');
         }
         if ($b['anhang'] !== []) {
             $teile = [];

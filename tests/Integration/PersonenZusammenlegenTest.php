@@ -252,6 +252,143 @@ class PersonenZusammenlegenTest extends TestCase
         $this->assertStringContainsString('Ohne Personen-Eintrag: ' . $ohne, $aus);
     }
 
+    public function test_ma_akte_die_eine_rg_schwester_bekommt_wird_wegen_lohn_genannt(): void
+    {
+        $f = $this->fall();
+        [, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+
+        // maAlt hing schon bei der RG-Akte, maNeu bekommt sie erst jetzt.
+        $this->assertMatchesRegularExpression('/Lohn[^\n]*: ' . $f['maNeu'] . '\./', $aus);
+    }
+
+    public function test_ohne_rg_akte_gibt_es_keinen_lohn_hinweis(): void
+    {
+        $pA = $this->personMit('+491700000007');
+        $pB = $this->personMit(null);
+        $a = $this->mensch(['rec_person_id' => $pA, 'company' => 'MA', 'personnel_number' => 'MA7']);
+        $b = $this->mensch(['rec_person_id' => $pB, 'company' => 'MA', 'personnel_number' => 'MA8']);
+        [, $aus] = $this->run_(['--akten' => $a . ',' . $b]);
+
+        $this->assertStringNotContainsString('Lohn', $aus);
+    }
+
+    public function test_zwei_aktive_akten_mit_hauptsteuerklasse_werden_genannt(): void
+    {
+        $f = $this->fall();
+        Capsule::table('rec_employees')->whereIn('id', [$f['rg'], $f['maNeu']])->update(['tax_class' => '1']);
+        [, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+        $this->assertStringContainsString('Steuerklasse 1 bis 5', $aus);
+
+        Capsule::table('rec_employees')->where('id', $f['maNeu'])->update(['tax_class' => '6']);
+        [, $aus2] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+        $this->assertStringNotContainsString('Steuerklasse 1 bis 5', $aus2);
+    }
+
+    public function test_zwei_aktive_hauptarbeitgeber_werden_genannt(): void
+    {
+        $f = $this->fall();
+        Capsule::table('rec_employees')->whereIn('id', [$f['rg'], $f['maNeu']])->update(['is_main_employer' => 1]);
+        [, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+
+        $this->assertStringContainsString('Hauptarbeitgeber', $aus);
+    }
+
+    public function test_fremde_akte_mit_dem_marker_einer_beteiligten_bricht_ab(): void
+    {
+        $f = $this->fall();
+        Capsule::table('rec_employees')->where('id', $f['maNeu'])->update(['person_key' => 'k2']);
+        $aussen = $this->mensch(['rec_person_id' => $this->personMit(null), 'company' => 'MA', 'personnel_number' => 'MA9', 'person_key' => 'k2']);
+        [$code, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu'], '--ausfuehren' => true]);
+
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString((string) $aussen, $aus);
+        $this->assertSame($f['pB'], (int) $this->zeile($f['maNeu'])->rec_person_id);
+        $this->assertSame('k2', $this->zeile($f['maNeu'])->person_key);
+    }
+
+    public function test_verschiedene_marker_werden_einer(): void
+    {
+        $f = $this->fall();
+        Capsule::table('rec_employees')->where('id', $f['maNeu'])->update(['person_key' => 'k2']);
+        [$code, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu'], '--ausfuehren' => true]);
+
+        $this->assertSame(0, $code, $aus);
+        $keys = Capsule::table('rec_employees')->whereIn('id', [$f['rg'], $f['maAlt'], $f['maNeu']])->pluck('person_key')->unique();
+        $this->assertCount(1, $keys);
+        $this->assertContains($keys->first(), ['k1', 'k2']);
+    }
+
+    public function test_offene_einladung_am_stillgelegten_eintrag_wird_genannt(): void
+    {
+        $f = $this->fall();
+        [, $ohne] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+        $this->assertStringNotContainsString('Einladung', $ohne);
+
+        Capsule::table('rec_persons')->where('id', $f['pB'])->update(['invite_token_hash' => str_repeat('a', 64)]);
+        [, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+        $this->assertMatchesRegularExpression('/Einladung[^\n]*' . $f['pB'] . '/', $aus);
+    }
+
+    public function test_gesperrtes_konto_am_bleibenden_eintrag_wird_genannt(): void
+    {
+        $f = $this->fall();
+        Capsule::table('rec_persons')->where('id', $f['pA'])->update(['password_hash' => 'x']);
+        [, $ohne] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+        $this->assertStringNotContainsString('Konto ist gesperrt', $ohne);
+
+        Capsule::table('rec_persons')->where('id', $f['pA'])->update(['locked_at' => now()]);
+        [, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+        $this->assertStringContainsString('Konto ist gesperrt', $aus);
+    }
+
+    public function test_nur_eine_wirklich_andere_nummer_gilt_als_abweichend(): void
+    {
+        $f = $this->fall();
+        Capsule::table('rec_employees')->where('id', $f['maNeu'])->update(['phone' => null]);
+        [, $leer] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+        $this->assertStringNotContainsString('abweicht', $leer);
+
+        Capsule::table('rec_employees')->where('id', $f['maNeu'])->update(['phone' => '+491700000099']);
+        [, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+        $this->assertMatchesRegularExpression('/abweicht: ' . $f['maNeu'] . ' /', $aus);
+    }
+
+    public function test_ohne_konto_und_nummer_gewinnt_die_kleinste_kennung(): void
+    {
+        $pA = $this->personMit(null);
+        $pB = $this->personMit(null);
+        $a = $this->mensch(['rec_person_id' => $pA, 'company' => 'RG']);
+        $b = $this->mensch(['rec_person_id' => $pB, 'company' => 'MA']);
+        [$code, $aus] = $this->run_(['--akten' => $b . ',' . $a, '--ausfuehren' => true]);
+
+        $this->assertSame(0, $code, $aus);
+        $this->assertSame($pA, (int) $this->zeile($b)->rec_person_id);
+    }
+
+    public function test_ausgabe_sagt_dass_die_akten_ab_jetzt_zusammengehoeren(): void
+    {
+        $f = $this->fall();
+        [, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu']]);
+
+        $this->assertStringContainsString('Ab dann', $aus);
+    }
+
+    public function test_scheitert_der_akten_verlauf_wird_nichts_festgeschrieben(): void
+    {
+        $f = $this->fall();
+        Capsule::connection()->statement("CREATE TRIGGER rec_test_verlauf BEFORE INSERT ON rec_employee_field_changes BEGIN SELECT RAISE(ABORT, 'zu'); END");
+        try {
+            [$code, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $f['maNeu'], '--ausfuehren' => true]);
+        } finally {
+            Capsule::connection()->statement('DROP TRIGGER rec_test_verlauf');
+        }
+
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('nichts geschrieben', $aus);
+        $this->assertSame($f['pB'], (int) $this->zeile($f['maNeu'])->rec_person_id);
+        $this->assertNull(Capsule::table('rec_persons')->find($f['pB'])->merged_into_person_id);
+    }
+
     public function test_schon_zusammengelegt_aendert_nichts(): void
     {
         $f = $this->fall();

@@ -15,11 +15,24 @@ use Platform\Recruiting\Support\PhoneE164;
  * lag). Im Konto saehe der Mensch nur die Akten EINES Eintrags, bei den
  * meisten ausgerechnet die ohne laufende Einsaetze.
  *
- * Dieser Dienst legt NUR die Eintraege zusammen. An den Akten aendert sich
- * nichts: kein Feld, kein Stilllegen, kein Export-Marker. Welche von zwei
- * Akten derselben Firma die gueltige ist, entscheidet er nicht — er nennt
- * sie nur (dafuer: AktenZusammenfuehrung bei gleicher Personalnummer, sonst
- * HR/ZAS).
+ * Dieser Dienst legt NUR die Eintraege zusammen. Im Lauf selbst aendert
+ * sich an den Akten nichts: kein Feld, kein Stilllegen, kein Export-Marker.
+ * Welche von zwei Akten derselben Firma die gueltige ist, entscheidet er
+ * nicht — er nennt sie nur (dafuer: AktenZusammenfuehrung bei gleicher
+ * Personalnummer, sonst HR/ZAS).
+ *
+ * FOLGEN IM BETRIEB (Pruef-Lauf 18.12.2026) — der Lauf schreibt sie nicht,
+ * aber sie gelten ab dann, weil die Akten jetzt Schwestern sind; die Ausgabe
+ * nennt sie deshalb:
+ *  - PersonenSpiegel: wer ein Personenfeld (Adresse, Bank ...) an EINER Akte
+ *    aendert, aendert es an allen — auch von einer inaktiven Akte aus, und
+ *    mit Export-Marker an den aktiven.
+ *  - LohnMaErmittlung: eine MA-Akte, die erst jetzt eine aktive RG-Schwester
+ *    hat, wird nicht mehr als „nur MA" gerechnet (bericht 'lohn').
+ *  - AnstellungsRegeln: hoechstens ein Hauptarbeitgeber / eine Steuerklasse
+ *    1-5 unter den aktiven Akten. Ein bestehender Verstoss wird hier nicht
+ *    behoben (bericht 'regeln'); das naechste Speichern eines dieser Felder
+ *    stellt die anderen Akten um und meldet das an ZAS.
  *
  * Abgrenzung zu recruiting:person-pair-audit --pair (PersonPairLinker::stamp):
  * dort gewinnt immer die kleinste Personen-Kennung, es gibt keinen Probelauf,
@@ -44,15 +57,29 @@ final class PersonenZusammenlegung
      *   mitgezogen: array<int,int>, nummer_gesperrt: list<int>,
      *   akten: list<int>, doppelt: array<string,list<int>>,
      *   andere_nummer: list<int>, anhang: array<string,int>,
+     *   lohn: list<int>, regeln: list<string>, einladung_verfaellt: list<int>, konto_gesperrt: bool, wechsel_offen: list<int>,
      * }
      */
     public function laufe(array $aktenIds, ?int $nummerVon, bool $schreiben): array
+    {
+        // Scharf: lesen, pruefen und schreiben in EINER Transaktion unter
+        // Sperre — sonst koennte sich zwischen Pruefung und Umzug jemand am
+        // Verlierer registrieren (sein Konto ginge still verloren) oder eine
+        // ungepruefte Akte dazukommen.
+        return $schreiben
+            ? DB::transaction(fn () => $this->pruefeUndSchreibe($aktenIds, $nummerVon, true))
+            : $this->pruefeUndSchreibe($aktenIds, $nummerVon, false);
+    }
+
+    /** @return array<string,mixed> */
+    private function pruefeUndSchreibe(array $aktenIds, ?int $nummerVon, bool $schreiben): array
     {
         $b = [
             'fehler' => null, 'schon_erledigt' => false,
             'sieger' => null, 'grund' => null, 'verlierer' => [],
             'mitgezogen' => [], 'nummer_gesperrt' => [],
             'akten' => [], 'doppelt' => [], 'andere_nummer' => [], 'anhang' => [],
+            'lohn' => [], 'regeln' => [], 'einladung_verfaellt' => [], 'konto_gesperrt' => false, 'wechsel_offen' => [],
         ];
 
         $aktenIds = array_values(array_unique(array_map('intval', $aktenIds)));
@@ -81,7 +108,7 @@ final class PersonenZusammenlegung
 
         $personIds = $genannt->pluck('rec_person_id')->map(fn ($i) => (int) $i)->unique()->sort()->values()->all();
         $personen = DB::table('rec_persons')->whereIn('id', $personIds)->orderBy('id')
-            ->get(['id', 'team_id', 'phone', 'password_hash', 'merged_into_person_id'])->keyBy('id');
+            ->when($schreiben, fn ($q) => $q->lockForUpdate())->get()->keyBy('id');
         if ($personen->count() !== count($personIds)) {
             return ['fehler' => 'Ein Personen-Eintrag fehlt in rec_persons.'] + $b;
         }
@@ -93,7 +120,7 @@ final class PersonenZusammenlegung
 
         // Alle Akten an allen beteiligten Eintraegen: derselbe Mensch?
         $alle = DB::table('rec_employees')->whereIn('rec_person_id', $personIds)->orderBy('id')
-            ->get(['id', 'company', 'phone', 'is_active', 'is_test', 'rec_person_id', 'first_name', 'last_name', 'birth_date']);
+            ->when($schreiben, fn ($q) => $q->lockForUpdate())->get();
         $erste = $genannt->first();
         $muster = ['first_name' => $erste->first_name, 'last_name' => $erste->last_name, 'birth_date' => substr((string) ($erste->birth_date ?? ''), 0, 10)];
         $fremd = [];
@@ -107,6 +134,20 @@ final class PersonenZusammenlegung
                 . implode(', ', $fremd) . '. Erst in den Akten klaeren, ob das derselbe Mensch ist.'] + $b;
         }
         $b['akten'] = $alle->pluck('id')->map(fn ($i) => (int) $i)->all();
+
+        // Traegt eine Akte AUSSERHALB den Marker einer beteiligten, ist sie
+        // sehr wahrscheinlich derselbe Mensch an einem weiteren Eintrag (oder
+        // ohne Eintrag). Der gemeinsame Marker unten liesse sie mit dem
+        // verworfenen zurueck — ihre Verbindung waere still weg.
+        $marker = $alle->pluck('person_key')->map(fn ($k) => trim((string) $k))->filter(fn ($k) => $k !== '')->unique()->values()->all();
+        if ($marker !== []) {
+            $aussen = DB::table('rec_employees')->whereIn('person_key', $marker)->whereNotIn('id', $b['akten'])
+                ->orderBy('id')->pluck('id')->map(fn ($i) => (int) $i)->all();
+            if ($aussen !== []) {
+                return ['fehler' => 'Diese Akten tragen denselben Personen-Marker, haengen aber an keinem der genannten Eintraege: '
+                    . implode(', ', $aussen) . '. Ist es derselbe Mensch, die Akte mit nennen; sonst erst den Marker klaeren.'] + $b;
+            }
+        }
 
         // ---- Sieger ----------------------------------------------------
         $mitKonto = $personen->filter(fn ($p) => $p->password_hash !== null && $p->password_hash !== '')->keys()->map(fn ($i) => (int) $i)->values()->all();
@@ -161,26 +202,54 @@ final class PersonenZusammenlegung
                 continue;
             }
             $jeFirma[trim((string) ($z->company ?? '')) ?: '?'][] = (int) $z->id;
-            if ($nummer !== null && PhoneE164::normalize((string) $z->phone) !== $nummer) {
+            $eigene = PhoneE164::normalize((string) ($z->phone ?? ''));
+            if ($nummer !== null && $eigene !== null && $eigene !== $nummer) {
                 $b['andere_nummer'][] = (int) $z->id;
             }
         }
         ksort($jeFirma);
         $b['doppelt'] = array_filter($jeFirma, fn ($ids) => count($ids) > 1);
 
+        // Lohn MA: dieselbe RG-Erkennung wie LohnMaErmittlung::rgAbfrage().
+        $istRg = fn (object $z) => in_array(strtoupper(trim((string) ($z->company ?? ''))), ['', 'RG'], true);
+        $rgEintraege = $alle->filter(fn ($z) => (bool) $z->is_active && $istRg($z))->pluck('rec_person_id')->map(fn ($i) => (int) $i)->unique()->all();
+        if ($rgEintraege !== []) {
+            foreach ($alle as $z) {
+                if ((bool) $z->is_active && !$istRg($z) && !in_array((int) $z->rec_person_id, $rgEintraege, true)) {
+                    $b['lohn'][] = (int) $z->id;
+                }
+            }
+        }
+        $b['regeln'] = AnstellungsRegeln::verstoesse($alle->map(fn ($z) => [
+            'is_active' => $z->is_active ?? 0, 'is_main_employer' => $z->is_main_employer ?? null, 'tax_class' => $z->tax_class ?? null,
+        ])->all());
+
+        // Konto-Zustaende, die die Sieger-Wahl nicht aendern, aber Folgen haben.
+        foreach ($b['verlierer'] as $v) {
+            if (trim((string) ($personen[$v]->invite_token_hash ?? '')) !== '') {
+                $b['einladung_verfaellt'][] = $v;
+            }
+            if (trim((string) ($personen[$v]->wechsel_neue_nummer ?? '')) !== '') {
+                $b['wechsel_offen'][] = $v;
+            }
+        }
+        $b['konto_gesperrt'] = $mitKonto !== [] && ($personen[$sieger]->locked_at ?? null) !== null;
+
         if ($schreiben && !$b['schon_erledigt']) {
-            DB::transaction(function () use ($b, $sieger) {
-                foreach ($b['verlierer'] as $verlierer) {
-                    PersonLinker::fuehreZusammen($sieger, $verlierer);
+            foreach ($b['verlierer'] as $verlierer) {
+                PersonLinker::fuehreZusammen($sieger, $verlierer);
+            }
+            $hinweis = 'Personen-Eintraege zusammengelegt (' . implode(', ', $b['verlierer']) . ' in ' . $sieger . ')';
+            foreach ($b['mitgezogen'] as $akte => $alt) {
+                // AktenVerlauf schluckt eigene Fehler und meldet 0. Ein Umzug
+                // ohne Spur waere nicht nachvollziehbar — dann lieber gar nicht.
+                if (AktenVerlauf::schreibe($akte, ['rec_person_id' => ['old' => $alt, 'new' => $sieger]], AktenVerlauf::ABGLEICH, $hinweis) < 1) {
+                    throw new \RuntimeException('Akten-Verlauf nicht geschrieben');
                 }
-                $hinweis = 'Personen-Eintraege zusammengelegt (' . implode(', ', $b['verlierer']) . ' in ' . $sieger . ')';
-                foreach ($b['mitgezogen'] as $akte => $alt) {
-                    AktenVerlauf::schreibe($akte, ['rec_person_id' => ['old' => $alt, 'new' => $sieger]], AktenVerlauf::ABGLEICH, $hinweis);
-                }
-                // Gemeinsamer Marker, ohne Bewerbung zu vererben (Zweig 2 des
-                // PersonScopeResolver und die Entdoppler lesen ihn noch).
-                PersonPairLinker::stamp($b['akten'], null);
-            });
+            }
+            // Gemeinsamer Marker, ohne Bewerbung zu vererben (Zweig 2 des
+            // PersonScopeResolver und die Entdoppler lesen ihn noch).
+            PersonPairLinker::stamp($b['akten'], null);
         }
 
         return $b;
