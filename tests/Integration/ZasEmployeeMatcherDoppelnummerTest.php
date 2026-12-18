@@ -63,6 +63,16 @@ class ZasEmployeeMatcherDoppelnummerTest extends TestCase
         $this->assertSame('uuid', $m['via']);
     }
 
+    public function test_uuid_einer_aktiven_akte_bleibt_der_treffer_auch_bei_aktivem_doppel(): void
+    {
+        // Vor dem Zusammenfuehren sind beide aktiv: ZAS meint die Akte,
+        // deren uuid es schickt — daran aendert die Korrektur nichts.
+        $alt = $this->akte(['uuid' => 'uuid-alt', 'personnel_number' => 'RG100', 'is_active' => 1]);
+        $this->akte(['uuid' => 'uuid-neu', 'personnel_number' => 'RG100', 'is_active' => 1]);
+
+        $this->assertSame($alt, (int) (new ZasEmployeeMatcher())->match('uuid-alt', 'RG100', 614, 'RG')['employee']->id);
+    }
+
     public function test_aktives_doppel_in_anderem_team_zaehlt_nicht(): void
     {
         $alt = $this->akte(['uuid' => 'uuid-alt', 'personnel_number' => 'RG100', 'is_active' => 0]);

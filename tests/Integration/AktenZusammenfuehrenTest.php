@@ -141,6 +141,17 @@ class AktenZusammenfuehrenTest extends TestCase
         $this->assertNotNull($this->zeile($f['bleibt'])->has_car);
     }
 
+    public function test_fehlende_nummer_und_personalnummer_werden_nicht_aus_der_alten_akte_geholt(): void
+    {
+        // Die Handynummer regelt der Personen-Eintrag, die Personalnummer ZAS.
+        $f = $this->fall([], ['phone' => null, 'personnel_number' => null]);
+        [, $aus] = $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
+
+        $this->assertNull($this->zeile($f['bleibt'])->phone);
+        $this->assertNull($this->zeile($f['bleibt'])->personnel_number);
+        $this->assertStringNotContainsString('+4917', $aus, 'keine Nummern in der Ausgabe');
+    }
+
     public function test_ausfuehren_setzt_keinen_export_marker(): void
     {
         $f = $this->fall();
