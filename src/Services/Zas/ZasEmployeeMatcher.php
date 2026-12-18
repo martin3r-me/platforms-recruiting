@@ -33,7 +33,7 @@ class ZasEmployeeMatcher
                 ->where('is_test', false) // Test-MA sind kein Inbound-Ziel
                 ->first();
             if ($byUuid) {
-                return ['employee' => $byUuid, 'via' => 'uuid'];
+                return ['employee' => $this->aktivesDoppel($byUuid) ?? $byUuid, 'via' => 'uuid'];
             }
         }
 
@@ -60,6 +60,12 @@ class ZasEmployeeMatcher
             ->when($teamId, fn ($q) => $q->where('team_id', $teamId))
             // Liegen mehrere Formen vor, gewinnt die exakte.
             ->orderByRaw('personnel_number = ? DESC', [$personnelNumber])
+            // Zwei Akten mit DERSELBEN Nummer (18.12.2026, Fall RG12024):
+            // die aktive gewinnt, sonst die juengere. Vorher entschied die
+            // Reihenfolge der Datenbank — und die Lieferung landete in der
+            // stillgelegten Akte.
+            ->orderByDesc('is_active')
+            ->orderByDesc('id')
             ->first();
 
         if ($employee === null) {
@@ -69,5 +75,29 @@ class ZasEmployeeMatcher
         $via = array_search((string) $employee->personnel_number, $candidates, true);
 
         return ['employee' => $employee, 'via' => $via === false ? 'exact' : $via];
+    }
+
+    /**
+     * ZAS merkt sich die uuid der Akte, die wir zuletzt gemeldet haben. Ist
+     * genau diese Akte inzwischen stillgelegt und gibt es im selben Team eine
+     * AKTIVE mit derselben Personalnummer, ist die gemeint (zusammengefuehrte
+     * Akten, AktenZusammenfuehrung). Ohne aktives Doppel bleibt es beim
+     * uuid-Treffer: ein ausgeschiedener Mitarbeiter muss weiter erreichbar
+     * sein (Statusmeldung, Reaktivierung).
+     */
+    private function aktivesDoppel(RecEmployee $treffer): ?RecEmployee
+    {
+        $nummer = trim((string) $treffer->personnel_number);
+        if ((bool) $treffer->is_active || $nummer === '') {
+            return null;
+        }
+
+        return RecEmployee::where('personnel_number', $nummer)
+            ->where('id', '!=', $treffer->id)
+            ->where('team_id', $treffer->team_id)
+            ->where('is_active', true)
+            ->where('is_test', false)
+            ->orderByDesc('id')
+            ->first();
     }
 }

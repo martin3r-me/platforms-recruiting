@@ -19,6 +19,12 @@ class DispoEmployeeDirectory
             ->whereNotNull('personnel_number')
             ->where('personnel_number', '!=', '')
             ->where('is_test', false) // Test-MA nie Dispo-Ziel
+            // Zwei Akten mit DERSELBEN Nummer (18.12.2026, zusammengefuehrte
+            // Akten): pluck() behaelt je Nummer die zuletzt gelesene Zeile.
+            // Deshalb inaktive zuerst, aktive zuletzt — die aktive gewinnt,
+            // bei Gleichstand wie bisher die juengere.
+            ->orderBy('is_active')
+            ->orderBy('id')
             ->pluck('id', 'personnel_number')
             ->map(fn ($id) => (int) $id)
             ->all();

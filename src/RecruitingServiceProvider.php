@@ -24,6 +24,7 @@ class RecruitingServiceProvider extends ServiceProvider
                 \Platform\Recruiting\Console\Commands\PersonalreportSenden::class,
                 \Platform\Recruiting\Console\Commands\VorschussSepaLauf::class,
                 \Platform\Recruiting\Console\Commands\IbanWacheLauf::class,
+                \Platform\Recruiting\Console\Commands\AktenZusammenfuehren::class,
                 \Platform\Recruiting\Console\Commands\AuscheckErinnerungSenden::class,
                 \Platform\Recruiting\Console\Commands\ZeitNachmeldungenMelden::class,
                 \Platform\Recruiting\Console\Commands\SyncContactPhonesCommand::class,
