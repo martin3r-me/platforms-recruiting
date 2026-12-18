@@ -32,6 +32,10 @@ class AktenZusammenfuehrenTest extends TestCase
             $t->increments('id');
             $t->unsignedBigInteger('rec_employee_id');
         });
+        Capsule::schema()->create('rec_test_person_anhang', function ($t) {
+            $t->increments('id');
+            $t->unsignedBigInteger('rec_person_id');
+        });
     }
 
     protected function setUp(): void
@@ -40,6 +44,7 @@ class AktenZusammenfuehrenTest extends TestCase
         Capsule::table('rec_employee_field_changes')->delete();
         Capsule::table('rec_employee_hr_data')->delete();
         Capsule::table('rec_test_anhang')->delete();
+        Capsule::table('rec_test_person_anhang')->delete();
         AktenVerlauf::vergiss();
     }
 
@@ -141,14 +146,13 @@ class AktenZusammenfuehrenTest extends TestCase
         $this->assertNotNull($this->zeile($f['bleibt'])->has_car);
     }
 
-    public function test_fehlende_nummer_und_personalnummer_werden_nicht_aus_der_alten_akte_geholt(): void
+    public function test_fehlende_handynummer_wird_nicht_aus_der_alten_akte_geholt(): void
     {
-        // Die Handynummer regelt der Personen-Eintrag, die Personalnummer ZAS.
-        $f = $this->fall([], ['phone' => null, 'personnel_number' => null]);
+        // Die Handynummer regelt der Personen-Eintrag.
+        $f = $this->fall([], ['phone' => null]);
         [, $aus] = $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
 
         $this->assertNull($this->zeile($f['bleibt'])->phone);
-        $this->assertNull($this->zeile($f['bleibt'])->personnel_number);
         $this->assertStringNotContainsString('+4917', $aus, 'keine Nummern in der Ausgabe');
     }
 
@@ -319,14 +323,154 @@ class AktenZusammenfuehrenTest extends TestCase
         $this->assertStringContainsString('schon', $aus);
     }
 
-    public function test_akten_ohne_personen_eintrag_bekommen_einen_gemeinsamen(): void
+    public function test_akte_ohne_personen_eintrag_bricht_ab(): void
+    {
+        // Sonst truegen Akten denselben Marker (person_key), aber verschiedene
+        // Personen-Eintraege — zwei Wahrheiten (Pruef-Lauf 18.12.).
+        foreach (['weg', 'bleibt'] as $ohne) {
+            $f = $this->fall();
+            Capsule::table('rec_employees')->where('id', $f[$ohne])->update(['rec_person_id' => null]);
+            [$code, $aus] = $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
+
+            $this->assertSame(1, $code, $ohne);
+            $this->assertStringContainsString('Personen-Eintrag', $aus);
+            $this->assertSame(1, (int) $this->zeile($f['weg'])->is_active);
+            $this->assertNull($this->zeile($f['bleibt'])->iban);
+            $this->weltLeeren();
+        }
+    }
+
+    public function test_verschiedene_personalnummern_brechen_ab(): void
+    {
+        // Sonst kennt ZAS nur die Nummer der stillgelegten Akte: Lieferungen
+        // und Einsaetze landeten dort, die aktive bekaeme nichts.
+        foreach ([['personnel_number' => 'RG999'], ['personnel_number' => null], ['personnel_number' => ' ']] as $andere) {
+            $f = $this->fall([], $andere);
+            [$code, $aus] = $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
+
+            $this->assertSame(1, $code);
+            $this->assertStringContainsString('Personalnummer', $aus);
+            $this->assertSame(1, (int) $this->zeile($f['weg'])->is_active);
+            $this->assertSame($f['pAlt'], (int) $this->zeile($f['weg'])->rec_person_id);
+            $this->weltLeeren();
+        }
+    }
+
+    public function test_fremder_mensch_am_personen_eintrag_bricht_ab(): void
+    {
+        // fuehreZusammen() zieht ALLE Akten des Verlierers um. Haengt dort
+        // durch eine alte Fehlverklammerung ein anderer Mensch, kaeme er an
+        // den Eintrag mit Konto.
+        $f = $this->fall();
+        Capsule::table('rec_employees')->where('id', $f['ma'])->update(['first_name' => 'Jemand', 'last_name' => 'Anders']);
+        [$code, $aus] = $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
+
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString((string) $f['ma'], $aus);
+        $this->assertStringNotContainsString('Anders', $aus);
+        $this->assertSame($f['pAlt'], (int) $this->zeile($f['ma'])->rec_person_id);
+        $this->assertSame(1, (int) $this->zeile($f['weg'])->is_active);
+    }
+
+    public function test_schon_stillgelegter_personen_eintrag_bricht_ab(): void
     {
         $f = $this->fall();
-        Capsule::table('rec_employees')->where('id', $f['weg'])->update(['rec_person_id' => null]);
+        $dritter = $this->personMit(null);
+        Capsule::table('rec_persons')->where('id', $f['pAlt'])->update(['merged_into_person_id' => $dritter]);
+        [$code] = $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
+
+        $this->assertSame(1, $code);
+        $this->assertSame(1, (int) $this->zeile($f['weg'])->is_active);
+    }
+
+    public function test_zustand_und_kennungen_der_alten_akte_werden_nie_uebertragen(): void
+    {
+        $f = $this->fall([
+            'portal_verified_at' => '2026-10-01 10:00:00', 'zas_initial_exported_at' => '2026-09-02 10:00:00',
+            'payroll_data_changed_at' => '2026-10-01 10:00:00', 'rec_applicant_id' => 77, 'rec_position_id' => 5,
+            'selfie_file_id' => 123, 'employed_since' => '2026-09-01', 'other_employer' => 'x',
+            'infection_protection_instructed_at' => '2026-09-01', 'health_insurance' => 'knappschaft',
+        ]);
+        [, $aus] = $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
+
+        $b = $this->zeile($f['bleibt']);
+        foreach (['portal_verified_at', 'zas_initial_exported_at', 'payroll_data_changed_at', 'rec_applicant_id', 'rec_position_id',
+            'selfie_file_id', 'employed_since', 'other_employer', 'infection_protection_instructed_at', 'health_insurance'] as $feld) {
+            $this->assertNull($b->{$feld}, $feld);
+        }
+        $this->assertStringContainsString('selfie_file_id', $aus, 'Dateien werden genannt');
+        foreach (['employed_since', 'other_employer', 'infection_protection_instructed_at', 'health_insurance'] as $feld) {
+            $this->assertStringContainsString($feld, $aus, 'Felder mit Folgen werden genannt');
+        }
+        $this->assertStringNotContainsString('portal_verified_at', $aus);
+    }
+
+    public function test_knappschaft_wandert_nie_in_krankenkasse_real(): void
+    {
+        // Rohkopie umgeht den Speicher-Haken des Modells — also hier pruefen.
+        $f = $this->fall(['health_insurance_real' => 'Knappschaft']);
         $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
 
-        $this->assertSame($f['pNeu'], (int) $this->zeile($f['weg'])->rec_person_id);
-        $this->assertSame($f['pAlt'], (int) $this->zeile($f['ma'])->rec_person_id, 'die MA-Akte haengt weiter an ihrem Eintrag');
+        $this->assertNull($this->zeile($f['bleibt'])->health_insurance_real);
+    }
+
+    public function test_leere_liste_in_der_bleibenden_akte_gilt_als_leer(): void
+    {
+        $f = $this->fall(['art_der_tatigkeit' => '["Service"]'], ['art_der_tatigkeit' => '[]']);
+        $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
+
+        $this->assertSame('["Service"]', $this->zeile($f['bleibt'])->art_der_tatigkeit);
+    }
+
+    public function test_anhang_am_stillgelegten_personen_eintrag_wird_genannt(): void
+    {
+        $f = $this->fall();
+        Capsule::table('rec_test_person_anhang')->insert(['rec_person_id' => $f['pAlt']]);
+        [, $aus] = $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg']]);
+
+        $this->assertMatchesRegularExpression('/rec_test_person_anhang\D+1/', $aus);
+    }
+
+    public function test_ausgabe_warnt_vor_dem_wieder_aktivieren_und_nennt_abweichende_nummern(): void
+    {
+        $f = $this->fall();
+        [, $aus] = $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
+
+        $this->assertStringContainsString('nicht wieder aktivieren', $aus);
+        $this->assertMatchesRegularExpression('/abweicht: ' . $f['ma'] . '\b/', $aus, 'die MA-Akte traegt noch die alte Nummer');
+        $this->assertStringContainsString('gesperrt', $aus);
+    }
+
+    public function test_gleiche_nummer_in_anderer_schreibweise_ist_keine_abweichung(): void
+    {
+        $f = $this->fall();
+        Capsule::table('rec_employees')->where('id', $f['ma'])->update(['phone' => '0170 0000002']);
+        [, $aus] = $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
+
+        $this->assertStringNotContainsString('abweicht', $aus);
+    }
+
+    public function test_fehler_im_letzten_schritt_rollt_alles_zurueck(): void
+    {
+        // Der Fehler kommt erst beim Stilllegen — NACH dem Zusammenlegen der
+        // Personen-Eintraege und dem Fuellen. Alles davor muss zurueckrollen.
+        $f = $this->fall();
+        Capsule::connection()->statement("CREATE TRIGGER rec_test_sperre BEFORE UPDATE OF is_active ON rec_employees BEGIN SELECT RAISE(ABORT, 'geheim DE02120300000000202051'); END");
+        try {
+            [$code, $aus] = $this->run_(['--bleibt' => (string) $f['bleibt'], '--weg' => (string) $f['weg'], '--ausfuehren' => true]);
+        } finally {
+            Capsule::connection()->statement('DROP TRIGGER rec_test_sperre');
+        }
+
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('nichts geschrieben', $aus);
+        $this->assertStringNotContainsString('geheim', $aus, 'kein Rohtext der Datenbank in der Ausgabe');
+        $this->assertStringNotContainsString('DE02', $aus);
+        $this->assertSame(1, (int) $this->zeile($f['weg'])->is_active);
+        $this->assertNull($this->zeile($f['bleibt'])->iban, 'das Fuellen ist zurueckgerollt');
+        $this->assertSame($f['pAlt'], (int) $this->zeile($f['weg'])->rec_person_id, 'das Zusammenlegen ist zurueckgerollt');
+        $this->assertNull(Capsule::table('rec_persons')->find($f['pAlt'])->merged_into_person_id);
+        $this->assertSame(0, Capsule::table('rec_employee_field_changes')->count());
     }
 }
 

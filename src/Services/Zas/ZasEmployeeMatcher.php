@@ -79,21 +79,26 @@ class ZasEmployeeMatcher
 
     /**
      * ZAS merkt sich die uuid der Akte, die wir zuletzt gemeldet haben. Ist
-     * genau diese Akte inzwischen stillgelegt und gibt es im selben Team eine
-     * AKTIVE mit derselben Personalnummer, ist die gemeint (zusammengefuehrte
-     * Akten, AktenZusammenfuehrung). Ohne aktives Doppel bleibt es beim
+     * genau diese Akte inzwischen stillgelegt und gibt es AM SELBEN
+     * PERSONEN-EINTRAG eine AKTIVE mit derselben Personalnummer, ist die
+     * gemeint (zusammengefuehrte Akten, AktenZusammenfuehrung). Die gleiche
+     * Nummer allein reicht nicht: sie beweist nicht denselben Menschen, und
+     * die uuid ist der staerkere Schluessel (Pruef-Lauf 18.12.2026 — sonst
+     * deaktivierte die INAKTIV-Zeile eines Alt-Datensatzes die aktive Akte
+     * eines anderen). Ohne solches Doppel bleibt es beim
      * uuid-Treffer: ein ausgeschiedener Mitarbeiter muss weiter erreichbar
      * sein (Statusmeldung, Reaktivierung).
      */
     private function aktivesDoppel(RecEmployee $treffer): ?RecEmployee
     {
         $nummer = trim((string) $treffer->personnel_number);
-        if ((bool) $treffer->is_active || $nummer === '') {
+        if ((bool) $treffer->is_active || $nummer === '' || $treffer->rec_person_id === null) {
             return null;
         }
 
         return RecEmployee::where('personnel_number', $nummer)
             ->where('id', '!=', $treffer->id)
+            ->where('rec_person_id', $treffer->rec_person_id)
             ->where('team_id', $treffer->team_id)
             ->where('is_active', true)
             ->where('is_test', false)

@@ -4,6 +4,8 @@ namespace Platform\Recruiting\Services;
 
 use Illuminate\Support\Facades\DB;
 use Platform\Recruiting\Services\Zas\PersonPairLinker;
+use Platform\Recruiting\Support\KrankenkasseReal;
+use Platform\Recruiting\Support\PhoneE164;
 use Platform\Recruiting\Support\PersonPairing;
 
 /**
@@ -30,8 +32,15 @@ use Platform\Recruiting\Support\PersonPairing;
  * stillgelegte Akte wird nie wieder gemeldet, ZAS bleibt also bei der
  * bleibenden. Deshalb schreibt dieser Dienst per Query-Builder: kein
  * Export-Marker, kein Beobachter — und er loescht einen offenen Marker der
- * alten Akte, damit sie auch nach einer spaeteren Reaktivierung nichts
- * meldet.
+ * alten Akte.
+ *
+ * GRENZE (Pruef-Lauf 18.12.): "stillgelegt durch Zusammenfuehren" ist in den
+ * Daten nicht von "ausgeschieden" zu unterscheiden. Aktiviert HR die alte
+ * Akte wieder, setzt der Beobachter einen Marker (is_active ist
+ * exportrelevant) und sie geht mit derselben Nummer und anderer uuid an ZAS
+ * — genau der Wechsel, den das Zusammenfuehren beenden soll. Der Befehl
+ * warnt deshalb ausdruecklich davor; technisch verhindern kann er es nicht.
+ * Ebenso: die bleibende Akte muss die sein, auf die ZAS zeigt.
  *
  * WAS BEWUSST NICHT PASSIERT: HR-Daten (rec_employee_hr_data), Dateien und
  * alles, was an der alten Akte haengt (Vertraege, Nachweise, Einsaetze),
@@ -63,7 +72,10 @@ final class AktenZusammenfuehrung
      */
     public const NUR_NENNEN = [
         'employed_since', 'employment_ended_at', 'zuschlag_manuell',
-        'tax_class', 'is_main_employer', 'other_employer',
+        // = PersonenFelder::JE_GESELLSCHAFT. Die "Krankenkasse" ist die
+        // Meldestelle der Anstellung (Minijob = Knappschaft), nicht die des
+        // Menschen.
+        'tax_class', 'is_main_employer', 'other_employer', 'health_insurance',
         'infection_protection_instructed_at', 'infection_protection_valid_until',
     ];
 
@@ -80,7 +92,7 @@ final class AktenZusammenfuehrung
      *   person_sieger: ?int, person_verlierer: ?int, person_grund: ?string,
      *   mitgezogen: list<int>, nummer_gesperrt: bool,
      *   gefuellt: list<string>, widerspruch: list<string>, dateien: list<string>, nur_genannt: list<string>,
-     *   hr_nur_alt: list<string>, anhang: array<string,int>,
+     *   hr_nur_alt: list<string>, anhang: array<string,int>, anhang_person: array<string,int>,
      *   andere_nummer: list<int>, weitere_akten: list<int>,
      * }
      */
@@ -92,7 +104,7 @@ final class AktenZusammenfuehrung
             'person_sieger' => null, 'person_verlierer' => null, 'person_grund' => null,
             'mitgezogen' => [], 'nummer_gesperrt' => false,
             'gefuellt' => [], 'widerspruch' => [], 'dateien' => [], 'nur_genannt' => [],
-            'hr_nur_alt' => [], 'anhang' => [],
+            'hr_nur_alt' => [], 'anhang' => [], 'anhang_person' => [],
             'andere_nummer' => [], 'weitere_akten' => [],
         ];
 
@@ -117,6 +129,11 @@ final class AktenZusammenfuehrung
             return ['fehler' => 'Die Akten gehoeren nicht zur selben Firma (oder die Firma fehlt). '
                 . 'RG und MA desselben Menschen sind ein Paar, kein Doppel — dafuer ist recruiting:person-pair-audit da.'] + $b;
         }
+        $nummer = trim((string) ($bleibt->personnel_number ?? ''));
+        if ($nummer === '' || $nummer !== trim((string) ($weg->personnel_number ?? ''))) {
+            return ['fehler' => 'Die beiden Akten tragen nicht dieselbe Personalnummer (oder sie fehlt). Dann kennt ZAS '
+                . 'die bleibende Akte nicht unter der Nummer der alten: Lieferungen und Einsaetze landeten in der stillgelegten.'] + $b;
+        }
         if (!PersonPairing::isExactMatch(
             ['first_name' => $bleibt->first_name, 'last_name' => $bleibt->last_name, 'birth_date' => substr((string) ($bleibt->birth_date ?? ''), 0, 10)],
             ['first_name' => $weg->first_name, 'last_name' => $weg->last_name, 'birth_date' => substr((string) ($weg->birth_date ?? ''), 0, 10)],
@@ -131,18 +148,43 @@ final class AktenZusammenfuehrung
         // ---- Personen-Eintraege ---------------------------------------
         $pB = $bleibt->rec_person_id !== null ? (int) $bleibt->rec_person_id : null;
         $pW = $weg->rec_person_id !== null ? (int) $weg->rec_person_id : null;
-        $sieger = $pB ?? $pW;
+        if ($pB === null || $pW === null) {
+            return ['fehler' => 'Akte ' . ($pB === null ? $bleibtId : $wegId) . ' hat keinen Personen-Eintrag. '
+                . 'Erst recruiting:personen-anlegen laufen lassen, dann zusammenfuehren.'] + $b;
+        }
+        $zeilen = DB::table('rec_persons')->whereIn('id', [$pB, $pW])
+            ->get(['id', 'phone', 'password_hash', 'merged_into_person_id'])->keyBy('id');
+        if (!isset($zeilen[$pB], $zeilen[$pW])) {
+            return ['fehler' => 'Ein Personen-Eintrag fehlt in rec_persons.'] + $b;
+        }
+        foreach ($zeilen as $z) {
+            if ($z->merged_into_person_id !== null) {
+                return ['fehler' => 'Personen-Eintrag ' . (int) $z->id . ' ist selbst schon stillgelegt — erst diesen Fall klaeren.'] + $b;
+            }
+        }
+
+        // Alle Akten an beiden Eintraegen muessen derselbe Mensch sein:
+        // fuehreZusammen() zieht ALLE Akten des Verlierers um.
+        $fremd = [];
+        foreach (DB::table('rec_employees')->whereIn('rec_person_id', array_unique([$pB, $pW]))->orderBy('id')
+            ->get(['id', 'first_name', 'last_name', 'birth_date']) as $z) {
+            if (!PersonPairing::isExactMatch(
+                ['first_name' => $bleibt->first_name, 'last_name' => $bleibt->last_name, 'birth_date' => substr((string) ($bleibt->birth_date ?? ''), 0, 10)],
+                ['first_name' => $z->first_name, 'last_name' => $z->last_name, 'birth_date' => substr((string) ($z->birth_date ?? ''), 0, 10)],
+            )) {
+                $fremd[] = (int) $z->id;
+            }
+        }
+        if ($fremd !== []) {
+            return ['fehler' => 'An den beteiligten Personen-Eintraegen haengen Akten mit anderem Namen oder Geburtsdatum: '
+                . implode(', ', $fremd) . '. Erst klaeren, ob das derselbe Mensch ist.'] + $b;
+        }
+
+        $sieger = $pB;
         $verlierer = null;
         $grund = null;
-        if ($pB !== null && $pW !== null && $pB !== $pW) {
-            $zB = DB::table('rec_persons')->where('id', $pB)->first(['id', 'phone', 'password_hash', 'merged_into_person_id']);
-            $zW = DB::table('rec_persons')->where('id', $pW)->first(['id', 'phone', 'password_hash', 'merged_into_person_id']);
-            if ($zB === null || $zW === null) {
-                return ['fehler' => 'Ein Personen-Eintrag fehlt in rec_persons.'] + $b;
-            }
-            if ($zB->merged_into_person_id !== null || $zW->merged_into_person_id !== null) {
-                return ['fehler' => 'Ein Personen-Eintrag ist selbst schon stillgelegt — erst diesen Fall klaeren.'] + $b;
-            }
+        if ($pB !== $pW) {
+            [$zB, $zW] = [$zeilen[$pB], $zeilen[$pW]];
             $kontoB = $zB->password_hash !== null && $zB->password_hash !== '';
             $kontoW = $zW->password_hash !== null && $zW->password_hash !== '';
             if ($kontoB && $kontoW) {
@@ -163,6 +205,7 @@ final class AktenZusammenfuehrung
             $b['nummer_gesperrt'] = $sieger === $pB ? $nrW : $nrB;
             $b['mitgezogen'] = DB::table('rec_employees')->where('rec_person_id', $verlierer)->orderBy('id')
                 ->pluck('id')->map(fn ($i) => (int) $i)->all();
+            $b['anhang_person'] = $this->anhang('rec_person_id', $verlierer);
         }
         $b['person_sieger'] = $sieger;
         $b['person_verlierer'] = $verlierer;
@@ -172,6 +215,10 @@ final class AktenZusammenfuehrung
         $fuellen = [];
         foreach ((array) $weg as $feld => $wertAlt) {
             if (self::istLeer($wertAlt) || !$this->uebertragbar((string) $feld)) {
+                continue;
+            }
+            // Rohkopie umgeht den Speicher-Haken des Modells (RecEmployee::booted).
+            if ($feld === 'health_insurance_real' && KrankenkasseReal::istKnappschaft($wertAlt)) {
                 continue;
             }
             $wertNeu = $bleibt->{$feld} ?? null;
@@ -206,13 +253,13 @@ final class AktenZusammenfuehrung
                 $b['hr_nur_alt'][] = (string) $feld;
             }
         }
-        $b['anhang'] = $this->anhang($wegId);
+        $b['anhang'] = $this->anhang('rec_employee_id', $wegId);
 
         $stillZuLegen = (bool) $weg->is_active || $weg->zas_changed_at !== null;
-        $b['schon_erledigt'] = $verlierer === null && $pB !== null && $pB === $pW && $fuellen === [] && !$stillZuLegen;
+        $b['schon_erledigt'] = $verlierer === null && $fuellen === [] && !$stillZuLegen;
 
         if ($schreiben && !$b['schon_erledigt']) {
-            DB::transaction(function () use ($bleibtId, $wegId, $bleibt, $weg, $sieger, $verlierer, $pB, $pW, $fuellen, $b) {
+            DB::transaction(function () use ($bleibtId, $wegId, $weg, $sieger, $verlierer, $fuellen, $b) {
                 $hinB = 'zusammengefuehrt: aus Akte #' . $wegId;
                 $hinW = 'zusammengefuehrt: in Akte #' . $bleibtId;
                 $hinP = 'Personen-Eintraege zusammengelegt (Akten #' . $bleibtId . ' und #' . $wegId . ')';
@@ -222,26 +269,20 @@ final class AktenZusammenfuehrung
                     foreach ($b['mitgezogen'] as $id) {
                         AktenVerlauf::schreibe($id, ['rec_person_id' => ['old' => $verlierer, 'new' => $sieger]], AktenVerlauf::ABGLEICH, $id === $wegId ? $hinW : ($id === $bleibtId ? $hinB : $hinP));
                     }
-                } elseif ($pB === null || $pW === null) {
-                    $ohne = $pB === null ? $bleibtId : $wegId;
-                    $ziel = PersonLinker::verbinde([$bleibtId, $wegId], $bleibt->team_id !== null ? (int) $bleibt->team_id : null, $bleibt->phone ?? null);
-                    if (($pB ?? $pW) === null) {
-                        AktenVerlauf::schreibe($bleibtId, ['rec_person_id' => ['old' => null, 'new' => $ziel]], AktenVerlauf::ABGLEICH, $hinB);
-                        AktenVerlauf::schreibe($wegId, ['rec_person_id' => ['old' => null, 'new' => $ziel]], AktenVerlauf::ABGLEICH, $hinW);
-                    } else {
-                        AktenVerlauf::schreibe($ohne, ['rec_person_id' => ['old' => null, 'new' => $ziel]], AktenVerlauf::ABGLEICH, $ohne === $wegId ? $hinW : $hinB);
-                    }
                 }
 
                 // Gemeinsamer Marker fuer alle Akten des Eintrags (ohne
                 // Bewerbung zu vererben): Zweig 2 des PersonScopeResolver und
                 // die Entdoppler lesen ihn noch.
-                $personId = DB::table('rec_employees')->where('id', $bleibtId)->value('rec_person_id');
-                if ($personId !== null) {
-                    $alle = DB::table('rec_employees')->where('rec_person_id', $personId)->pluck('id')->map(fn ($i) => (int) $i)->all();
-                    PersonPairLinker::stamp($alle, null);
-                }
+                $alle = DB::table('rec_employees')->where('rec_person_id', $sieger)->pluck('id')->map(fn ($i) => (int) $i)->all();
+                PersonPairLinker::stamp($alle, null);
 
+                if ($fuellen !== []) {
+                    // Unter Sperre neu lesen: was HR seit dem Lesen oben
+                    // eingetragen hat, wird nicht ueberschrieben.
+                    $jetzt = (array) DB::table('rec_employees')->where('id', $bleibtId)->lockForUpdate()->first(array_keys($fuellen));
+                    $fuellen = array_filter($fuellen, fn ($feld) => self::istLeer($jetzt[$feld] ?? null), ARRAY_FILTER_USE_KEY);
+                }
                 if ($fuellen !== []) {
                     DB::table('rec_employees')->where('id', $bleibtId)->update($fuellen);
                     $aenderungen = [];
@@ -258,23 +299,25 @@ final class AktenZusammenfuehrung
             });
         }
 
-        // ---- Hinweise fuer den Menschen (Stand nach dem Lauf bzw. wie er waere)
-        $zielPerson = $sieger;
-        if ($zielPerson !== null) {
+        // ---- Hinweise fuer den Menschen (Stand nach dem Lauf bzw. wie er waere).
+        // Reine Auskunft: scheitert sie, bleibt das Ergebnis des Laufs gueltig
+        // (sonst meldete der Befehl nach dem Schreiben "nichts geschrieben").
+        try {
             $ids = array_values(array_unique(array_merge(
-                DB::table('rec_employees')->where('rec_person_id', $zielPerson)->pluck('id')->map(fn ($i) => (int) $i)->all(),
+                DB::table('rec_employees')->where('rec_person_id', $sieger)->pluck('id')->map(fn ($i) => (int) $i)->all(),
                 $b['mitgezogen'],
                 [$bleibtId, $wegId],
             )));
-            $nummer = DB::table('rec_persons')->where('id', $zielPerson)->value('phone');
+            $nummer = PhoneE164::normalize((string) DB::table('rec_persons')->where('id', $sieger)->value('phone'));
             foreach (DB::table('rec_employees')->whereIn('id', $ids)->orderBy('id')->get(['id', 'phone', 'is_active']) as $z) {
                 if ((int) $z->id !== $bleibtId && (int) $z->id !== $wegId) {
                     $b['weitere_akten'][] = (int) $z->id;
                 }
-                if ((int) $z->id !== $wegId && (bool) $z->is_active && trim((string) $z->phone) !== trim((string) $nummer)) {
+                if ((int) $z->id !== $wegId && (bool) $z->is_active && PhoneE164::normalize((string) $z->phone) !== $nummer) {
                     $b['andere_nummer'][] = (int) $z->id;
                 }
             }
+        } catch (\Throwable) {
         }
 
         return $b;
@@ -294,31 +337,32 @@ final class AktenZusammenfuehrung
         return true;
     }
 
-    /** Leer = NULL oder nur Leerzeichen. Eine 0 ist ein Wert (ein "nein"). */
+    /** Leer = NULL, nur Leerzeichen oder eine leere Liste ('[]'). Eine 0 ist ein Wert (ein "nein"). */
     public static function istLeer(mixed $wert): bool
     {
-        return $wert === null || (is_string($wert) && trim($wert) === '');
+        return $wert === null || (is_string($wert) && in_array(trim($wert), ['', '[]', '{}'], true));
     }
 
     /**
-     * Alles, was ueber rec_employee_id an der alten Akte haengt — nur gezaehlt.
+     * Alles, was ueber die Spalte an der alten Akte bzw. am stillgelegten
+     * Personen-Eintrag haengt — nur gezaehlt.
      *
      * @return array<string,int>
      */
-    private function anhang(int $wegId): array
+    private function anhang(string $spalte, int $id): array
     {
         $treffer = [];
         try {
             $schema = DB::getSchemaBuilder();
             foreach ($schema->getTables() as $t) {
                 $name = (string) ($t['name'] ?? '');
-                if ($name === '' || $name === 'rec_employees' || $name === 'rec_employee_field_changes' || $name === 'rec_employee_hr_data') {
+                if ($name === '' || in_array($name, ['rec_employees', 'rec_employee_field_changes', 'rec_employee_hr_data'], true)) {
                     continue;
                 }
-                if (!$schema->hasColumn($name, 'rec_employee_id')) {
+                if (!$schema->hasColumn($name, $spalte)) {
                     continue;
                 }
-                $n = DB::table($name)->where('rec_employee_id', $wegId)->count();
+                $n = DB::table($name)->where($spalte, $id)->count();
                 if ($n > 0) {
                     $treffer[$name] = $n;
                 }

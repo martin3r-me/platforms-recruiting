@@ -45,9 +45,13 @@ class AktenZusammenfuehren extends Command
             $b = (new AktenZusammenfuehrung())->laufe((int) $bleibt, (int) $weg, $schreiben);
         } catch (\Throwable $e) {
             // Keine rohe Meldung: PersonLinker nennt in seinen Fehlern Handynummern.
-            $this->error('Abgebrochen, es wurde nichts geschrieben (' . class_basename($e) . '). Einzelheiten stehen im Log.');
+            $this->error('Abgebrochen, es wurde nichts geschrieben (' . class_basename($e) . '). Klasse und Stelle stehen im Log.');
             try {
-                \Illuminate\Support\Facades\Log::error('[Recruiting] akten-zusammenfuehren gescheitert', ['bleibt' => (int) $bleibt, 'weg' => (int) $weg, 'error' => $e->getMessage()]);
+                // Nicht $e->getMessage(): eine QueryException traegt die Bindings (IBAN, Steuer-ID) im Text.
+                \Illuminate\Support\Facades\Log::error('[Recruiting] akten-zusammenfuehren gescheitert', [
+                    'bleibt' => (int) $bleibt, 'weg' => (int) $weg, 'klasse' => $e::class, 'code' => $e->getCode(),
+                    'ort' => basename($e->getFile()) . ':' . $e->getLine(),
+                ]);
             } catch (\Throwable) {
             }
 
@@ -80,8 +84,6 @@ class AktenZusammenfuehren extends Command
             if ($b['nummer_gesperrt']) {
                 $this->warn('Die Handynummer des stillgelegten Eintrags bleibt dort gesperrt und kann nicht mehr fuer ein Konto benutzt werden.');
             }
-        } elseif ($b['person_sieger'] === null) {
-            $this->line('Beide Akten haben noch keinen Personen-Eintrag — sie bekommen einen gemeinsamen.');
         } else {
             $this->line(sprintf('Personen-Eintrag: %d (beide Akten haengen danach daran).', $b['person_sieger']));
         }
@@ -92,6 +94,7 @@ class AktenZusammenfuehren extends Command
             . ($b['widerspruch'] === [] ? 'keine' : implode(', ', $b['widerspruch'])));
         $this->hinweise($b);
 
+        $this->warn('Wichtig: die stillgelegte Akte ' . $b['weg'] . ' danach nicht wieder aktivieren — sie ginge sonst mit derselben Personalnummer erneut an ZAS.');
         $this->line($schreiben
             ? 'Ausgefuehrt. Kein Export-Marker gesetzt, nichts geloescht.'
             : 'Probelauf — nichts geschrieben. Mit --ausfuehren wird es gemacht.');
@@ -117,6 +120,13 @@ class AktenZusammenfuehren extends Command
                 $teile[] = $tabelle . ': ' . $n;
             }
             $this->line('An der alten Akte haengt noch (bleibt dort): ' . implode(', ', $teile));
+        }
+        if ($b['anhang_person'] !== []) {
+            $teile = [];
+            foreach ($b['anhang_person'] as $tabelle => $n) {
+                $teile[] = $tabelle . ': ' . $n;
+            }
+            $this->warn('Am stillgelegten Personen-Eintrag haengt noch (bleibt dort, bitte ansehen): ' . implode(', ', $teile));
         }
         if ($b['weitere_akten'] !== []) {
             $this->line('Weitere Akten am selben Personen-Eintrag: ' . implode(', ', $b['weitere_akten']));
