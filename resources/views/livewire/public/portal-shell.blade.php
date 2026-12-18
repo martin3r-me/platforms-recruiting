@@ -540,6 +540,9 @@
                     und Benachrichtigungen. Ersetzt den einmaligen Tipp vom 29.10.2026.
                 --}}
                 @include('recruiting::livewire.public._portal-app-karte')
+
+                {{-- Jobangebote im bisherigen Portal (18.12.2026, Übergang) — bewusst ganz unten. --}}
+                @include('recruiting::livewire.public._portal-jobangebote')
             </div>
 
             {{-- ---------------- EINSAETZE ---------------- --}}

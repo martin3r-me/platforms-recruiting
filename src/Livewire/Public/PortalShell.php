@@ -1541,6 +1541,14 @@ class PortalShell extends Component
         });
     }
 
+    /** Karte „Jobangebote“ (18.12.2026): Adresse des bisherigen Portals aus den Dispo-Einstellungen, leer = keine Karte. */
+    private static function jobangeboteUrl(int $teamId): ?string
+    {
+        return self::gemerkt('recruiting.portal.jobangebote.' . $teamId, static fn (): ?string => \Platform\Recruiting\Services\PortalJobangebote::ausEinstellung(
+            \Platform\Recruiting\Models\RecApplicantSettings::query()->where('team_id', $teamId)->first()?->getSetting(\Platform\Recruiting\Services\PortalJobangebote::SETTING)
+        ));
+    }
+
     /** Cache fuer zehn Minuten; ohne Cache (Test-Container) oder bei Fehlern direkt, nie mit Ausnahme. */
     private static function gemerkt(string $schluessel, \Closure $wert): ?string
     {
@@ -1661,6 +1669,7 @@ class PortalShell extends Component
             'vapidPublic'       => $employee !== null ? self::vapidSchluessel() : '',
             'schreibUnsUrl'     => $employee !== null ? self::schreibUnsUrl((int) $employee->team_id) : null,
             'lohnAnleitungUrl'  => $employee !== null ? self::lohnAnleitungUrl((int) $employee->team_id) : null,
+            'jobangeboteUrl'    => $employee !== null ? self::jobangeboteUrl((int) $employee->team_id) : null,
             'agendaZugang'      => $employee?->agenda_zugang === null ? null : (bool) $employee->agenda_zugang,
             'uploadLabel'       => $this->uploadCode !== null ? ProofTypes::label($this->uploadCode) : '',
             'uploadHinterlegt'  => $employee !== null && $this->uploadCode !== null ? $this->hinterlegt($employee, $this->uploadCode) : null,

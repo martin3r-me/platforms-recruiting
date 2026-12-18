@@ -344,6 +344,22 @@
         @endif
     </div>
 
+    {{-- Karte „Jobangebote“ im neuen Portal → bisheriges Portal der Webseite (Sebastian 18.12.2026, Übergang). --}}
+    <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">
+        <h2 class="text-base font-semibold">Jobangebote im bisherigen Portal</h2>
+        <label class="block text-sm">
+            <span class="block font-medium text-gray-700">Adresse des bisherigen Mitarbeiterportals</span>
+            <input type="url" wire:model="jobangeboteUrl" placeholder="https://…" class="mt-1 w-full rounded border-gray-300 text-sm" {{ $zeitGesperrt ? 'disabled' : '' }}>
+            <span class="block text-xs text-gray-500 mt-1">Steht hier eine Adresse, zeigt das neue Portal ganz unten auf „Start“ die Karte „Jobangebote“ mit einem Knopf dorthin. Leer lassen, dann gibt es die Karte nicht. Eine Änderung ist nach spätestens zehn Minuten im Portal sichtbar.</span>
+        </label>
+        @error('jobangeboteUrl') <p class="text-xs text-red-600">{{ $message }}</p> @enderror
+        @if ($zeitGesperrt)
+            <p class="text-xs text-gray-500">Nur ein Freigeber kann das ändern.</p>
+        @else
+            <p class="text-xs text-gray-500">Wird mit „Speichern“ übernommen.</p>
+        @endif
+    </div>
+
     {{-- Alle Mitarbeiter im neuen Portal (Sebastian 17.12.2026). --}}
     @php $nochAlt = $this->nochImAltenPortal(); @endphp
     <div class="rounded-lg border border-gray-200 bg-white p-4 space-y-3">

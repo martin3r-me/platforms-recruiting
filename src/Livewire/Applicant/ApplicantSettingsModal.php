@@ -318,7 +318,7 @@ class ApplicantSettingsModal extends Component
      */
     public static function gesperrteSchluessel(array $vorhanden): array
     {
-        $fest = [DispoJobVersandweg::SETTING_AKTIV, DispoJobVersandweg::SETTING_FREIGEBER, ZeitSchalter::SETTING_AKTIV, ZeitSchalter::SETTING_ENTSPERREN, \Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV, \Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV, \Platform\Recruiting\Services\Zeit\ZeitNachmelden::SETTING_AKTIV, \Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV, \Platform\Recruiting\Services\PortalTour::SETTING_ALLE, \Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING, \Platform\Recruiting\Services\Zeit\Waesche\WaescheKatalog::SETTING, \Platform\Recruiting\Services\Zas\Dispo\Jobs\ZasAustragenSchalter::SETTING_AB];
+        $fest = [DispoJobVersandweg::SETTING_AKTIV, DispoJobVersandweg::SETTING_FREIGEBER, ZeitSchalter::SETTING_AKTIV, ZeitSchalter::SETTING_ENTSPERREN, \Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV, \Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV, \Platform\Recruiting\Services\Zeit\ZeitNachmelden::SETTING_AKTIV, \Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV, \Platform\Recruiting\Services\PortalTour::SETTING_ALLE, \Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING, \Platform\Recruiting\Services\PortalJobangebote::SETTING, \Platform\Recruiting\Services\Zeit\Waesche\WaescheKatalog::SETTING, \Platform\Recruiting\Services\Zas\Dispo\Jobs\ZasAustragenSchalter::SETTING_AB];
         $dynamisch = array_filter($vorhanden, static fn ($k) => is_string($k) && str_starts_with($k, 'vorschuss_'));
 
         return array_values(array_unique([...$fest, ...$dynamisch]));

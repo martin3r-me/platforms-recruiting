@@ -87,6 +87,9 @@ class Settings extends Component
     public string $portalTourFuerAlle = '';
     /** Alle aktiven Mitarbeiter im neuen Portal, auch neu angelegte und wieder aktive (Sebastian 17.12.2026). */
     public string $portalNeuFuerAlle = '';
+
+    /** Karte „Jobangebote“ im neuen Portal: Adresse des bisherigen Portals, leer = keine Karte (18.12.2026). */
+    public string $jobangeboteUrl = '';
     public string $zeitEntsperrenEmails = '';
     /** Stufe "Schulungsbewertung" (14.09.2026) — getrennte Liste, siehe DispoAccess. */
     public string $trainingLeaderEmails = '';
@@ -137,6 +140,7 @@ class Settings extends Component
         $this->portalAppPflicht     = $settings->getSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV) ? '1' : '';
         $this->portalTourFuerAlle   = $settings->getSetting(\Platform\Recruiting\Services\PortalTour::SETTING_ALLE) ? '1' : '';
         $this->portalNeuFuerAlle    = $settings->getSetting(\Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING) ? '1' : '';
+        $this->jobangeboteUrl       = (string) ($settings->getSetting(\Platform\Recruiting\Services\PortalJobangebote::SETTING) ?? '');
         $this->zeitEntsperrenEmails = implode("\n", (array) ($settings->getSetting(ZeitSchalter::SETTING_ENTSPERREN) ?? []));
 
         $this->escalationEnabled     = $settings->getSetting('dispo_escalation_enabled') ? '1' : '';
@@ -335,6 +339,7 @@ class Settings extends Component
 
         // Zeiterfassung: Schalter + Rechteliste. Gleiche Sperre wie der Versandweg (gegen den
         // GESPEICHERTEN Freigeber); wer nicht darf, dessen Eingaben werden verworfen.
+        $jobangeboteFehler = null;
         if (!$this->zeitGesperrt()) {
             $zeitEmails = array_values(array_unique(array_filter(
                 array_map(fn ($e) => mb_strtolower(trim($e)), preg_split('/[\r\n,;\s]+/', $this->zeitEntsperrenEmails) ?: []),
@@ -347,11 +352,23 @@ class Settings extends Component
             $settings->setSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV, $this->portalAppPflicht !== '');
             $settings->setSetting(\Platform\Recruiting\Services\PortalTour::SETTING_ALLE, $this->portalTourFuerAlle !== '');
             $settings->setSetting(\Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING, $this->portalNeuFuerAlle !== '');
+            $jobangebote = \Platform\Recruiting\Services\PortalJobangebote::pruefe($this->jobangeboteUrl);
+            if ($jobangebote['fehler'] === null) {
+                $settings->setSetting(\Platform\Recruiting\Services\PortalJobangebote::SETTING, $jobangebote['wert']);
+            } else {
+                $jobangeboteFehler = $jobangebote['fehler'];
+            }
             $settings->setSetting(ZeitSchalter::SETTING_ENTSPERREN, $zeitEmails);
         }
         $this->portalAppPflicht     = $settings->getSetting(\Platform\Recruiting\Services\PortalAppStand::SETTING_AKTIV) ? '1' : '';
         $this->portalTourFuerAlle   = $settings->getSetting(\Platform\Recruiting\Services\PortalTour::SETTING_ALLE) ? '1' : '';
         $this->portalNeuFuerAlle    = $settings->getSetting(\Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING) ? '1' : '';
+        if ($jobangeboteFehler !== null) {
+            // Eingabe bleibt zum Korrigieren stehen; gespeichert ist dafuer nichts.
+            $this->addError('jobangeboteUrl', $jobangeboteFehler);
+        } else {
+            $this->jobangeboteUrl = (string) ($settings->getSetting(\Platform\Recruiting\Services\PortalJobangebote::SETTING) ?? '');
+        }
         $this->zeitStempelnAktiv    = $settings->getSetting(ZeitSchalter::SETTING_AKTIV) ? '1' : '';
         $this->zeitUeberhangAktiv   = $settings->getSetting(\Platform\Recruiting\Services\Zeit\DispoUeberhang::SETTING_AKTIV) ? '1' : '';
         $this->zeitAuscheckErinnerung = $settings->getSetting(\Platform\Recruiting\Services\Zeit\AuscheckErinnerung::SETTING_AKTIV) ? '1' : '';

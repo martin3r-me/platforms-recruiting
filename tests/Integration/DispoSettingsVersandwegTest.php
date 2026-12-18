@@ -379,6 +379,66 @@ class DispoSettingsVersandwegTest extends TestCase
         $this->assertContains($k, \Platform\Recruiting\Livewire\Applicant\ApplicantSettingsModal::gesperrteSchluessel([]));
     }
 
+    /** Sebastian 18.12.2026: Karte „Jobangebote“ im neuen Portal führt ins bisherige Portal der Webseite — Adresse hier, leer = aus. */
+    public function test_jobangebote_adresse_wird_gespeichert_geladen_und_ist_geschuetzt(): void
+    {
+        $k = \Platform\Recruiting\Services\PortalJobangebote::SETTING;
+        self::einstellungen();
+        $c = self::komponente('anna@rg.de');
+        $c->save();
+        $this->assertNull(self::frisch()->getSetting($k), 'Standard: leer, keine Karte');
+
+        $c = self::komponente('anna@rg.de', ['jobangeboteUrl' => '  https://rheingedeck.de/intern/admin/ ']);
+        $c->save();
+        $this->assertSame('https://rheingedeck.de/intern/admin/', self::frisch()->getSetting($k));
+        $this->assertSame('https://rheingedeck.de/intern/admin/', $c->jobangeboteUrl);
+        $this->assertFalse($c->getErrorBag()->has('jobangeboteUrl'));
+
+        $neu = self::komponente('anna@rg.de');
+        $neu->mount();
+        $this->assertSame('https://rheingedeck.de/intern/admin/', $neu->jobangeboteUrl);
+
+        $c = self::komponente('anna@rg.de', ['jobangeboteUrl' => '']);
+        $c->save();
+        $this->assertNull(self::frisch()->getSetting($k), 'leeren schaltet die Karte ab');
+
+        $this->assertContains($k, \Platform\Recruiting\Livewire\Applicant\ApplicantSettingsModal::gesperrteSchluessel([]));
+    }
+
+    public function test_jobangebote_adresse_ohne_https_wird_nicht_gespeichert(): void
+    {
+        $k = \Platform\Recruiting\Services\PortalJobangebote::SETTING;
+        self::einstellungen([$k => 'https://alt.example/']);
+        $c = self::komponente('anna@rg.de', ['jobangeboteUrl' => 'javascript:alert(1)']);
+        $c->save();
+
+        $this->assertSame('https://alt.example/', self::frisch()->getSetting($k), 'der gespeicherte Wert bleibt');
+        $this->assertTrue($c->getErrorBag()->has('jobangeboteUrl'));
+        $this->assertSame('javascript:alert(1)', $c->jobangeboteUrl, 'die Eingabe bleibt zum Korrigieren stehen');
+    }
+
+    public function test_jobangebote_adresse_nur_der_freigeber_aendert(): void
+    {
+        $k = \Platform\Recruiting\Services\PortalJobangebote::SETTING;
+        self::einstellungen([DispoJobVersandweg::SETTING_FREIGEBER => 'markus@rg.de', $k => 'https://alt.example/']);
+        $c = self::komponente('anna@rg.de', ['jobangeboteUrl' => 'https://boese.example/']);
+        $c->save();
+
+        $this->assertSame('https://alt.example/', self::frisch()->getSetting($k));
+        $this->assertSame('https://alt.example/', $c->jobangeboteUrl);
+    }
+
+    public function test_jobangebote_kasten_steht_nur_im_bereich_mitarbeiter(): void
+    {
+        self::einstellungen();
+        foreach (['alle' => true, 'mitarbeiter' => true, 'disposition' => false, 'zugriffe' => false] as $bereich => $da) {
+            $html = self::rendere($bereich);
+            $this->assertSame($da, str_contains($html, 'Jobangebote im bisherigen Portal'), $bereich);
+            $this->assertSame($da, str_contains($html, 'wire:model="jobangeboteUrl"'), $bereich);
+        }
+        $this->assertStringContainsString('Leer lassen, dann gibt es die Karte nicht.', self::rendere('mitarbeiter'));
+    }
+
     public function test_portal_neu_fuer_alle_nur_der_freigeber_schaltet(): void
     {
         $k = \Platform\Recruiting\Services\PortalNeuFuerAlle::SETTING;
