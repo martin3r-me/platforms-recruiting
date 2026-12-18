@@ -66,6 +66,8 @@ class PortalJobangeboteTest extends TestCase
             'leerzeichen' => ['https://rheingedeck.de/intern admin/'],
             'anfuehrungszeichen' => ['https://rheingedeck.de/"><script>'],
             'zu lang' => ['https://rheingedeck.de/' . str_repeat('a', 500)],
+            'benutzer im host' => ['https://rheingedeck.de@andere-seite.example/'],
+            'benutzer und passwort' => ['https://user:pass@rheingedeck.de/intern/'],
         ];
     }
 
@@ -87,7 +89,7 @@ class PortalJobangeboteTest extends TestCase
         $html = $this->karte(self::URL);
 
         $this->assertStringContainsString('Jobangebote', $html);
-        $this->assertSame(1, preg_match('#<a href="https://rheingedeck\.de/intern/admin/" target="_blank" rel="noopener"[^>]*>\s*Zum bisherigen Portal\s*</a>#', $html), $html);
+        $this->assertSame(1, preg_match('#<a href="https://rheingedeck\.de/intern/admin/" target="_blank" rel="noopener noreferrer" class="btn">\s*Zum bisherigen Portal\s*</a>#', $html), $html);
         $this->assertStringContainsString('meldest du dich vorerst noch im bisherigen Mitarbeiterportal', $html);
         $this->assertStringContainsString('deinen bisherigen Zugangsdaten', $html);
     }

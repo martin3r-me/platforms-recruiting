@@ -31,6 +31,8 @@ final class PortalJobangebote
             && str_starts_with(strtolower($wert), 'https://')
             && filter_var($wert, FILTER_VALIDATE_URL) !== false
             && is_string($host) && $host !== ''
+            // Kein Benutzerteil: „https://rheingedeck.de@andere-seite.de/“ sähe nach der eigenen Seite aus.
+            && parse_url($wert, PHP_URL_USER) === null && !str_contains($wert, '@')
             && preg_match('/[\s"\'<>`\\\\]/', $wert) !== 1;
 
         return $ok
