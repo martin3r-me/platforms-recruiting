@@ -226,6 +226,32 @@ class PersonenZusammenlegenTest extends TestCase
         $this->assertNull(Capsule::table('rec_persons')->find($f['pB'])->merged_into_person_id);
     }
 
+    public function test_einzige_nummer_gewinnt_auch_am_juengeren_eintrag(): void
+    {
+        // Ohne diese Regel gewoenne die kleinste Kennung — und die einzige
+        // Nummer bliebe am stillgelegten Eintrag gesperrt.
+        $pAlt = $this->personMit(null);
+        $pNeu = $this->personMit('+491700000005');
+        $rg = $this->mensch(['rec_person_id' => $pAlt, 'company' => 'RG', 'phone' => '+491700000005']);
+        $ma = $this->mensch(['rec_person_id' => $pNeu, 'company' => 'MA', 'phone' => '+491700000005']);
+        [$code, $aus] = $this->run_(['--akten' => $rg . ',' . $ma, '--ausfuehren' => true]);
+
+        $this->assertSame(0, $code, $aus);
+        $this->assertSame($pNeu, (int) $this->zeile($rg)->rec_person_id);
+        $this->assertSame($pNeu, (int) Capsule::table('rec_persons')->find($pAlt)->merged_into_person_id);
+        $this->assertStringNotContainsString('gesperrt', $aus);
+    }
+
+    public function test_akte_ohne_personen_eintrag_wird_beim_namen_genannt(): void
+    {
+        $f = $this->fall();
+        $ohne = $this->mensch(['rec_person_id' => null]);
+        [$code, $aus] = $this->run_(['--akten' => $f['rg'] . ',' . $ohne, '--ausfuehren' => true]);
+
+        $this->assertSame(1, $code);
+        $this->assertStringContainsString('Ohne Personen-Eintrag: ' . $ohne, $aus);
+    }
+
     public function test_schon_zusammengelegt_aendert_nichts(): void
     {
         $f = $this->fall();
