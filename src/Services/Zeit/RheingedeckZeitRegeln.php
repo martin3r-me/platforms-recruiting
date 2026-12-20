@@ -57,8 +57,11 @@ final class RheingedeckZeitRegeln implements ZeitRegeln
             return $gerundet;
         }
         $beginn = CarbonImmutable::instance($sollVon);
+        // Erst vergleichen, dann runden: ein Tipp kurz vor einem krummen Beginn (17:08 bei 17:10) wuerde sonst
+        // HINTER den Beginn gerundet (17:15).
+        $vorBeginn = $zeit->getTimestamp() <= $beginn->getTimestamp() || $gerundet->lt($beginn);
 
-        return $gerundet->lt($beginn) ? $beginn->setTimezone($gerundet->getTimezone()) : $gerundet;
+        return $vorBeginn ? $beginn->setTimezone($gerundet->getTimezone()) : $gerundet;
     }
 
     /** Mehr als 6 Stunden anwesend: 30 Minuten, mehr als 9 Stunden: 45, sonst 0. */

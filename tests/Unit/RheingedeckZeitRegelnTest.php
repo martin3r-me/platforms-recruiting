@@ -81,6 +81,14 @@ class RheingedeckZeitRegelnTest extends TestCase
         $this->assertSame('17:20', $r->kommenGespeichert($beginn, CarbonImmutable::parse('2026-10-01 17:21', 'Europe/Berlin'))->setTimezone('Europe/Berlin')->format('H:i'));
         $this->assertSame('17:20', $r->kommenGespeichert($beginn, CarbonImmutable::parse('2026-10-01 17:02', 'Europe/Berlin'))->setTimezone('Europe/Berlin')->format('H:i'));
         $this->assertSame('17:30', $r->kommenGespeichert($beginn, CarbonImmutable::parse('2026-10-01 17:24', 'Europe/Berlin'))->setTimezone('Europe/Berlin')->format('H:i'));
+
+        // Pruef-Lauf 20.12.: ein Tipp kurz VOR einem krummen Beginn darf nicht hinter den Beginn gerundet werden.
+        foreach (['17:10' => '17:08', '17:55' => '17:53', '17:40' => '17:38', '17:05' => '17:05'] as $b => $tipp) {
+            $z = $r->kommenGespeichert(CarbonImmutable::parse('2026-10-01 ' . $b, 'Europe/Berlin'), CarbonImmutable::parse('2026-10-01 ' . $tipp, 'Europe/Berlin'));
+            $this->assertSame($b, $z->setTimezone('Europe/Berlin')->format('H:i'), "Beginn {$b}, Tipp {$tipp}");
+        }
+        // Danach wie bisher gerundet: 17:11 bei Beginn 17:10 -> 17:15.
+        $this->assertSame('17:15', $r->kommenGespeichert(CarbonImmutable::parse('2026-10-01 17:10', 'Europe/Berlin'), CarbonImmutable::parse('2026-10-01 17:11', 'Europe/Berlin'))->setTimezone('Europe/Berlin')->format('H:i'));
     }
 
     public function test_kommen_ohne_schichtbeginn_wird_nur_gerundet(): void

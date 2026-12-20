@@ -3,6 +3,7 @@
 namespace Platform\Recruiting\Tests\Integration;
 
 use Carbon\Carbon;
+use Illuminate\Database\Capsule\Manager as Capsule;
 use Platform\Recruiting\Services\Zeit\FrueheCheckinsAngleichen;
 use Platform\Recruiting\Zeit\Stempeluhr;
 use Platform\Recruiting\Zeit\ZeitEintrag;
@@ -17,6 +18,7 @@ use Platform\Recruiting\Zeit\ZeitVerlauf;
 class ZeitFrueheCheckinsTest extends ZeitTestCase
 {
     private string $alteZone;
+    private ?\Platform\Recruiting\Models\RecDispoEvent $va = null;
 
     protected function setUp(): void
     {
@@ -41,9 +43,24 @@ class ZeitFrueheCheckinsTest extends ZeitTestCase
         return new FrueheCheckinsAngleichen($this->uhr(), new \Platform\Recruiting\Services\Zeit\RheingedeckZeitRegeln());
     }
 
+    /** Legt die Einbuchung $bezug fuer $person an (Schicht bis 22:00), falls es sie noch nicht gibt. */
+    private function einbuchung(int $person, int $bezug, string $datum = '2026-10-01', string $von = '14:00'): void
+    {
+        if (\Platform\Recruiting\Models\RecDispoAssignment::query()->whereKey($bezug)->exists()) {
+            return;
+        }
+        $this->va ??= $this->event();
+        Capsule::table('rec_dispo_assignments')->insert([
+            'id' => $bezug, 'uuid' => 'fz-' . $bezug, 'ds_ref' => 'DS-F' . $bezug, 'rec_dispo_event_id' => $this->va->id, 'pnr_raw' => 'RG' . $person,
+            'rec_employee_id' => $person, 'datum' => $datum, 'von' => $von, 'bis' => '22:00',
+            'created_at' => now(), 'updated_at' => now(),
+        ]);
+    }
+
     /** Stempelt Person $person an Einbuchung $bezug um $ortszeit (selbst). */
     private function stemple(int $person, int $bezug, string $ortszeit, string $art = Stempeluhr::ART_SELBST): ZeitEintrag
     {
+        $this->einbuchung($person, $bezug);
         Carbon::setTestNow(Carbon::parse($ortszeit, 'Europe/Berlin'));
         $this->assertSame('ok', $this->uhr()->kommen($this->bezug($person, $bezug), $this->akteur('rec_employee', $person, 'Max Muster'), $art));
 
@@ -81,9 +98,12 @@ class ZeitFrueheCheckinsTest extends ZeitTestCase
 
         $b = $this->dienst()->laufe('2026-10-01', null, true);
 
-        $this->assertCount(2, $b['geaendert']);
+        // Pruef-Lauf 20.12.: „Jetzt einchecken“ des Teamleiters war bisher der Weg, jemanden bewusst frueher
+        // einzuchecken (kein Zeitfenster) — das bleibt stehen und wird genannt, ein Mensch sieht es an.
+        $this->assertCount(1, $b['geaendert']);
         $this->assertSame('2026-10-01 12:00:00', $this->kommen($frueh->id));
-        $this->assertSame('2026-10-01 12:00:00', $this->kommen($auchFrueh->id), 'auch vom Teamleiter per Knopf eingecheckt');
+        $this->assertSame('2026-10-01 11:30:00', $this->kommen($auchFrueh->id), 'vom Teamleiter per Knopf eingecheckt: bleibt');
+        $this->assertSame([['eintrag' => (int) $auchFrueh->id, 'einbuchung' => 4, 'akte' => 904, 'grund' => 'teamleiter']], $b['uebersprungen']);
         $this->assertSame('2026-10-01 12:30:00', $this->kommen($spaet->id));
 
         $v = ZeitVerlauf::query()->where('rec_zeit_eintrag_id', $frueh->id)->orderByDesc('id')->firstOrFail();
@@ -165,6 +185,7 @@ class ZeitFrueheCheckinsTest extends ZeitTestCase
     public function test_schichtbeginn_ausserhalb_der_viertelstunde_wird_nicht_gerundet_sondern_genannt(): void
     {
         Carbon::setTestNow(Carbon::parse('2026-10-01 13:45', 'Europe/Berlin'));
+        $this->einbuchung(901, 1, '2026-10-01', '14:10');
         $b = $this->bezug(901, 1, '2026-10-01 14:10');
         $this->uhr()->kommen($b, $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST);
         $e = ZeitEintrag::query()->firstOrFail();
@@ -180,6 +201,7 @@ class ZeitFrueheCheckinsTest extends ZeitTestCase
     {
         $heute = $this->stemple(901, 1, '2026-10-01 13:45');
         Carbon::setTestNow(Carbon::parse('2026-10-02 13:45', 'Europe/Berlin'));
+        $this->einbuchung(902, 2, '2026-10-02');
         $this->uhr()->kommen($this->bezug(902, 2, '2026-10-02 14:00', '2026-10-02 22:00'), $this->akteur('rec_employee', 902, 'Max Muster'), Stempeluhr::ART_SELBST);
         $morgen = ZeitEintrag::query()->where('person_id', 902)->firstOrFail();
 
@@ -190,6 +212,31 @@ class ZeitFrueheCheckinsTest extends ZeitTestCase
         $this->assertCount(1, $b['geaendert']);
         $this->assertSame('2026-10-01 12:00:00', $this->kommen($heute->id));
         $this->assertSame('2026-10-02 11:45:00', $this->kommen($morgen->id), 'anderer Tag bleibt');
+    }
+
+    /** Pruef-Lauf 20.12.: massgeblich ist der Schichtbeginn von HEUTE an der Einbuchung, nicht der vom Stempel. */
+    public function test_nach_dem_checkin_verschobene_schicht_bleibt_stehen_und_wird_genannt(): void
+    {
+        $e = $this->stemple(901, 1, '2026-10-01 13:45');
+        Capsule::table('rec_dispo_assignments')->where('id', 1)->update(['von' => '13:00']);
+
+        foreach ([false, true] as $schreiben) {
+            $b = $this->dienst()->laufe('2026-10-01', null, $schreiben);
+            $this->assertSame([], $b['geaendert']);
+            $this->assertSame('schicht_verschoben', $b['uebersprungen'][0]['grund']);
+        }
+        $this->assertSame('2026-10-01 11:45:00', $this->kommen($e->id));
+    }
+
+    public function test_ohne_einbuchung_bleibt_die_zeit_stehen(): void
+    {
+        $e = $this->stemple(901, 1, '2026-10-01 13:45');
+        Capsule::table('rec_dispo_assignments')->where('id', 1)->delete();
+
+        $b = $this->dienst()->laufe('2026-10-01', null, true);
+        $this->assertSame([], $b['geaendert']);
+        $this->assertSame('einbuchung_fehlt', $b['uebersprungen'][0]['grund']);
+        $this->assertSame('2026-10-01 11:45:00', $this->kommen($e->id));
     }
 
     /** @return array{0: int, 1: string} */

@@ -27,6 +27,9 @@ class ZeitFrueheCheckins extends Command
 
     private const GRUENDE = [
         'von_hand' => 'von Hand gesetzt, bleibt',
+        'teamleiter' => 'von Teamleiter oder Disposition eingecheckt, bleibt (bitte ansehen)',
+        'einbuchung_fehlt' => 'Einbuchung gibt es nicht mehr oder sie gehoert jemand anderem, bleibt',
+        'schicht_verschoben' => 'Schicht wurde nach dem Check-in verschoben, bleibt (bitte ansehen)',
         'gesperrt' => 'als erledigt gesperrt, bleibt (erst wieder oeffnen)',
         'an_zas' => 'schon an ZAS uebergeben, bleibt',
         'ende_vor_beginn' => 'Ende liegt vor dem Schichtbeginn, bleibt (bitte ansehen)',

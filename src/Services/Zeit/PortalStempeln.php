@@ -469,8 +469,9 @@ class PortalStempeln
                 && $this->regeln->kommenGespeichert($beginn, $tipp->subSecond())->getTimestamp() !== $soll) {
                 return null;
             }
-            // Auf den Schichtbeginn gehoben (nicht bloss aufgerundet): nur dann der Zusatz.
-            $gehoben = $beginn !== null && $beginn->getTimestamp() === $soll && $this->regeln->runde($tipp->subSecond())->getTimestamp() < $soll;
+            // Vor Schichtbeginn getippt und die Zeit steht auf dem Schichtbeginn: dann der Zusatz (auch wenn der
+            // Tipp ohnehin dorthin gerundet haette — 16:55 bei 17:00).
+            $gehoben = $beginn !== null && $beginn->getTimestamp() === $soll && $tipp->subSecond()->getTimestamp() < $soll;
 
             return ['uhrzeit' => ZeitAnzeige::uhrzeit($v->created_at), 'ab' => $gehoben ? ZeitAnzeige::uhrzeit($e->kommen_at) : null];
         } catch (\Throwable) {

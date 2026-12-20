@@ -306,6 +306,22 @@ class PortalShellStempelnTest extends ZeitTestCase
         $this->assertStringNotContainsString('zählt ab', $nachHtml);
     }
 
+    /** Pruef-Lauf 20.12.: auch 13:55 (rundet ohnehin auf 14:00) liegt vor dem Beginn — der Hinweis steht da. */
+    public function test_kurz_vor_schichtbeginn_eingecheckt_zeigt_den_hinweis_ebenfalls(): void
+    {
+        $ma = $this->ma();
+        $id = $this->einsatz();
+        TestPortalSitzung::oeffne(901);
+        Container::getInstance()->instance(\Platform\Recruiting\Zeit\ZeitRegeln::class, new \Platform\Recruiting\Services\Zeit\RheingedeckZeitRegeln());
+        Carbon::setTestNow(Carbon::parse('2026-10-01 13:55', 'Europe/Berlin'));
+        $this->shell($ma)->stempelKommen($id);
+
+        $zeile = Container::getInstance()->make(\Platform\Recruiting\Services\Zeit\PortalStempeln::class)->zeilen($ma, now())[0];
+        $this->assertSame('14:00', $zeile['kommen']);
+        $this->assertSame('13:55', $zeile['kommen_echt']);
+        $this->assertSame('14:00', $zeile['kommen_ab']);
+    }
+
     /** Nach Schichtbeginn eingecheckt: wie bisher die echte Uhrzeit, gespeichert gerundet, kein Hinweis. */
     public function test_nach_schichtbeginn_eingecheckt_bleibt_gerundet_ohne_hinweis(): void
     {

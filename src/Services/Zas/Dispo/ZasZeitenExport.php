@@ -372,6 +372,8 @@ class ZasZeitenExport
         $zeilen = \Illuminate\Support\Facades\DB::table('rec_zeit_verlauf')
             ->whereIn('rec_zeit_eintrag_id', $ids)
             ->whereIn('feld', self::ZEITFELDER)
+            // Das System bucht keine Zeit: ein Angleich (FrueheCheckinsAngleichen) aendert nicht, wer erfasst hat.
+            ->where('akteur_typ', '!=', 'system')
             ->orderBy('id')
             ->get(['rec_zeit_eintrag_id', 'akteur_typ', 'akteur_id', 'akteur_name']);
         foreach ($zeilen as $z) {

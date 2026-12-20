@@ -3,6 +3,7 @@
 namespace Platform\Recruiting\Services\Zeit;
 
 use Carbon\CarbonImmutable;
+use Platform\Recruiting\Models\RecDispoAssignment;
 use Platform\Recruiting\Zeit\Stempeluhr;
 use Platform\Recruiting\Zeit\ZeitAkteur;
 use Platform\Recruiting\Zeit\ZeitBezug;
@@ -16,9 +17,11 @@ use Platform\Recruiting\Zeit\ZeitVerlauf;
  * Regel selbst (ZeitRegeln::kommenGespeichert) — das hier ist nur fuer Zeiten von vorher.
  *
  * Geschrieben wird ueber die Stempeluhr als Korrektur: alt, neu, „System“ und der Grund stehen im Verlauf.
- * Nicht angefasst und genannt werden: von Hand gesetzte Zeiten (jemand hat bewusst vorgezogen), gesperrte
- * („erledigt“), schon an ZAS uebergebene, ein Ende vor dem Schichtbeginn und ein Schichtbeginn ausserhalb der
- * Rundung (die Korrektur wuerde ihn runden).
+ * Angeglichen wird nur, was der Mitarbeiter SELBST gestempelt hat. Nicht angefasst und genannt werden: von Hand
+ * gesetzte Zeiten und „Jetzt einchecken“ durch Teamleiter/Disposition (das war bisher der Weg, jemanden bewusst
+ * frueher einzuchecken), gesperrte („erledigt“), schon an ZAS uebergebene, ein Ende vor dem Schichtbeginn, ein
+ * Schichtbeginn ausserhalb der Rundung (die Korrektur wuerde ihn runden) und Schichten, die nach dem Check-in
+ * verschoben wurden oder deren Einbuchung es nicht mehr gibt (massgeblich ist der Plan von heute).
  */
 final class FrueheCheckinsAngleichen
 {
@@ -110,8 +113,20 @@ final class FrueheCheckinsAngleichen
             ->where('feld', 'kommen_at')
             ->orderByDesc('id')
             ->first();
-        if ($letzte === null || !in_array($letzte->art, [Stempeluhr::ART_SELBST, Stempeluhr::ART_STELLVERTRETEND], true)) {
+        if ($letzte !== null && $letzte->art === Stempeluhr::ART_STELLVERTRETEND) {
+            return 'teamleiter';
+        }
+        if ($letzte === null || $letzte->art !== Stempeluhr::ART_SELBST) {
             return 'von_hand';
+        }
+        // Massgeblich ist der Schichtbeginn von heute an der Einbuchung; am Eintrag steht der vom letzten Schreiben.
+        $a = RecDispoAssignment::query()->whereKey((int) $e->bezug_id)->first();
+        $heute = $a === null ? null : DispoZeitBezug::fuer($a);
+        if ($heute === null || $heute->personId !== (int) $e->person_id) {
+            return 'einbuchung_fehlt';
+        }
+        if ($heute->sollVon === null || $heute->sollVon->getTimestamp() !== $e->soll_von_at->getTimestamp()) {
+            return 'schicht_verschoben';
         }
         if ($e->gehen_at !== null && $e->gehen_at->lt($e->soll_von_at)) {
             return 'ende_vor_beginn';

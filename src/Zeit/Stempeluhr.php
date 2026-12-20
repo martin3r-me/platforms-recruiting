@@ -103,13 +103,17 @@ class Stempeluhr
             if ($e->gehen_at !== null) {
                 return 'schon';
             }
-            if ($zeit->lt($e->kommen_at)) {
+            // Vor Schichtbeginn ein- und wieder ausgecheckt: das Kommen steht auf dem Schichtbeginn (Regeln), der Tipp
+            // zum Gehen liegt davor. Das ist kein Fehler — es zaehlen null Minuten. Nur wenn das Kommen zuletzt ein
+            // Stempel war (der Tipp liegt dann sicher in der Vergangenheit); ein von Hand gesetztes Kommen bleibt geschuetzt.
+            $vorKommen = $zeit->lt($e->kommen_at);
+            if ($vorKommen && !$this->kommenIstStempel($e)) {
                 return 'ungueltig';
             }
             // Gespeichert wird gerundet. Rundet das Gehen VOR ein (nicht gerundetes, aelteres oder von Hand
             // gesetztes) Kommen, gilt das Kommen: nie ein Gehen vor dem Kommen, nie eine Ablehnung deswegen.
             $gerundet = $this->gerundet($zeit);
-            if ($gerundet->lt($e->kommen_at)) {
+            if ($vorKommen || $gerundet->lt($e->kommen_at)) {
                 $gerundet = Carbon::instance($e->kommen_at)->setTimezone(date_default_timezone_get());
             }
 
@@ -319,6 +323,18 @@ class Stempeluhr
 
             return 'ok';
         });
+    }
+
+    /** Die letzte Verlaufszeile zum Kommen ist ein Stempel (selbst oder stellvertretend), keine Korrektur. */
+    private function kommenIstStempel(ZeitEintrag $e): bool
+    {
+        $art = ZeitVerlauf::query()
+            ->where('rec_zeit_eintrag_id', $e->getKey())
+            ->where('feld', 'kommen_at')
+            ->orderByDesc('id')
+            ->value('art');
+
+        return $art === self::ART_SELBST || $art === self::ART_STELLVERTRETEND;
     }
 
     private function pruefeArt(string $art): void

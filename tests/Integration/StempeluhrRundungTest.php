@@ -119,6 +119,36 @@ class StempeluhrRundungTest extends ZeitTestCase
         $this->assertSame('Aufbau ab 13:30', $v->grund);
     }
 
+    /**
+     * Pruef-Lauf 20.12.: vor Schichtbeginn ein- und gleich wieder ausgecheckt. Das Kommen steht auf dem
+     * Schichtbeginn, der Tipp zum Gehen liegt davor — das wird nicht abgelehnt, es zaehlen null Minuten.
+     */
+    public function test_auschecken_vor_schichtbeginn_nach_fruehem_einchecken_ergibt_null_minuten(): void
+    {
+        $uhr = $this->uhr();
+        $this->jetzt('2026-10-01 13:40:00');
+        $uhr->kommen($this->bezug(), $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST);
+
+        $this->jetzt('2026-10-01 13:50:00');
+        $this->assertSame('ok', $uhr->gehen($this->bezug(), $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST));
+        $e = $this->eintrag();
+        $this->assertSame('2026-10-01 12:00:00', $e->kommen_at->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-10-01 12:00:00', $e->gehen_at->format('Y-m-d H:i:s'));
+    }
+
+    /** Ein von Hand in die Zukunft gesetztes Kommen bleibt geschuetzt: Gehen davor ist ungueltig. */
+    public function test_gehen_vor_einem_von_hand_gesetzten_kommen_bleibt_ungueltig(): void
+    {
+        $uhr = $this->uhr();
+        $this->jetzt('2026-10-01 13:40:00');
+        $uhr->kommen($this->bezug(), $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST);
+        $this->assertSame('ok', $uhr->korrigieren($this->bezug(), $this->akteur('user', 5, 'Tina Teamleiterin'), ['kommen_at' => '2026-10-01 13:00:00'], 'kommt später'));
+
+        $this->jetzt('2026-10-01 13:50:00');
+        $this->assertSame('ungueltig', $uhr->gehen($this->bezug(), $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST));
+        $this->assertNull($this->eintrag()->gehen_at);
+    }
+
     public function test_ohne_schichtbeginn_wird_stellvertretend_nur_gerundet(): void
     {
         $this->jetzt('2026-10-01 13:40:00');

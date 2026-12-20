@@ -255,6 +255,23 @@ class ZasZeitenExportTest extends ZeitTestCase
         $this->assertSame('', $z['RG5']['erfasstvon'], 'Name passt zu niemandem an der VA');
     }
 
+    /**
+     * 20.12.2026: Setzt das System einen fruehen Check-in auf den Schichtbeginn, bleibt „erfasstvon“, wer
+     * gestempelt hat — die Datei an ZAS aendert sich dadurch nicht.
+     */
+    public function test_erfasstvon_bleibt_nach_einer_system_korrektur(): void
+    {
+        $va = $this->va();
+        $selbst = $this->assignment($va, ['rec_employee_id' => $this->ma(1, 'RG1')]);
+        $id = $this->eintrag($selbst);
+        Capsule::table('rec_zeit_verlauf')->insert([
+            'rec_zeit_eintrag_id' => $id, 'feld' => 'kommen_at', 'alt' => 'x', 'neu' => 'y', 'art' => 'korrektur',
+            'akteur_typ' => 'system', 'akteur_id' => null, 'akteur_name' => 'System', 'grund' => 'Angleich', 'created_at' => now(),
+        ]);
+
+        $this->assertSame('RG1', $this->export()->ermitteln()[0]['erfasstvon']);
+    }
+
     public function test_waesche_spalten_abzug_und_fehlende_teile(): void
     {
         $va = $this->va();
