@@ -121,6 +121,11 @@ class ZeitFrueheCheckinsTest extends ZeitTestCase
         $this->uhr()->gehen($this->bezug(901, 1), $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST);
         $this->uhr()->sperren($e, $this->akteur(), 'erledigt');
 
+        // Schon der Probelauf nennt sie als „bleibt“, nicht als „würde geändert“.
+        $probe = $this->dienst()->laufe('2026-10-01', null, false);
+        $this->assertSame([], $probe['geaendert']);
+        $this->assertSame('gesperrt', $probe['uebersprungen'][0]['grund']);
+
         $b = $this->dienst()->laufe('2026-10-01', null, true);
 
         $this->assertSame([], $b['geaendert']);
@@ -145,6 +150,10 @@ class ZeitFrueheCheckinsTest extends ZeitTestCase
         $e = $this->stemple(901, 1, '2026-10-01 13:35');
         Carbon::setTestNow(Carbon::parse('2026-10-01 13:50', 'Europe/Berlin'));
         $this->uhr()->gehen($this->bezug(901, 1), $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST);
+
+        $probe = $this->dienst()->laufe('2026-10-01', null, false);
+        $this->assertSame([], $probe['geaendert']);
+        $this->assertSame('ende_vor_beginn', $probe['uebersprungen'][0]['grund']);
 
         $b = $this->dienst()->laufe('2026-10-01', null, true);
 
