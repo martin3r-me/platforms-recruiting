@@ -336,6 +336,16 @@ class PortalShellStempelnTest extends ZeitTestCase
         $this->assertSame('14:30', $zeile['kommen']);
         $this->assertSame('14:37', $zeile['kommen_echt']);
         $this->assertNull($zeile['kommen_ab']);
+
+        // Gegenprobe 20.12.: nach Schichtbeginn AUFgerundet (14:53 -> 15:00) ist kein „zählt ab Schichtbeginn“.
+        ZeitEintrag::query()->delete();
+        \Platform\Recruiting\Zeit\ZeitVerlauf::query()->delete();
+        Carbon::setTestNow(Carbon::parse('2026-10-01 14:53', 'Europe/Berlin'));
+        $this->shell($ma)->stempelKommen($id);
+        $auf = Container::getInstance()->make(\Platform\Recruiting\Services\Zeit\PortalStempeln::class)->zeilen($ma, now())[0];
+        $this->assertSame('15:00', $auf['kommen']);
+        $this->assertSame('14:53', $auf['kommen_echt']);
+        $this->assertNull($auf['kommen_ab']);
         $html = $this->kachel(['stempelZeilen' => [$zeile], 'stempelMeldung' => null, 'duzen' => true]);
         $this->assertStringContainsString('Eingecheckt um 14:37', $html);
         $this->assertStringNotContainsString('zählt ab', $html);

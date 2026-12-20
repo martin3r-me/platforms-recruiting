@@ -239,6 +239,18 @@ class ZeitFrueheCheckinsTest extends ZeitTestCase
         $this->assertSame('2026-10-01 11:45:00', $this->kommen($e->id));
     }
 
+    /** Gegenprobe 20.12.: die Zeile gehoert inzwischen jemand anderem (Personenwechsel in ZAS). */
+    public function test_einbuchung_gehoert_inzwischen_jemand_anderem(): void
+    {
+        $e = $this->stemple(901, 1, '2026-10-01 13:45');
+        Capsule::table('rec_dispo_assignments')->where('id', 1)->update(['rec_employee_id' => 955]);
+
+        $b = $this->dienst()->laufe('2026-10-01', null, true);
+        $this->assertSame([], $b['geaendert']);
+        $this->assertSame('einbuchung_fehlt', $b['uebersprungen'][0]['grund']);
+        $this->assertSame('2026-10-01 11:45:00', $this->kommen($e->id));
+    }
+
     /** @return array{0: int, 1: string} */
     private function befehl(array $options): array
     {
@@ -256,11 +268,14 @@ class ZeitFrueheCheckinsTest extends ZeitTestCase
         $hand = $this->stemple(902, 2, '2026-10-01 14:00');
         $this->uhr()->korrigieren($this->bezug(902, 2), $this->akteur('user', 5, 'Tina Teamleiterin'), ['kommen_at' => '2026-10-01 11:30:00'], 'Aufbau');
 
+        $this->stemple(903, 3, '2026-10-01 13:10', Stempeluhr::ART_STELLVERTRETEND);
+
         [$code, $aus] = $this->befehl(['--tag' => '2026-10-01']);
         $this->assertSame(0, $code);
         $this->assertStringContainsString('Einbuchung 1 (Akte 901): 13:45 -> 14:00', $aus);
         $this->assertStringContainsString('Einbuchung 2 (Akte 902): von Hand gesetzt, bleibt', $aus);
-        $this->assertStringContainsString('1 Check-in(s) vor Schichtbeginn wuerden auf den Schichtbeginn gesetzt, 1 nicht angefasst.', $aus);
+        $this->assertStringContainsString('Einbuchung 3 (Akte 903): von Teamleiter oder Disposition eingecheckt, bleibt (bitte ansehen)', $aus);
+        $this->assertStringContainsString('1 Check-in(s) vor Schichtbeginn wuerden auf den Schichtbeginn gesetzt, 2 nicht angefasst.', $aus);
         $this->assertStringContainsString('Probelauf — nichts geschrieben.', $aus);
         $this->assertStringNotContainsString('Muster', $aus);
         $this->assertStringNotContainsString('Tina', $aus);
@@ -268,7 +283,7 @@ class ZeitFrueheCheckinsTest extends ZeitTestCase
 
         [$code, $aus] = $this->befehl(['--tag' => '2026-10-01', '--ausfuehren' => true]);
         $this->assertSame(0, $code);
-        $this->assertStringContainsString('1 Check-in(s) vor Schichtbeginn auf den Schichtbeginn gesetzt, 1 nicht angefasst.', $aus);
+        $this->assertStringContainsString('1 Check-in(s) vor Schichtbeginn auf den Schichtbeginn gesetzt, 2 nicht angefasst.', $aus);
         $this->assertStringContainsString('Ausgefuehrt.', $aus);
         $this->assertSame('2026-10-01 12:00:00', $this->kommen($frueh->id));
         $this->assertSame('2026-10-01 11:30:00', $this->kommen($hand->id));

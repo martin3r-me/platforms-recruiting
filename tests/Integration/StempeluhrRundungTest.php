@@ -136,6 +136,31 @@ class StempeluhrRundungTest extends ZeitTestCase
         $this->assertSame('2026-10-01 12:00:00', $e->gehen_at->format('Y-m-d H:i:s'));
     }
 
+    /** Gegenprobe 20.12.: auch bei krummem Beginn (14:10) und einem Tipp, der dahinter runden wuerde (14:08 -> 14:15). */
+    public function test_auschecken_vor_krummem_schichtbeginn_ergibt_null_minuten(): void
+    {
+        $uhr = $this->uhr();
+        $b = $this->bezug(901, 1, '2026-10-01 14:10');
+        $this->jetzt('2026-10-01 13:50:00');
+        $uhr->kommen($b, $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST);
+        $this->jetzt('2026-10-01 14:08:00');
+        $this->assertSame('ok', $uhr->gehen($b, $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST));
+        $e = $this->eintrag();
+        $this->assertSame('2026-10-01 12:10:00', $e->kommen_at->format('Y-m-d H:i:s'));
+        $this->assertSame('2026-10-01 12:10:00', $e->gehen_at->format('Y-m-d H:i:s'));
+    }
+
+    /** Gegenprobe 20.12.: gilt auch, wenn der Teamleiter per Knopf eingecheckt hat. */
+    public function test_auschecken_vor_schichtbeginn_nach_einchecken_durch_den_teamleiter(): void
+    {
+        $uhr = $this->uhr();
+        $this->jetzt('2026-10-01 13:40:00');
+        $uhr->kommen($this->bezug(), $this->akteur('user', 5, 'Tina Teamleiterin'), Stempeluhr::ART_STELLVERTRETEND);
+        $this->jetzt('2026-10-01 13:50:00');
+        $this->assertSame('ok', $uhr->gehen($this->bezug(), $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST));
+        $this->assertSame('2026-10-01 12:00:00', $this->eintrag()->gehen_at->format('Y-m-d H:i:s'));
+    }
+
     /** Ein von Hand in die Zukunft gesetztes Kommen bleibt geschuetzt: Gehen davor ist ungueltig. */
     public function test_gehen_vor_einem_von_hand_gesetzten_kommen_bleibt_ungueltig(): void
     {
