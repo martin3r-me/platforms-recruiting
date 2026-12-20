@@ -277,14 +277,18 @@ class PortalShellStempelnTest extends ZeitTestCase
         // Vor Schichtbeginn (14:00) eingecheckt: gespeichert und gerechnet wird der Schichtbeginn (Markus 20.12.2026).
         $this->assertSame('14:00', $zeile['kommen'], 'gespeichert und gerechnet: der Schichtbeginn');
         $this->assertSame('13:37', $zeile['kommen_echt'], 'angezeigt: die Uhrzeit des Tipps');
-        $this->assertSame('14:00', $zeile['kommen_ab'], 'und ab wann die Zeit zählt');
+        $this->assertArrayNotHasKey('kommen_ab', $zeile, 'kein Hinweis auf den Schichtbeginn (Sebastian 20.12.2026)');
         $this->assertSame('14:00', \Platform\Recruiting\Services\Zeit\ZeitAnzeige::uhrzeit(ZeitEintrag::query()->first()->kommen_at));
 
         $html = $this->kachel(['stempelZeilen' => [$zeile], 'stempelMeldung' => null, 'duzen' => true]);
         $this->assertStringContainsString('Eingecheckt um 13:37', $html);
-        $this->assertStringContainsString('Deine Zeit zählt ab 14:00 Uhr (Schichtbeginn).', $html);
-        $this->assertStringContainsString('Ihre Zeit zählt ab 14:00 Uhr (Schichtbeginn).', $this->kachel(['stempelZeilen' => [$zeile], 'stempelMeldung' => null, 'duzen' => false]));
-        $this->assertStringContainsString('Deine Zeit zählt ab 14:00 Uhr (Schichtbeginn).', $this->einsatzBlock($zeile));
+        // Sebastian 20.12.2026: kein Zusatz „Zeit zählt ab …“ — auch nicht, wenn die Vorlage so eine Angabe bekäme.
+        $mit = $zeile + ['kommen_ab' => '14:00'];
+        foreach ([$html, $this->kachel(['stempelZeilen' => [$mit], 'stempelMeldung' => null, 'duzen' => false]), $this->einsatzBlock($mit)] as $seite) {
+            $this->assertStringNotContainsString('zählt ab', $seite);
+            $this->assertStringNotContainsString('Schichtbeginn', $seite);
+        }
+        $this->assertStringContainsString('Eingecheckt um 13:37', $this->einsatzBlock($zeile));
         $this->assertStringContainsString('wire:confirm="Jetzt auschecken? Danach kannst du dich für diesen Einsatz nicht wieder einchecken."', $html);
         $sie = $this->kachel(['stempelZeilen' => [$zeile], 'stempelMeldung' => null, 'duzen' => false]);
         $this->assertStringContainsString('Danach können Sie sich für diesen Einsatz nicht wieder einchecken.', $sie);
@@ -300,14 +304,13 @@ class PortalShellStempelnTest extends ZeitTestCase
         $nach = $dienst->zeilen($ma, now())[0];
         $this->assertSame('14:00', $nach['kommen']);
         $this->assertNull($nach['kommen_echt']);
-        $this->assertNull($nach['kommen_ab'], 'von Hand gesetzt: kein Hinweis auf den Schichtbeginn');
         $nachHtml = $this->kachel(['stempelZeilen' => [$nach], 'stempelMeldung' => null, 'duzen' => true]);
         $this->assertStringContainsString('Eingecheckt um 14:00', $nachHtml);
         $this->assertStringNotContainsString('zählt ab', $nachHtml);
     }
 
-    /** Pruef-Lauf 20.12.: auch 13:55 (rundet ohnehin auf 14:00) liegt vor dem Beginn — der Hinweis steht da. */
-    public function test_kurz_vor_schichtbeginn_eingecheckt_zeigt_den_hinweis_ebenfalls(): void
+    /** 13:55 (rundet ohnehin auf 14:00): gespeichert der Beginn, angezeigt die echte Uhrzeit. */
+    public function test_kurz_vor_schichtbeginn_eingecheckt_zeigt_die_echte_uhrzeit(): void
     {
         $ma = $this->ma();
         $id = $this->einsatz();
@@ -319,11 +322,10 @@ class PortalShellStempelnTest extends ZeitTestCase
         $zeile = Container::getInstance()->make(\Platform\Recruiting\Services\Zeit\PortalStempeln::class)->zeilen($ma, now())[0];
         $this->assertSame('14:00', $zeile['kommen']);
         $this->assertSame('13:55', $zeile['kommen_echt']);
-        $this->assertSame('14:00', $zeile['kommen_ab']);
     }
 
-    /** Nach Schichtbeginn eingecheckt: wie bisher die echte Uhrzeit, gespeichert gerundet, kein Hinweis. */
-    public function test_nach_schichtbeginn_eingecheckt_bleibt_gerundet_ohne_hinweis(): void
+    /** Nach Schichtbeginn eingecheckt: wie bisher die echte Uhrzeit, gespeichert gerundet. */
+    public function test_nach_schichtbeginn_eingecheckt_bleibt_gerundet(): void
     {
         $ma = $this->ma();
         $id = $this->einsatz();
@@ -335,9 +337,8 @@ class PortalShellStempelnTest extends ZeitTestCase
         $zeile = Container::getInstance()->make(\Platform\Recruiting\Services\Zeit\PortalStempeln::class)->zeilen($ma, now())[0];
         $this->assertSame('14:30', $zeile['kommen']);
         $this->assertSame('14:37', $zeile['kommen_echt']);
-        $this->assertNull($zeile['kommen_ab']);
 
-        // Gegenprobe 20.12.: nach Schichtbeginn AUFgerundet (14:53 -> 15:00) ist kein „zählt ab Schichtbeginn“.
+        // Nach Schichtbeginn aufgerundet (14:53 -> 15:00): weiter die echte Uhrzeit.
         ZeitEintrag::query()->delete();
         \Platform\Recruiting\Zeit\ZeitVerlauf::query()->delete();
         Carbon::setTestNow(Carbon::parse('2026-10-01 14:53', 'Europe/Berlin'));
@@ -345,7 +346,6 @@ class PortalShellStempelnTest extends ZeitTestCase
         $auf = Container::getInstance()->make(\Platform\Recruiting\Services\Zeit\PortalStempeln::class)->zeilen($ma, now())[0];
         $this->assertSame('15:00', $auf['kommen']);
         $this->assertSame('14:53', $auf['kommen_echt']);
-        $this->assertNull($auf['kommen_ab']);
         $html = $this->kachel(['stempelZeilen' => [$zeile], 'stempelMeldung' => null, 'duzen' => true]);
         $this->assertStringContainsString('Eingecheckt um 14:37', $html);
         $this->assertStringNotContainsString('zählt ab', $html);
@@ -378,7 +378,6 @@ class PortalShellStempelnTest extends ZeitTestCase
             'art' => 'korrektur', 'akteur_typ' => 'user', 'akteur_id' => 1, 'akteur_name' => 'Büro', 'grund' => 'Test',
         ]);
         $this->assertNull($dienst->zeilen($ma, now())[0]['kommen_echt']);
-        $this->assertNull($dienst->zeilen($ma, now())[0]['kommen_ab']);
     }
 
     /** Der Block in der Einsatz-Karte, ohne View-Fabrik gerendert (reine Variablen-Vorlage). */
