@@ -1206,7 +1206,8 @@ class Show extends Component
         $out = [];
         foreach (self::ZEITEN_FILTER as $prop => $feld) {
             $out[$feld] = self::nurText($this->{$prop});
-            $out[$feld . '_nicht'] = $out[$feld] !== [] && (bool) $this->{$prop . 'Nicht'};
+            // Der Umschalter gilt auch schon ohne Haken (die Vorlage zeigt ihn so); gefiltert wird erst mit Werten.
+            $out[$feld . '_nicht'] = (bool) $this->{$prop . 'Nicht'};
         }
         $out['abweichung'] = (bool) $this->ztAbweichung;
 

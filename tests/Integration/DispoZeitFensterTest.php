@@ -1368,6 +1368,8 @@ class DispoZeitFensterTest extends ZeitTestCase
             $this->assertStringContainsString("wire:click=\"\$set('" . $prop . "Nicht', false)\"", $html);
         }
         $this->assertStringContainsString('>ist nicht</button>', $html);
+        $markiert = '/data-nicht="1"[^>]*>ist nicht<\/button>/';
+        $this->assertSame(0, preg_match_all($markiert, $html), 'ohne Umschalten ist ueberall „ist“ gewaehlt');
         $this->assertStringContainsString('kein Start', $html);
         $this->assertStringContainsString("wire:click=\"\$set('ztAbweichung', true)\"", $html);
         $this->assertMatchesRegularExpression('/Weicht vom Plan ab\s*<span[^>]*>1<\/span>/', $html);
@@ -1379,7 +1381,14 @@ class DispoZeitFensterTest extends ZeitTestCase
         $c->ztStartNicht = true;
         $an = $this->zeitenTabelle($c);
         $this->assertStringContainsString("wire:click=\"\$set('ztAbweichung', false)\"", $an);
-        $this->assertMatchesRegularExpression('/data-nicht="1"[^>]*>ist nicht<\/button>/', $an);
+        $this->assertSame(1, preg_match_all($markiert, $an), 'nur am Start-Filter');
+
+        // Erst „ist nicht“ angeklickt, noch kein Wert angehakt: der Umschalter zeigt die Wahl schon, gefiltert wird noch nicht.
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztEndeNicht = true;
+        $this->assertCount(4, $c->filteredAssignments);
+        $this->assertSame([], $c->activeRowFilters);
+        $this->assertSame(1, preg_match_all($markiert, $this->zeitenTabelle($c)));
         $this->assertStringContainsString('Start ist nicht', $an, 'steht am Trichter als Hinweis');
     }
 
