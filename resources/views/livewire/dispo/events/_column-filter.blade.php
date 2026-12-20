@@ -39,7 +39,8 @@
             @endif
             <div class="max-h-64 overflow-y-auto px-1">
                 @foreach ($options as $opt)
-                    <label class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs font-normal normal-case tracking-normal text-gray-700 hover:bg-gray-50">
+                    {{-- Schluessel je Wert: die Werte aendern sich live (neuer Check-in), ein Haken darf dabei nicht verrutschen. --}}
+                    <label wire:key="cf-{{ $prop }}-{{ $opt['value'] }}" class="flex cursor-pointer items-center gap-2 rounded px-2 py-1.5 text-xs font-normal normal-case tracking-normal text-gray-700 hover:bg-gray-50">
                         <input type="checkbox" wire:model.live="{{ $prop }}" value="{{ $opt['value'] }}" class="rounded border-gray-300">
                         <span class="min-w-0 flex-1 truncate">{{ $opt['label'] }}</span>
                         <span class="shrink-0 tabular-nums text-gray-400">{{ $opt['count'] }}</span>

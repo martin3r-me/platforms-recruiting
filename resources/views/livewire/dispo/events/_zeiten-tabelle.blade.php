@@ -5,7 +5,10 @@
      Vertragsfrei: keine $this-Aufrufe. Erwartet
        $rows (Einbuchungen, schon gefiltert und sortiert), $zeilen (ID => DispoZeitenListe::zeile),
        $optionen (start/ende/pause => Auswahlwerte), $filter (Show::zeitenFilter), $abweichend (Zahl am Schnellfilter),
-       $ueberhang (ID => RecZeitUeberhang), $nachmeldung (ID => H:i), $rowSort, $rowSortDir, $leer (Text ohne Zeilen). --}}
+       $ueberhang (ID => RecZeitUeberhang), $nachmeldung (ID => H:i), $rowSort, $rowSortDir, $leer (Text ohne Zeilen),
+       $spalten (Filter der grossen Tabelle: days/taetigkeiten/stempel = Auswahlwerte, rowDays/rowTaetigkeiten/rowStempel = Auswahl).
+     „nichtProp“ wird JEDEM Filter ausdruecklich mitgegeben (null = ohne Umschalter): Blade reicht eingebundenen Teilen
+     alle Variablen des Aufrufers weiter. --}}
 @php
     $ztPfeil = fn ($c) => $rowSort === $c ? ($rowSortDir === 'desc' ? ' ▼' : ' ▲') : '';
     $ztZustand = ['offen' => 'fehlt noch', 'eingecheckt' => 'ist da', 'ausgecheckt' => 'ausgecheckt', 'erledigt' => 'erledigt'];
@@ -26,14 +29,14 @@
         <thead class="text-left text-gray-500">
             <tr>
                 <th class="px-4 py-2 font-medium"><button type="button" wire:click="sortRows('mitarbeiter')" class="hover:text-gray-800" title="Sortieren">Mitarbeiter{{ $ztPfeil('mitarbeiter') }}</button></th>
-                <th class="px-4 py-2 font-medium"><button type="button" wire:click="sortRows('taetigkeit')" class="hover:text-gray-800" title="Sortieren">Tätigkeit{{ $ztPfeil('taetigkeit') }}</button></th>
-                <th class="px-4 py-2 font-medium whitespace-nowrap"><button type="button" wire:click="sortRows('datum')" class="hover:text-gray-800" title="Sortieren">Datum{{ $ztPfeil('datum') }}</button></th>
+                <th class="px-4 py-2 font-medium"><button type="button" wire:click="sortRows('taetigkeit')" class="hover:text-gray-800" title="Sortieren">Tätigkeit{{ $ztPfeil('taetigkeit') }}</button>@include('recruiting::livewire.dispo.events._column-filter', ['label' => 'Tätigkeit', 'prop' => 'rowTaetigkeiten', 'options' => $spalten['taetigkeiten'], 'selected' => $spalten['rowTaetigkeiten'], 'nichtProp' => null, 'nicht' => false, 'align' => 'left'])</th>
+                <th class="px-4 py-2 font-medium whitespace-nowrap"><button type="button" wire:click="sortRows('datum')" class="hover:text-gray-800" title="Sortieren">Datum{{ $ztPfeil('datum') }}</button>@include('recruiting::livewire.dispo.events._column-filter', ['label' => 'Datum', 'prop' => 'rowDays', 'options' => $spalten['days'], 'selected' => $spalten['rowDays'], 'nichtProp' => null, 'nicht' => false, 'align' => 'left'])</th>
                 <th class="px-4 py-2 font-medium whitespace-nowrap"><button type="button" wire:click="sortRows('zeit')" class="hover:text-gray-800" title="Sortieren">Geplant{{ $ztPfeil('zeit') }}</button></th>
                 <th class="px-4 py-2 font-medium whitespace-nowrap"><button type="button" wire:click="sortRows('start')" class="hover:text-gray-800" title="Sortieren">Start{{ $ztPfeil('start') }}</button>@include('recruiting::livewire.dispo.events._column-filter', ['label' => 'Start', 'prop' => 'ztStart', 'options' => $optionen['start'], 'selected' => $filter['start'], 'nichtProp' => 'ztStartNicht', 'nicht' => $filter['start_nicht'], 'align' => 'left'])</th>
                 <th class="px-4 py-2 font-medium whitespace-nowrap"><button type="button" wire:click="sortRows('ende')" class="hover:text-gray-800" title="Sortieren">Ende{{ $ztPfeil('ende') }}</button>@include('recruiting::livewire.dispo.events._column-filter', ['label' => 'Ende', 'prop' => 'ztEnde', 'options' => $optionen['ende'], 'selected' => $filter['ende'], 'nichtProp' => 'ztEndeNicht', 'nicht' => $filter['ende_nicht'], 'align' => 'left'])</th>
                 <th class="px-4 py-2 font-medium whitespace-nowrap"><span>Pause</span>@include('recruiting::livewire.dispo.events._column-filter', ['label' => 'Pause', 'prop' => 'ztPause', 'options' => $optionen['pause'], 'selected' => $filter['pause'], 'nichtProp' => 'ztPauseNicht', 'nicht' => $filter['pause_nicht'], 'align' => 'right'])</th>
                 <th class="px-4 py-2 font-medium whitespace-nowrap" title="Anwesenheit abzüglich Pause">Stunden</th>
-                <th class="px-4 py-2 font-medium">Zustand</th>
+                <th class="px-4 py-2 font-medium whitespace-nowrap"><span>Zustand</span>@include('recruiting::livewire.dispo.events._column-filter', ['label' => 'Zustand', 'prop' => 'rowStempel', 'options' => $spalten['stempel'], 'selected' => $spalten['rowStempel'], 'nichtProp' => null, 'nicht' => false, 'align' => 'right'])</th>
             </tr>
         </thead>
         <tbody class="divide-y divide-gray-100">

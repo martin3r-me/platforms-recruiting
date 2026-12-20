@@ -1030,6 +1030,14 @@ class Show extends Component
      */
     public bool $zeitenAnsicht = false;
 
+    /**
+     * Stempel-Filter von vor dem Oeffnen der Zeiten-Ansicht. Der Eventzugang startet am Veranstaltungstag mit
+     * „fehlt noch“ — in der Zeiten-Ansicht staenden damit nur leere Zeilen (Prüf-Lauf 20.12.2026).
+     *
+     * @var list<string>
+     */
+    public array $rowStempelVorZeiten = [];
+
     /** @var list<string> erfasster Start H:i in Ortszeit, '' = kein Start */
     public array $ztStart = [];
     /** „ist nicht“ statt „ist“ fuer die angehakten Startzeiten */
@@ -1163,7 +1171,15 @@ class Show extends Component
             return;
         }
         $this->zeitenAnsicht = !$this->zeitenAnsicht;
-        if (!$this->zeitenAnsicht) {
+        if ($this->zeitenAnsicht) {
+            $this->rowStempelVorZeiten = self::nurText($this->rowStempel);
+            $this->rowStempel = [];
+        } else {
+            // Zurueck kommt der alte Stempel-Filter nur, wenn in der Ansicht kein anderer gewaehlt wurde.
+            if ($this->rowStempel === []) {
+                $this->rowStempel = self::nurText($this->rowStempelVorZeiten);
+            }
+            $this->rowStempelVorZeiten = [];
             $this->zeitenFilterLeeren();
             if (in_array($this->rowSort, ['start', 'ende'], true)) {
                 $this->rowSort = '';
@@ -1280,17 +1296,19 @@ class Show extends Component
         return $out;
     }
 
-    /** Zahl am Knopf „Weicht vom Plan ab“: im Ausschnitt aller anderen Filter, der Knopf selbst zaehlt nicht mit. */
+    /**
+     * Zahl am Knopf „Weicht vom Plan ab“: so viele Zeilen stehen nach dem Klick da — mit allen anderen Filtern,
+     * der Status-Auswahl und der Suche. Der Knopf selbst zaehlt nicht mit (eingeschaltet bleibt die Zahl stehen).
+     */
     #[Computed]
     public function zeitenAbweichend(): int
     {
         if (!$this->zeitenAn()) {
             return 0;
         }
-        $liste = app(\Platform\Recruiting\Services\Zeit\DispoZeitenListe::class);
-        $filter = ['abweichung' => true] + $this->zeitenFilter();
+        $zeilen = $this->zeitenZeilen;
 
-        return count(array_filter($this->zeitenAusschnitt(), fn (array $z) => $liste->passt($z, $filter)));
+        return $this->filteredAssignments->filter(fn ($a) => ($zeilen[(int) $a->id]['abweichung'] ?? []) !== [])->count();
     }
 
     /**
@@ -1383,7 +1401,8 @@ class Show extends Component
                 $thr = $cid !== null ? ($this->threadsByEmployee[$cid] ?? null) : null;
                 return ($thr === null ? 2 : (!empty($thr['is_unread']) ? 0 : 1)) . '|' . $a->datum->format('Y-m-d') . $a->von;
             }, SORT_REGULAR, $desc),
-            // Zeiten-Ansicht: nach dem erfassten Zeitpunkt (nicht der Uhrzeit — Nachtschichten), ohne Stempel zuletzt.
+            // Zeiten-Ansicht: nach dem erfassten Zeitpunkt (nicht der Uhrzeit — Nachtschichten); ohne Stempel
+            // aufsteigend zuletzt, absteigend zuerst.
             'start', 'ende' => $this->zeitenAn()
                 ? $rows->sortBy(function ($a) {
                     $e = $this->zeitEintraege[(int) $a->id] ?? null;

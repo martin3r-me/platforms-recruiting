@@ -1262,6 +1262,20 @@ class DispoZeitFensterTest extends ZeitTestCase
         $this->assertSame(0, $c->zeitenAbweichend, 'die zu spaete Zeile ist schon weggefiltert');
 
         $this->assertSame(0, $this->dispoComponent((int) $event->id)->zeitenAbweichend, 'ohne Ansicht keine Zahl');
+
+        // Prüf-Lauf 20.12.: auch Suche und Status-Auswahl zaehlen — die Zahl ist das, was nach dem Klick dasteht.
+        $this->mensch(901, 'Anna', 'Beispiel');
+        $this->mensch(902, 'Bert', 'Spaet');
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->rowSearch = 'Beispiel';
+        $this->assertSame(0, $c->zeitenAbweichend);
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->rowSearch = 'Spaet';
+        $this->assertSame(1, $c->zeitenAbweichend);
+        $c->ztAbweichung = true;
+        unset($c->filteredAssignments, $c->zeitenAbweichend);
+        $this->assertSame(1, $c->zeitenAbweichend);
+        $this->assertCount(1, $c->filteredAssignments);
     }
 
     /** Rendert eine Teilvorlage der Veranstaltungsseite echt — @include wird mitgerendert. */
@@ -1323,6 +1337,10 @@ class DispoZeitFensterTest extends ZeitTestCase
             'abweichend' => $c->zeitenAbweichend,
             'ueberhang' => [],
             'nachmeldung' => [],
+            'spalten' => [
+                'days' => $c->rowFilterOptions['days'], 'taetigkeiten' => $c->rowFilterOptions['taetigkeiten'], 'stempel' => $c->rowStempelOptions,
+                'rowDays' => $c->rowDays, 'rowTaetigkeiten' => $c->rowTaetigkeiten, 'rowStempel' => $c->rowStempel,
+            ],
             'rowSort' => $c->rowSort,
             'rowSortDir' => $c->rowSortDir,
             'leer' => 'Keine Einbuchungen für diese Auswahl.',
@@ -1427,5 +1445,68 @@ class DispoZeitFensterTest extends ZeitTestCase
         $this->assertSame(1, substr_count($seite, '@if ($zeitenAn)'), 'eine Weiche: Zeiten-Tabelle ODER Liste und grosse Tabelle');
         $teil = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/_zeiten-tabelle.blade.php');
         $this->assertStringNotContainsString('$this->', $teil);
+    }
+
+    /**
+     * Prüf-Lauf 20.12.: Der Eventzugang startet am Veranstaltungstag mit „fehlt noch“. In der Zeiten-Ansicht
+     * staenden dann nur leere Zeilen — beim Oeffnen faellt der Filter weg, beim Verlassen kommt er zurueck.
+     */
+    public function test_zeiten_ansicht_setzt_den_stempel_filter_aus_und_stellt_ihn_wieder_her(): void
+    {
+        [$event, $id] = $this->zeitenWelt();
+        $c = $this->dispoComponent((int) $event->id);
+        $c->rowStempel = ['offen'];
+        $this->assertSame([$id['fehlt']], $this->zeitenIds($c));
+
+        $c->zeitenAnsichtUmschalten();
+        $this->assertSame([], $c->rowStempel);
+        $this->assertSame([$id['plan'], $id['spaet'], $id['da'], $id['fehlt']], $this->zeitenIds($c));
+
+        $c->zeitenAnsichtUmschalten();
+        $this->assertSame(['offen'], $c->rowStempel);
+        $this->assertSame([$id['fehlt']], $this->zeitenIds($c));
+
+        // In der Ansicht selbst gewaehlt: das bleibt beim Verlassen stehen.
+        $c = $this->dispoComponent((int) $event->id);
+        $c->rowStempel = ['offen'];
+        $c->zeitenAnsichtUmschalten();
+        $c->rowStempel = ['ausgecheckt'];
+        $c->zeitenAnsichtUmschalten();
+        $this->assertSame(['ausgecheckt'], $c->rowStempel);
+    }
+
+    /** Wer nicht stempeln kann, steht nicht in der Zeiten-Ansicht: abgesagt, zur Loeschung gemeldet, ohne Person. */
+    public function test_zeiten_ansicht_ohne_abgesagte_geloeschte_und_unbesetzte(): void
+    {
+        [$event, $id] = $this->zeitenWelt();
+        $this->einbuchung($event, ['rec_employee_id' => 906, 'declined_at' => '2026-09-30 10:00:00']);
+        $this->einbuchung($event, ['rec_employee_id' => 907, 'deletion_marked_at' => '2026-09-30 10:00:00']);
+        $this->einbuchung($event, ['rec_employee_id' => null, 'pnr_raw' => '999']);
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $this->assertSame([$id['plan'], $id['spaet'], $id['da'], $id['fehlt']], $this->zeitenIds($c));
+        $this->assertCount(4, $c->zeitenZeilen);
+    }
+
+    /** In der Zeiten-Tabelle lassen sich auch Datum, Taetigkeit und Zustand filtern — am Desktop gibt es sonst keinen Trichter dafuer. */
+    public function test_zeiten_tabelle_hat_auch_die_filter_der_grossen_tabelle(): void
+    {
+        [$event] = $this->zeitenWelt();
+        $c = $this->zeitenKomponente((int) $event->id);
+        $html = $this->zeitenTabelle($c);
+        $this->assertStringContainsString('wire:model.live="rowTaetigkeiten"', $html);
+        $this->assertStringContainsString('wire:model.live="rowStempel"', $html);
+        $this->assertStringNotContainsString("\$set('rowStempelNicht'", $html);
+        $this->assertStringNotContainsString("\$set('rowTaetigkeitenNicht'", $html);
+        // Ein Einsatztag: kein Datums-Trichter (erst ab zwei Werten).
+        $this->assertStringNotContainsString('wire:model.live="rowDays"', $html);
+    }
+
+    public function test_seite_schaltet_die_zeiten_ansicht_nur_bei_laufender_zeiterfassung(): void
+    {
+        $seite = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/show.blade.php');
+        $this->assertStringContainsString('$zeitenAn = $zeitAktiv && $zeitenAnsicht;', $seite);
+        $this->assertStringContainsString("'ueberhang' => \$zeitUeberhang,", $seite);
+        $this->assertStringContainsString("'nachmeldung' => \$zeitNachmeldung,", $seite);
     }
 }

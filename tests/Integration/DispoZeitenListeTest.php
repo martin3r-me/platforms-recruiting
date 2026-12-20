@@ -209,4 +209,26 @@ class DispoZeitenListeTest extends ZeitTestCase
         $this->assertSame(['kurz'], $this->treffer($z, ['pause' => ['0']]));
         $this->assertSame([], $this->treffer($z, ['pause' => ['']]));
     }
+
+    /** Prüf-Lauf 20.12.: ohne geplanten Beginn zeigt „Geplant“ nichts — dann wird auch nichts als Abweichung markiert. */
+    public function test_ohne_geplanten_beginn_keine_abweichung(): void
+    {
+        $a = $this->einbuchung(['von' => null, 'bis' => '22:00']);
+        $z = $this->liste()->zeile($a, $this->eintrag($a, ['kommen_at' => '2026-10-01 12:10:00', 'gehen_at' => '2026-10-01 19:00:00']));
+        $this->assertSame('', $z['soll']);
+        $this->assertSame([], $z['abweichung']);
+    }
+
+    /** Alte Stempel aus der Zeit vor der Rundung tragen Sekunden: 14:00:37 ist „14:00“ und keine Abweichung. */
+    public function test_sekunden_machen_keine_abweichung(): void
+    {
+        $a = $this->einbuchung();
+        $z = $this->liste()->zeile($a, $this->eintrag($a, ['kommen_at' => '2026-10-01 12:00:37', 'gehen_at' => '2026-10-01 20:00:59']));
+        $this->assertSame('14:00', $z['start']);
+        $this->assertSame([], $z['abweichung']);
+
+        $b = $this->einbuchung(['rec_employee_id' => 902]);
+        $minute = $this->liste()->zeile($b, $this->eintrag($b, ['kommen_at' => '2026-10-01 12:01:00', 'gehen_at' => '2026-10-01 19:59:00']));
+        $this->assertSame(['start', 'ende'], $minute['abweichung']);
+    }
 }

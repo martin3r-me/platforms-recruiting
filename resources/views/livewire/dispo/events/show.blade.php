@@ -398,6 +398,10 @@
                 'abweichend' => $this->zeitenAbweichend,
                 'ueberhang' => $zeitUeberhang,
                 'nachmeldung' => $zeitNachmeldung,
+                'spalten' => [
+                    'days' => $rfOptions['days'], 'taetigkeiten' => $rfOptions['taetigkeiten'], 'stempel' => $this->rowStempelOptions,
+                    'rowDays' => $rowDays, 'rowTaetigkeiten' => $rowTaetigkeiten, 'rowStempel' => $rowStempel,
+                ],
                 'rowSort' => $rowSort,
                 'rowSortDir' => $rowSortDir,
                 'leer' => $rowFilter === '' && trim($rowSearch) === '' && $rfAktiv === [] ? 'Keine Einbuchungen.' : 'Keine Einbuchungen für diese Auswahl.',

@@ -51,13 +51,16 @@ final class DispoZeitenListe
         }
 
         // Verglichen wird der Zeitpunkt, nicht die Uhrzeit: 01:00 am falschen Tag ist eine Abweichung.
+        // Auf die Minute — alte Stempel aus der Zeit vor der Rundung tragen Sekunden, die Spalte zeigt keine.
+        // Ohne geplanten Beginn zeigt „Geplant“ nichts; dann gibt es auch nichts, wovon etwas abweicht.
         $abweichung = [];
-        $plan = DispoZeitBezug::fuer($a);
-        if ($kommen !== null && $plan?->sollVon !== null && $kommen->getTimestamp() !== $plan->sollVon->getTimestamp()) {
+        $plan = $von === '' ? null : DispoZeitBezug::fuer($a);
+        $minute = fn (\DateTimeInterface $t): int => intdiv($t->getTimestamp(), 60);
+        if ($kommen !== null && $plan?->sollVon !== null && $minute($kommen) !== $minute($plan->sollVon)) {
             $abweichung[] = 'start';
         }
         // Ohne geplantes Ende setzt der Bezug das Tagesende ein — das ist kein Plan, mit dem man vergleicht.
-        if ($gehen !== null && $bis !== '' && $plan?->sollBis !== null && $gehen->getTimestamp() !== $plan->sollBis->getTimestamp()) {
+        if ($gehen !== null && $bis !== '' && $plan?->sollBis !== null && $minute($gehen) !== $minute($plan->sollBis)) {
             $abweichung[] = 'ende';
         }
         if ($vonHand) {
