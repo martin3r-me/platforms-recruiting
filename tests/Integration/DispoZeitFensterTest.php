@@ -1509,4 +1509,27 @@ class DispoZeitFensterTest extends ZeitTestCase
         $this->assertStringContainsString("'ueberhang' => \$zeitUeberhang,", $seite);
         $this->assertStringContainsString("'nachmeldung' => \$zeitNachmeldung,", $seite);
     }
+
+    /**
+     * Sebastian 20.12.2026: Haken „Zeiten erfasst nur der Teamleiter“ und der Sammel-Knopf „erledigt“ stehen erst
+     * in der Zeiten-Ansicht; der Knopf „Zeiten“ ist auffaellig (gefuellt, mit Uhr). Der Name des Teamleiters am
+     * Eventzugang bleibt immer sichtbar — ohne ihn kann er aus der Liste nicht einchecken.
+     */
+    public function test_haken_und_sammel_knopf_stehen_nur_in_der_zeiten_ansicht(): void
+    {
+        $seite = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/show.blade.php');
+
+        $this->assertStringContainsString('@if ($zeitenAn && $zeitErledigbar > 0)', $seite);
+        $this->assertStringNotContainsString('@if ($zeitAktiv && $zeitErledigbar > 0)', $seite);
+
+        $haken = strpos($seite, '<span>Zeiten erfasst nur der Teamleiter</span>');
+        $weiche = strrpos(substr($seite, 0, $haken), '@elseif ($zeitenAn)');
+        $this->assertNotFalse($weiche, 'der Haken haengt an der Zeiten-Ansicht');
+        $this->assertLessThan(700, $haken - $weiche);
+        $name = strpos($seite, "_zeit-teamleiter-name'");
+        $this->assertStringNotContainsString('$zeitenAn', substr($seite, $name - 200, 200), 'Namensfeld des Eventzugangs ohne Bedingung an der Ansicht');
+
+        $this->assertStringContainsString("'Zeiten 🕒'", $seite);
+        $this->assertMatchesRegularExpression('/zeitenAnsichtUmschalten"[^>]*bg-blue-600 [^>]*text-white/s', $seite);
+    }
 }

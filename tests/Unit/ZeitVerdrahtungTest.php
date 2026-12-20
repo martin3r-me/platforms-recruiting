@@ -163,7 +163,9 @@ class ZeitVerdrahtungTest extends TestCase
         $this->assertStringNotContainsString('@else', $dazwischen);
         $bedingung = substr($dazwischen, 0, (int) strpos($dazwischen, "\n"));
         // Auch der Eventzugang (Teamleiter) darf erledigen — der Server verlangt dafuer seinen Namen.
-        $this->assertSame('@if ($zeitAktiv && $zeitErledigbar > 0)', trim($bedingung));
+        // Seit 20.12.2026 (Sebastian) nur in der Zeiten-Ansicht — die gibt es nur bei eingeschalteter Zeiterfassung.
+        $this->assertSame('@if ($zeitenAn && $zeitErledigbar > 0)', trim($bedingung));
+        $this->assertStringContainsString('$zeitenAn = $zeitAktiv && $zeitenAnsicht;', $show);
 
         // $eventOnly kommt vom Server-Riegel der Seite, nicht aus einer losen Variable.
         $this->assertStringContainsString('$eventOnly = $this->eventOnly;', $show);

@@ -362,7 +362,8 @@
                     @if ($event->zeit_nur_teamleiter)
                         <span class="text-xs text-gray-500">Bei dieser Veranstaltung stempeln die Mitarbeiter nicht selbst.</span>
                     @endif
-                @else
+                {{-- Der Haken steht erst in der Zeiten-Ansicht (Sebastian 20.12.2026) — in der Liste lenkt er nur ab. --}}
+                @elseif ($zeitenAn)
                     <label class="flex items-center gap-2 text-sm text-gray-700" title="Der Mitarbeiter sieht im Portal dann nur die erfassten Zeiten und kann nicht selbst ein- oder auschecken.">
                         <input type="checkbox" wire:click="zeitNurTeamleiterSetzen({{ $event->zeit_nur_teamleiter ? 'false' : 'true' }})" @checked($event->zeit_nur_teamleiter) wire:key="zeit-nur-tl-{{ $event->zeit_nur_teamleiter ? 1 : 0 }}" class="rounded border-gray-300">
                         <span>Zeiten erfasst nur der Teamleiter</span>
@@ -370,8 +371,8 @@
                 @endif
                 {{-- Zeiten-Ansicht: Start, Ende, Pause und Stunden als eigene Spalten, filterbar (Markus 19.12.2026). --}}
                 <button type="button" wire:click="zeitenAnsichtUmschalten"
-                        class="ml-auto rounded border px-3 py-1.5 text-xs {{ $zeitenAn ? 'border-blue-600 bg-blue-50 font-medium text-blue-700' : 'border-gray-300 text-gray-700 hover:bg-gray-50' }}"
-                        title="{{ $zeitenAn ? 'Zurück zur Liste aller Einbuchungen' : 'Start, Ende, Pause und Stunden als Tabelle – zum Prüfen und Filtern' }}">{{ $zeitenAn ? '← Zurück zur Liste' : 'Zeiten' }}</button>
+                        class="ml-auto rounded border px-3.5 py-1.5 text-sm font-medium {{ $zeitenAn ? 'border-gray-300 text-gray-700 hover:bg-gray-50' : 'border-blue-600 bg-blue-600 text-white shadow-sm hover:bg-blue-700' }}"
+                        title="{{ $zeitenAn ? 'Zurück zur Liste aller Einbuchungen' : 'Start, Ende, Pause und Stunden als Tabelle – zum Prüfen und Filtern' }}">{{ $zeitenAn ? '← Zurück zur Liste' : 'Zeiten 🕒' }}</button>
             </div>
         @endif
         {{-- Nachgemeldete Enden warten auf Freigabe (Markus 16.12.2026): solange ist die Veranstaltung nicht abgeschlossen. --}}
@@ -381,7 +382,8 @@
                 <span class="text-xs text-amber-800">In der Spalte „{{ $zeitenAn ? 'Zustand' : 'Stempel' }}“ steht „Ende gemeldet“ – dort anklicken.</span>
             </div>
         @endif
-        @if ($zeitAktiv && $zeitErledigbar > 0)
+        {{-- Sammel-Knopf nur in der Zeiten-Ansicht (Sebastian 20.12.2026): dort sieht man, was man sperrt. --}}
+        @if ($zeitenAn && $zeitErledigbar > 0)
             <div class="border-b border-gray-100 px-4 py-2">
                 <button type="button" wire:click="zeitAlleErledigt"
                         wire:confirm="{{ $zeitErledigbar }} Einträge als erledigt markieren? Danach sind sie gesperrt."
