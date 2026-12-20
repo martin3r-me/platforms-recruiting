@@ -14,6 +14,13 @@ use Platform\Recruiting\Zeit\ZeitEintrag;
  */
 class DispoZeitenListeTest extends ZeitTestCase
 {
+    protected function setUp(): void
+    {
+        parent::setUp();
+        // Waehrend der Schicht: ohne feste Uhrzeit gaelte heute jeder Eingecheckte als „nicht ausgecheckt“.
+        \Carbon\Carbon::setTestNow('2026-10-01 13:00:00');
+    }
+
     private function liste(): DispoZeitenListe
     {
         return new DispoZeitenListe(new RheingedeckZeitRegeln());
@@ -230,5 +237,40 @@ class DispoZeitenListeTest extends ZeitTestCase
         $b = $this->einbuchung(['rec_employee_id' => 902]);
         $minute = $this->liste()->zeile($b, $this->eintrag($b, ['kommen_at' => '2026-10-01 12:01:00', 'gehen_at' => '2026-10-01 19:59:00']));
         $this->assertSame(['start', 'ende'], $minute['abweichung']);
+    }
+
+    /**
+     * Sebastian 20.12.2026: „wenn jemand 4h nach seiner schicht nicht ausgecheckt ist soll er nicht den status ist da
+     * haben sondern nicht ausgecheckt“. Schicht bis 22:00 → ab 02:00 des Folgetags (Berlin) = 00:00 UTC.
+     */
+    public function test_vier_stunden_nach_schichtende_ohne_auschecken_heisst_nicht_ausgecheckt(): void
+    {
+        $a = $this->einbuchung();
+        $e = $this->eintrag($a, ['kommen_at' => '2026-10-01 12:00:00']);
+        $um = fn (string $utc) => $this->liste()->zeile($a, $e, new \DateTimeImmutable($utc . ' UTC'))['zustand'];
+
+        $this->assertSame('eingecheckt', $um('2026-10-01 20:30:00'), 'kurz nach Schichtende');
+        $this->assertSame('eingecheckt', $um('2026-10-02 00:00:00'), 'genau 4 Stunden: Auschecken geht noch');
+        $this->assertSame('vergessen', $um('2026-10-02 00:00:01'));
+        $this->assertSame('vergessen', $um('2026-10-05 09:00:00'));
+
+        // Ausgecheckt, gar nicht da oder erledigt: nie.
+        $b = $this->einbuchung(['rec_employee_id' => 902]);
+        $fertig = $this->eintrag($b, ['kommen_at' => '2026-10-01 12:00:00', 'gehen_at' => '2026-10-01 20:00:00']);
+        $spaet = new \DateTimeImmutable('2026-10-05 09:00:00 UTC');
+        $this->assertSame('ausgecheckt', $this->liste()->zeile($b, $fertig, $spaet)['zustand']);
+        $this->assertSame('offen', $this->liste()->zeile($b, null, $spaet)['zustand']);
+        $this->assertFalse($this->liste()->nichtAusgecheckt($b, null, $spaet));
+        $this->assertFalse($this->liste()->nichtAusgecheckt($b, $fertig, $spaet));
+        $this->assertTrue($this->liste()->nichtAusgecheckt($a, $e, $spaet));
+    }
+
+    public function test_nicht_ausgecheckt_nachtschicht_zaehlt_ab_dem_echten_ende(): void
+    {
+        // 17:00–01:00: Ende 23:00 UTC, also „nicht ausgecheckt“ ab 03:00 UTC.
+        $a = $this->einbuchung(['von' => '17:00', 'bis' => '01:00']);
+        $e = $this->eintrag($a, ['kommen_at' => '2026-10-01 15:00:00']);
+        $this->assertFalse($this->liste()->nichtAusgecheckt($a, $e, new \DateTimeImmutable('2026-10-02 02:59:00 UTC')));
+        $this->assertTrue($this->liste()->nichtAusgecheckt($a, $e, new \DateTimeImmutable('2026-10-02 03:01:00 UTC')));
     }
 }

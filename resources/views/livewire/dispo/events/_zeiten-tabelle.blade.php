@@ -11,8 +11,8 @@
      alle Variablen des Aufrufers weiter. --}}
 @php
     $ztPfeil = fn ($c) => $rowSort === $c ? ($rowSortDir === 'desc' ? ' ▼' : ' ▲') : '';
-    $ztZustand = ['offen' => 'fehlt noch', 'eingecheckt' => 'ist da', 'ausgecheckt' => 'ausgecheckt', 'erledigt' => 'erledigt'];
-    $ztFarbe = ['offen' => 'text-gray-400', 'eingecheckt' => 'text-green-700', 'ausgecheckt' => 'text-gray-800', 'erledigt' => 'text-gray-800'];
+    $ztZustand = ['offen' => 'fehlt noch', 'eingecheckt' => 'ist da', 'vergessen' => 'nicht ausgecheckt', 'ausgecheckt' => 'ausgecheckt', 'erledigt' => 'erledigt'];
+    $ztFarbe = ['offen' => 'text-gray-400', 'eingecheckt' => 'text-green-700', 'vergessen' => 'font-medium text-red-700', 'ausgecheckt' => 'text-gray-800', 'erledigt' => 'text-gray-800'];
     $ztAbweichTitel = ['start' => 'Start weicht vom geplanten Beginn ab', 'ende' => 'Ende weicht vom geplanten Ende ab', 'pause' => 'Pause von Hand geändert'];
 @endphp
 <div class="flex flex-wrap items-center gap-2 border-b border-gray-100 px-4 py-2 text-xs text-gray-500">

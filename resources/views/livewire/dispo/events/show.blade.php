@@ -14,6 +14,7 @@
         $zeitKarte = $this->zeitEintraege;
         $zeitUeberhang = $this->zeitUeberhaenge;
         $zeitNachmeldung = $this->zeitNachmeldungen;
+        $zeitVergessen = $this->zeitVergessen;
         $zeitDienst = $zeitAktiv ? app(\Platform\Recruiting\Services\Zeit\DispoZeiten::class) : null;
         $zeitErledigbar = $this->zeitErledigbar;
         // Zeiten-Ansicht (Markus 19.12.2026): schlanke Tabelle mit Start, Ende, Pause statt der grossen Tabelle.
@@ -456,7 +457,7 @@
                         </div>
                         @if ($zeitAktiv && $assignment->rec_employee_id)
                             <div class="mt-1.5">
-                                @include('recruiting::livewire.dispo.events._stempel-zelle', ['assignment' => $assignment, 'zelle' => $zeitDienst->zelle($zeitKarte[(int) $assignment->id] ?? null), 'eventOnly' => $eventOnly, 'ueberhang' => $zeitUeberhang[(int) $assignment->id] ?? null, 'nachgemeldet' => $zeitNachmeldung[(int) $assignment->id] ?? null])
+                                @include('recruiting::livewire.dispo.events._stempel-zelle', ['assignment' => $assignment, 'zelle' => $zeitDienst->zelle($zeitKarte[(int) $assignment->id] ?? null), 'eventOnly' => $eventOnly, 'ueberhang' => $zeitUeberhang[(int) $assignment->id] ?? null, 'nachgemeldet' => $zeitNachmeldung[(int) $assignment->id] ?? null, 'vergessen' => isset($zeitVergessen[(int) $assignment->id])])
                             </div>
                         @endif
                         @if ($noteM !== '' || $attListM !== [])
@@ -589,7 +590,7 @@
                         </td>
                         @if ($zeitAktiv)
                             <td class="px-4 py-2 whitespace-nowrap">
-                                @include('recruiting::livewire.dispo.events._stempel-zelle', ['assignment' => $assignment, 'zelle' => $zeitDienst->zelle($zeitKarte[(int) $assignment->id] ?? null), 'eventOnly' => $eventOnly, 'ueberhang' => $zeitUeberhang[(int) $assignment->id] ?? null, 'nachgemeldet' => $zeitNachmeldung[(int) $assignment->id] ?? null])
+                                @include('recruiting::livewire.dispo.events._stempel-zelle', ['assignment' => $assignment, 'zelle' => $zeitDienst->zelle($zeitKarte[(int) $assignment->id] ?? null), 'eventOnly' => $eventOnly, 'ueberhang' => $zeitUeberhang[(int) $assignment->id] ?? null, 'nachgemeldet' => $zeitNachmeldung[(int) $assignment->id] ?? null, 'vergessen' => isset($zeitVergessen[(int) $assignment->id])])
                             </td>
                         @endif
                         <td class="px-4 py-2">

@@ -23,6 +23,10 @@
                 <span class="ml-0.5 rounded bg-gray-100 px-1 text-[11px] font-medium text-gray-700" title="Über dem Bedarf eingecheckt – Kunde zahlt">über Bedarf: Kunde zahlt</span>
             @endif
         @endif
+        {{-- Optional $vergessen: eingecheckt, aber 4 Stunden nach Schichtende nicht ausgecheckt (Sebastian 20.12.2026). --}}
+        @if (($vergessen ?? false) && $zelle['zustand'] === 'eingecheckt')
+            <span class="ml-0.5 rounded bg-red-100 px-1 text-[11px] font-medium text-red-700" title="Die Schicht ist seit über 4 Stunden vorbei – bitte das Ende eintragen">nicht ausgecheckt</span>
+        @endif
         @if (($nachgemeldet ?? null) !== null)
             <span class="ml-0.5 rounded bg-amber-100 px-1 text-[11px] font-medium text-amber-800" title="Der Mitarbeiter hat sein Ende nachgemeldet – bitte übernehmen oder selbst ein Gehen eintragen">Ende gemeldet {{ $nachgemeldet }}</span>
         @endif

@@ -31,7 +31,7 @@ final class DispoZeitenListe
      *
      * @return array{soll:string,start:string,ende:string,pause:?int,pause_von_hand:bool,stunden:?string,zustand:string,gesperrt:bool,abweichung:list<string>}
      */
-    public function zeile(RecDispoAssignment $a, ?ZeitEintrag $e): array
+    public function zeile(RecDispoAssignment $a, ?ZeitEintrag $e, ?\DateTimeInterface $jetzt = null): array
     {
         $von = trim((string) $a->von);
         $bis = trim((string) $a->bis);
@@ -74,10 +74,26 @@ final class DispoZeitenListe
             'pause' => $pause,
             'pause_von_hand' => $vonHand,
             'stunden' => $stunden,
-            'zustand' => $e?->zustand() ?? 'offen',
+            'zustand' => $this->nichtAusgecheckt($a, $e, $jetzt) ? 'vergessen' : ($e?->zustand() ?? 'offen'),
             'gesperrt' => $e?->istGesperrt() ?? false,
             'abweichung' => $abweichung,
         ];
+    }
+
+    /**
+     * Eingecheckt, aber das Fenster zum Auschecken ist vorbei (4 Stunden nach dem geplanten Schichtende): das ist
+     * kein „ist da“ mehr, sondern ein vergessenes Auschecken (Sebastian 20.12.2026). Die Grenze kommt aus den
+     * Zeitregeln — dieselbe, bis zu der der Mitarbeiter selbst auschecken kann.
+     */
+    public function nichtAusgecheckt(RecDispoAssignment $a, ?ZeitEintrag $e, ?\DateTimeInterface $jetzt = null): bool
+    {
+        if ($e === null || $e->zustand() !== 'eingecheckt') {
+            return false;
+        }
+        $bezug = DispoZeitBezug::fuer($a);
+        $bis = $bezug === null ? null : $this->regeln->spaetestesStempeln($bezug);
+
+        return $bis !== null && ($jetzt ?? now())->getTimestamp() > $bis->getTimestamp();
     }
 
     /** Der Filterwert einer Zeile: Uhrzeit bzw. Minuten als Text, '' = leer. */

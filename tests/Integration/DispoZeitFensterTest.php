@@ -863,11 +863,11 @@ class DispoZeitFensterTest extends ZeitTestCase
         $c = $this->dispoComponent((int) $event->id);
         $this->assertCount(4, $c->filteredAssignments, 'ohne Filter alles, auch die verschwundene Zeile');
         $this->assertSame(
-            ['offen' => 1, 'eingecheckt' => 1, 'ausgecheckt' => 1, 'erledigt' => 0],
+            ['offen' => 1, 'eingecheckt' => 1, 'vergessen' => 0, 'ausgecheckt' => 1, 'erledigt' => 0],
             array_column($c->rowStempelOptions, 'count', 'value'),
             'die verschwundene Zeile zaehlt nicht als „fehlt noch“'
         );
-        $this->assertSame(['fehlt noch', 'ist da', 'ausgecheckt', 'erledigt'], array_column($c->rowStempelOptions, 'label'));
+        $this->assertSame(['fehlt noch', 'ist da', 'nicht ausgecheckt', 'ausgecheckt', 'erledigt'], array_column($c->rowStempelOptions, 'label'));
 
         $c = $this->dispoComponent((int) $event->id);
         $c->rowStempel = ['offen'];
@@ -884,7 +884,7 @@ class DispoZeitFensterTest extends ZeitTestCase
         $c->rowStempel = ['eingecheckt', 'ausgecheckt'];
         $c->rowTaetigkeiten = ['Service'];
         $this->assertSame([(int) $da->id], $ids($c));
-        $this->assertSame(['offen' => 1, 'eingecheckt' => 1, 'ausgecheckt' => 0, 'erledigt' => 0], array_column($c->rowStempelOptions, 'count', 'value'));
+        $this->assertSame(['offen' => 1, 'eingecheckt' => 1, 'vergessen' => 0, 'ausgecheckt' => 0, 'erledigt' => 0], array_column($c->rowStempelOptions, 'count', 'value'));
 
         // Chip entfernen und alles zuruecksetzen.
         $c->removeRowFilter('rowStempel', 'eingecheckt');
@@ -1531,5 +1531,60 @@ class DispoZeitFensterTest extends ZeitTestCase
 
         $this->assertStringContainsString("'Zeiten 🕒'", $seite);
         $this->assertMatchesRegularExpression('/zeitenAnsichtUmschalten"[^>]*bg-blue-600 [^>]*text-white/s', $seite);
+    }
+
+    /** Sebastian 20.12.2026: 4 Stunden nach Schichtende noch eingecheckt = „nicht ausgecheckt“, eigener Filterwert. */
+    public function test_nicht_ausgecheckt_ist_ein_eigener_zustand_und_filterwert(): void
+    {
+        // Die echten Regeln (4 Stunden) — die Attrappe des Test-Aufbaus rechnet mit einer Stunde.
+        Container::getInstance()->instance(\Platform\Recruiting\Zeit\ZeitRegeln::class, new \Platform\Recruiting\Services\Zeit\RheingedeckZeitRegeln());
+        [$event, $id] = $this->zeitenWelt();
+        $this->mensch(903, 'Clara', 'Vergessen');
+
+        // Noch im Fenster (Schicht bis 22:00 Berlin, Auschecken bis 02:00): „ist da“.
+        Carbon::setTestNow('2026-10-01 23:00:00');
+        $c = $this->zeitenKomponente((int) $event->id);
+        $this->assertSame('eingecheckt', $c->zeitenZeilen[$id['da']]['zustand']);
+        $this->assertSame(['offen' => 1, 'eingecheckt' => 1, 'vergessen' => 0, 'ausgecheckt' => 2, 'erledigt' => 0], array_column($c->rowStempelOptions, 'count', 'value'));
+
+        Carbon::setTestNow('2026-10-02 00:30:00');
+        $c = $this->zeitenKomponente((int) $event->id);
+        $this->assertSame('vergessen', $c->zeitenZeilen[$id['da']]['zustand']);
+        $this->assertSame(['offen' => 1, 'eingecheckt' => 0, 'vergessen' => 1, 'ausgecheckt' => 2, 'erledigt' => 0], array_column($c->rowStempelOptions, 'count', 'value'));
+        $html = $this->zeitenTabelle($c);
+        $this->assertMatchesRegularExpression('/Vergessen, Clara.*?nicht ausgecheckt/s', preg_replace('/\s+/', ' ', strip_tags($html)));
+        // „ist da“ steht nur noch als Auswahlwert im Filter (mit 0), an keiner Zeile.
+        $this->assertSame(1, substr_count($html, 'font-medium text-red-700'));
+        $this->assertSame(0, substr_count($html, 'text-xs text-green-700'));
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->rowStempel = ['vergessen'];
+        $this->assertSame([$id['da']], $this->zeitenIds($c));
+        $this->assertSame([['prop' => 'rowStempel', 'value' => 'vergessen', 'label' => 'Stempel: nicht ausgecheckt']], $c->activeRowFilters);
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->rowStempel = ['eingecheckt'];
+        $this->assertSame([], $this->zeitenIds($c), '„ist da“ zeigt die Vergessenen nicht mehr');
+
+        // Auch in der grossen Tabelle: derselbe Filter, und an der Stempel-Zelle steht es dabei.
+        $c = $this->dispoComponent((int) $event->id);
+        $c->rowStempel = ['vergessen'];
+        $this->assertSame([$id['da']], $this->zeitenIds($c));
+        $this->assertSame([$id['da'] => true], $c->zeitVergessen);
+        $seite = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/show.blade.php');
+        $this->assertSame(2, substr_count($seite, "'vergessen' => isset(\$zeitVergessen[(int) \$assignment->id])"));
+        $zelle = $this->rendereTeil('_stempel-zelle', [
+            'assignment' => $c->filteredAssignments->first(), 'eventOnly' => false, 'vergessen' => true,
+            'zelle' => ['zustand' => 'eingecheckt', 'text' => 'eingecheckt 14:00', 'verspaetung' => 0, 'gesperrt' => false],
+        ]);
+        $this->assertStringContainsString('nicht ausgecheckt', $zelle);
+        $ohne = $this->rendereTeil('_stempel-zelle', [
+            'assignment' => $c->filteredAssignments->first(), 'eventOnly' => false,
+            'zelle' => ['zustand' => 'eingecheckt', 'text' => 'eingecheckt 14:00', 'verspaetung' => 0, 'gesperrt' => false],
+        ]);
+        $this->assertStringNotContainsString('nicht ausgecheckt', $ohne);
+
+        // Schalter aus: nichts.
+        $this->schalter->an = false;
+        $this->assertSame([], $this->dispoComponent((int) $event->id)->zeitVergessen);
     }
 }

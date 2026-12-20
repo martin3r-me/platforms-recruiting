@@ -1018,6 +1018,8 @@ class Show extends Component
     public const STEMPEL_FILTER = [
         'offen' => 'fehlt noch',
         'eingecheckt' => 'ist da',
+        // Sebastian 20.12.2026: 4 Stunden nach Schichtende noch eingecheckt — kein „ist da“ mehr.
+        'vergessen' => 'nicht ausgecheckt',
         'ausgecheckt' => 'ausgecheckt',
         'erledigt' => 'erledigt',
     ];
@@ -1498,7 +1500,36 @@ class Show extends Component
     /** @param array<int, \Platform\Recruiting\Zeit\ZeitEintrag> $karte */
     private function stempelZustand(RecDispoAssignment $a, array $karte): string
     {
+        if (isset($this->zeitVergessen[(int) $a->id])) {
+            return 'vergessen';
+        }
+
         return ($karte[(int) $a->id] ?? null)?->zustand() ?? 'offen';
+    }
+
+    /**
+     * Einbuchungen, die eingecheckt sind, obwohl das Fenster zum Auschecken vorbei ist (ID => true).
+     * Leer bei Schalter aus.
+     *
+     * @return array<int, true>
+     */
+    #[Computed]
+    public function zeitVergessen(): array
+    {
+        if (!$this->zeitAktiv) {
+            return [];
+        }
+        $liste = app(\Platform\Recruiting\Services\Zeit\DispoZeitenListe::class);
+        $karte = $this->zeitEintraege;
+        $out = [];
+        foreach ($this->event->assignments as $a) {
+            $e = $karte[(int) $a->id] ?? null;
+            if ($e !== null && $this->stempelbar($a) && $liste->nichtAusgecheckt($a, $e)) {
+                $out[(int) $a->id] = true;
+            }
+        }
+
+        return $out;
     }
 
     /**
@@ -2491,7 +2522,7 @@ class Show extends Component
         $frisch = $dienst->stand($dienst->fenster($a, false));
         if ($frisch !== $this->zeitStand) {
             $this->zeitFormFuellen($a, true);
-            unset($this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster);
+            unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster);
             $this->zeitMeldung = 'Der Eintrag wurde inzwischen geändert – bitte prüfen und erneut speichern.';
 
             return;
@@ -2666,7 +2697,7 @@ class Show extends Component
         $frisch = $dienst->stand($dienst->fenster($a, false));
         if ($frisch !== $this->zeitStand) {
             $this->zeitFormFuellen($a, true);
-            unset($this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar);
+            unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar);
             $this->zeitMeldung = 'Der Eintrag wurde inzwischen geändert – bitte prüfen und erneut speichern.';
 
             return;
@@ -2697,7 +2728,7 @@ class Show extends Component
         unset($this->filteredAssignments, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend);
         $dienst = app(\Platform\Recruiting\Services\Zeit\DispoZeiten::class);
         $n = $dienst->alleErledigt($this->filteredAssignments, $akteur);
-        unset($this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar, $this->filteredAssignments, $this->rowStempelOptions, $this->rowFilterCounts);
+        unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar, $this->filteredAssignments, $this->rowStempelOptions, $this->rowFilterCounts);
         $this->zeitHinweis = $n === 0
             ? 'Keine ausgecheckten Einträge zu markieren.'
             : ($n === 1 ? '1 Eintrag als erledigt markiert.' : $n . ' Einträge als erledigt markiert.');
@@ -2960,7 +2991,7 @@ class Show extends Component
     private function zeitNachSchreiben(RecDispoAssignment $a, string $status, string $aktion = 'speichern'): void
     {
         // Auch die gefilterten Zeilen und Zaehler: der Stempel-Filter haengt am Zustand, der sich gerade geaendert hat.
-        unset($this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->filteredAssignments, $this->rowStempelOptions, $this->zeitErledigbar, $this->rowFilterCounts, $this->zeitUeberhaenge, $this->zeitNachmeldungen);
+        unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->filteredAssignments, $this->rowStempelOptions, $this->zeitErledigbar, $this->rowFilterCounts, $this->zeitUeberhaenge, $this->zeitNachmeldungen);
         $this->zeitMeldung = match (true) {
             $status === 'ok' => null,
             $status === 'keine' => 'Dazu gibt es keine offene Nachmeldung mehr.',
