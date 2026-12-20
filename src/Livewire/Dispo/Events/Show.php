@@ -1022,6 +1022,33 @@ class Show extends Component
         'erledigt' => 'erledigt',
     ];
 
+    /**
+     * Zeiten-Ansicht (Markus 19.12.2026: „eine extra Spalte einbauen, Pause mit anzeigen, dass wir auf Startzeit,
+     * auf Pause, auf Endzeit filtern können. Wichtig ist auch, dass wir Anzeigen lassen können ist ungleich
+     * gefiltert auf einen Wert.“). Schaltet die grosse Tabelle auf eine schlanke Zeiten-Tabelle um; geaendert
+     * wird weiter nur im Fenster „Zeit“. Wirkt nur bei eingeschalteter Zeiterfassung.
+     */
+    public bool $zeitenAnsicht = false;
+
+    /** @var list<string> erfasster Start H:i in Ortszeit, '' = kein Start */
+    public array $ztStart = [];
+    /** „ist nicht“ statt „ist“ fuer die angehakten Startzeiten */
+    public bool $ztStartNicht = false;
+
+    /** @var list<string> erfasstes Ende H:i, '' = kein Ende */
+    public array $ztEnde = [];
+    public bool $ztEndeNicht = false;
+
+    /** @var list<string> Pause in Minuten als Text, '' = noch offen */
+    public array $ztPause = [];
+    public bool $ztPauseNicht = false;
+
+    /** Schnellfilter: nur Zeilen, deren Start, Ende oder Pause vom Plan abweicht. */
+    public bool $ztAbweichung = false;
+
+    private const ZEITEN_FILTER = ['ztStart' => 'start', 'ztEnde' => 'ende', 'ztPause' => 'pause'];
+    private const ZEITEN_TITEL = ['start' => 'Start', 'ende' => 'Ende', 'pause' => 'Pause'];
+
     /** Spalten-Sortierung wie Excel (Kunde 04.09.): '' = Lieferreihenfolge (Datum/Zeit). */
     public string $rowSort = '';
     public string $rowSortDir = 'asc';
@@ -1048,6 +1075,7 @@ class Show extends Component
         $this->rowStempel = [];
         $this->rowSearch = '';
         $this->rowFilter = '';
+        $this->zeitenFilterLeeren();
     }
 
     /**
@@ -1085,6 +1113,18 @@ class Show extends Component
         foreach ($this->stempelFilterWerte() as $v) {
             $out[] = ['prop' => 'rowStempel', 'value' => $v, 'label' => 'Stempel: ' . self::STEMPEL_FILTER[$v]];
         }
+        if ($this->zeitenAn()) {
+            $filter = $this->zeitenFilter();
+            foreach (self::ZEITEN_FILTER as $prop => $feld) {
+                $titel = self::ZEITEN_TITEL[$feld] . ($filter[$feld . '_nicht'] ? ' ist nicht' : '');
+                foreach ($filter[$feld] as $v) {
+                    $out[] = ['prop' => $prop, 'value' => $v, 'label' => $titel . ': ' . \Platform\Recruiting\Services\Zeit\DispoZeitenListe::beschriftung($feld, $v)];
+                }
+            }
+            if ($filter['abweichung']) {
+                $out[] = ['prop' => 'ztAbweichung', 'value' => '1', 'label' => 'Weicht vom Plan ab'];
+            }
+        }
 
         return $out;
     }
@@ -1092,10 +1132,164 @@ class Show extends Component
     /** Einen einzelnen Chip entfernen. */
     public function removeRowFilter(string $prop, string $value): void
     {
+        if ($prop === 'ztAbweichung') {
+            $this->ztAbweichung = false;
+
+            return;
+        }
+        if (isset(self::ZEITEN_FILTER[$prop])) {
+            $this->{$prop} = array_values(array_diff(self::nurText($this->{$prop}), [$value]));
+            if ($this->{$prop} === []) {
+                // Ohne Wert gibt es nichts, was „nicht“ sein koennte — sonst klebte der Schalter am naechsten Haken.
+                $this->{$prop . 'Nicht'} = false;
+            }
+
+            return;
+        }
         if (!in_array($prop, ['rowDays', 'rowTimes', 'rowTaetigkeiten', 'rowStempel'], true)) {
             return;
         }
         $this->{$prop} = array_values(array_diff($this->{$prop}, [$value]));
+    }
+
+    // ---- Zeiten-Ansicht ----
+
+    /** Ansicht an/aus. Beim Verlassen fallen ihre Filter und ihre Sortierung weg — die grosse Tabelle kennt sie nicht. */
+    public function zeitenAnsichtUmschalten(): void
+    {
+        if (!$this->zeitAktiv) {
+            $this->zeitenAnsicht = false;
+
+            return;
+        }
+        $this->zeitenAnsicht = !$this->zeitenAnsicht;
+        if (!$this->zeitenAnsicht) {
+            $this->zeitenFilterLeeren();
+            if (in_array($this->rowSort, ['start', 'ende'], true)) {
+                $this->rowSort = '';
+                $this->rowSortDir = 'asc';
+            }
+        }
+        unset($this->filteredAssignments, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitErledigbar, $this->rowFilterCounts, $this->rowStempelOptions);
+    }
+
+    /** Wirkt die Zeiten-Ansicht? Nur eingeschaltet UND bei laufender Zeiterfassung. */
+    private function zeitenAn(): bool
+    {
+        return $this->zeitenAnsicht && $this->zeitAktiv;
+    }
+
+    private function zeitenFilterLeeren(): void
+    {
+        $this->ztStart = [];
+        $this->ztStartNicht = false;
+        $this->ztEnde = [];
+        $this->ztEndeNicht = false;
+        $this->ztPause = [];
+        $this->ztPauseNicht = false;
+        $this->ztAbweichung = false;
+    }
+
+    /** Nur Textwerte — die Felder sind oeffentlich, eine gebastelte Anfrage kann alles hineinlegen. */
+    private static function nurText(mixed $werte): array
+    {
+        return array_values(array_map('strval', array_filter((array) $werte, fn ($v) => is_string($v) || is_int($v))));
+    }
+
+    /**
+     * Die Filter der Zeiten-Ansicht in der Form von DispoZeitenListe::passt().
+     *
+     * @return array{start:list<string>,start_nicht:bool,ende:list<string>,ende_nicht:bool,pause:list<string>,pause_nicht:bool,abweichung:bool}
+     */
+    private function zeitenFilter(): array
+    {
+        $out = [];
+        foreach (self::ZEITEN_FILTER as $prop => $feld) {
+            $out[$feld] = self::nurText($this->{$prop});
+            $out[$feld . '_nicht'] = $out[$feld] !== [] && (bool) $this->{$prop . 'Nicht'};
+        }
+        $out['abweichung'] = (bool) $this->ztAbweichung;
+
+        return $out;
+    }
+
+    /** Dieselben Filter fuer die Vorlage (dort gibt es keinen Zugriff auf private Methoden). */
+    public function zeitenFilterFuerAnsicht(): array
+    {
+        return $this->zeitenFilter();
+    }
+
+    /**
+     * Start, Ende, Pause und Stunden je Einbuchung (ID => Zeile) — nur wer stempeln kann (siehe stempelbar()).
+     * Leer ohne Ansicht oder bei Schalter aus.
+     *
+     * @return array<int, array>
+     */
+    #[Computed]
+    public function zeitenZeilen(): array
+    {
+        if (!$this->zeitenAn()) {
+            return [];
+        }
+        $liste = app(\Platform\Recruiting\Services\Zeit\DispoZeitenListe::class);
+        $karte = $this->zeitEintraege;
+        $out = [];
+        foreach ($this->event->assignments as $a) {
+            if ($this->stempelbar($a)) {
+                $out[(int) $a->id] = $liste->zeile($a, $karte[(int) $a->id] ?? null);
+            }
+        }
+
+        return $out;
+    }
+
+    /** Die Zeilen der Zeiten-Ansicht nach den Spaltenfiltern der grossen Tabelle — OHNE die eigenen Zeiten-Filter. */
+    private function zeitenAusschnitt(): array
+    {
+        $zeilen = $this->zeitenZeilen;
+        $out = [];
+        foreach ($this->spaltenAusschnitt() as $a) {
+            if (isset($zeilen[(int) $a->id])) {
+                $out[(int) $a->id] = $zeilen[(int) $a->id];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
+     * Auswahlwerte fuer Start, Ende und Pause mit Anzahl. Gezaehlt ohne die eigenen Zeiten-Filter, sonst
+     * verschwaende mit dem ersten Haken jeder andere Wert aus der Auswahl.
+     *
+     * @return array{start:list<array>,ende:list<array>,pause:list<array>}
+     */
+    #[Computed]
+    public function zeitenOptionen(): array
+    {
+        $out = ['start' => [], 'ende' => [], 'pause' => []];
+        if (!$this->zeitenAn()) {
+            return $out;
+        }
+        $liste = app(\Platform\Recruiting\Services\Zeit\DispoZeitenListe::class);
+        $zeilen = $this->zeitenAusschnitt();
+        foreach (array_keys($out) as $feld) {
+            $out[$feld] = $liste->optionen($zeilen, $feld);
+        }
+
+        return $out;
+    }
+
+    /** Zahl am Knopf „Weicht vom Plan ab“: im Ausschnitt aller anderen Filter, der Knopf selbst zaehlt nicht mit. */
+    #[Computed]
+    public function zeitenAbweichend(): int
+    {
+        if (!$this->zeitenAn()) {
+            return 0;
+        }
+        $liste = app(\Platform\Recruiting\Services\Zeit\DispoZeitenListe::class);
+        $filter = ['abweichung' => true] + $this->zeitenFilter();
+
+        return count(array_filter($this->zeitenAusschnitt(), fn (array $z) => $liste->passt($z, $filter)));
     }
 
     /**
@@ -1133,7 +1327,11 @@ class Show extends Component
 
     public function sortRows(string $column): void
     {
-        if (!in_array($column, ['datum', 'zeit', 'taetigkeit', 'mitarbeiter', 'chat'], true)) {
+        $spalten = ['datum', 'zeit', 'taetigkeit', 'mitarbeiter', 'chat'];
+        if ($this->zeitenAn()) {
+            $spalten = array_merge($spalten, ['start', 'ende']);
+        }
+        if (!in_array($column, $spalten, true)) {
             return;
         }
         if ($this->rowSort === $column) {
@@ -1184,6 +1382,15 @@ class Show extends Component
                 $thr = $cid !== null ? ($this->threadsByEmployee[$cid] ?? null) : null;
                 return ($thr === null ? 2 : (!empty($thr['is_unread']) ? 0 : 1)) . '|' . $a->datum->format('Y-m-d') . $a->von;
             }, SORT_REGULAR, $desc),
+            // Zeiten-Ansicht: nach dem erfassten Zeitpunkt (nicht der Uhrzeit — Nachtschichten), ohne Stempel zuletzt.
+            'start', 'ende' => $this->zeitenAn()
+                ? $rows->sortBy(function ($a) {
+                    $e = $this->zeitEintraege[(int) $a->id] ?? null;
+                    $t = $this->rowSort === 'start' ? $e?->kommen_at : $e?->gehen_at;
+
+                    return $t === null ? PHP_INT_MAX : $t->getTimestamp();
+                }, SORT_NUMERIC, $desc)
+                : $rows,
             default       => $rows,
         };
 
@@ -1212,6 +1419,21 @@ class Show extends Component
      * sonst zeigen die Pills Zahlen, die in der Tabelle nicht vorkommen.
      */
     private function columnScope(): \Illuminate\Support\Collection
+    {
+        $rows = $this->spaltenAusschnitt();
+        if (!$this->zeitenAn()) {
+            return $rows;
+        }
+        // Zeiten-Ansicht: nur wer stempeln kann, dazu ihre eigenen Filter (ist / ist nicht / weicht ab).
+        $liste = app(\Platform\Recruiting\Services\Zeit\DispoZeitenListe::class);
+        $zeilen = $this->zeitenZeilen;
+        $filter = $this->zeitenFilter();
+
+        return $rows->filter(fn ($a) => isset($zeilen[(int) $a->id]) && $liste->passt($zeilen[(int) $a->id], $filter));
+    }
+
+    /** Datum/Zeit/Taetigkeit und Stempel — die Spaltenfilter der grossen Tabelle, ohne die der Zeiten-Ansicht. */
+    private function spaltenAusschnitt(): \Illuminate\Support\Collection
     {
         $rows = \Platform\Recruiting\Services\Zas\Dispo\DispoRowFilters::apply(
             $this->event->assignments,
@@ -2249,7 +2471,7 @@ class Show extends Component
         $frisch = $dienst->stand($dienst->fenster($a, false));
         if ($frisch !== $this->zeitStand) {
             $this->zeitFormFuellen($a, true);
-            unset($this->zeitEintraege, $this->zeitFenster);
+            unset($this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster);
             $this->zeitMeldung = 'Der Eintrag wurde inzwischen geändert – bitte prüfen und erneut speichern.';
 
             return;
@@ -2424,7 +2646,7 @@ class Show extends Component
         $frisch = $dienst->stand($dienst->fenster($a, false));
         if ($frisch !== $this->zeitStand) {
             $this->zeitFormFuellen($a, true);
-            unset($this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar);
+            unset($this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar);
             $this->zeitMeldung = 'Der Eintrag wurde inzwischen geändert – bitte prüfen und erneut speichern.';
 
             return;
@@ -2452,10 +2674,10 @@ class Show extends Component
 
             return;
         }
-        unset($this->filteredAssignments);
+        unset($this->filteredAssignments, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend);
         $dienst = app(\Platform\Recruiting\Services\Zeit\DispoZeiten::class);
         $n = $dienst->alleErledigt($this->filteredAssignments, $akteur);
-        unset($this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar, $this->filteredAssignments, $this->rowStempelOptions, $this->rowFilterCounts);
+        unset($this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar, $this->filteredAssignments, $this->rowStempelOptions, $this->rowFilterCounts);
         $this->zeitHinweis = $n === 0
             ? 'Keine ausgecheckten Einträge zu markieren.'
             : ($n === 1 ? '1 Eintrag als erledigt markiert.' : $n . ' Einträge als erledigt markiert.');
@@ -2718,7 +2940,7 @@ class Show extends Component
     private function zeitNachSchreiben(RecDispoAssignment $a, string $status, string $aktion = 'speichern'): void
     {
         // Auch die gefilterten Zeilen und Zaehler: der Stempel-Filter haengt am Zustand, der sich gerade geaendert hat.
-        unset($this->zeitEintraege, $this->zeitFenster, $this->filteredAssignments, $this->rowStempelOptions, $this->zeitErledigbar, $this->rowFilterCounts, $this->zeitUeberhaenge, $this->zeitNachmeldungen);
+        unset($this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->filteredAssignments, $this->rowStempelOptions, $this->zeitErledigbar, $this->rowFilterCounts, $this->zeitUeberhaenge, $this->zeitNachmeldungen);
         $this->zeitMeldung = match (true) {
             $status === 'ok' => null,
             $status === 'keine' => 'Dazu gibt es keine offene Nachmeldung mehr.',

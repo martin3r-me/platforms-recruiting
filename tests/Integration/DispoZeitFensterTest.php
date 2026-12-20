@@ -1013,4 +1013,410 @@ class DispoZeitFensterTest extends ZeitTestCase
         $this->assertSame(2, substr_count($blade, "livewire.dispo.events._stempel-zelle"), 'Tabelle und Karte');
         $this->assertStringContainsString('openZeit(', file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/_stempel-zelle.blade.php'));
     }
+
+    // ---- Zeiten-Ansicht (Markus 19.12.2026: Start, Ende, Pause einzeln, filterbar auch mit „ist nicht“) ----
+
+    /** Vier Zeilen: nach Plan fertig (901), zu spaet fertig (902), nur eingecheckt (903), fehlt (904) + verschwunden (905). */
+    private function zeitenWelt(): array
+    {
+        $event = $this->event();
+        $plan = $this->einbuchung($event, ['rec_employee_id' => 901, 'taetigkeit' => 'Service']);
+        $spaet = $this->einbuchung($event, ['rec_employee_id' => 902, 'taetigkeit' => 'Service']);
+        $da = $this->einbuchung($event, ['rec_employee_id' => 903, 'taetigkeit' => 'Bar']);
+        $fehlt = $this->einbuchung($event, ['rec_employee_id' => 904, 'taetigkeit' => 'Bar']);
+        $weg = $this->einbuchung($event, ['rec_employee_id' => 905, 'taetigkeit' => 'Service', 'missing_since' => '2026-09-30 10:00:00']);
+        $this->eintrag($plan, ['kommen_at' => '2026-10-01 12:00:00', 'gehen_at' => '2026-10-01 20:00:00']);
+        $this->eintrag($spaet, ['kommen_at' => '2026-10-01 12:30:00', 'gehen_at' => '2026-10-01 20:00:00']);
+        $this->eintrag($da, ['kommen_at' => '2026-10-01 12:00:00']);
+
+        return [$event, ['plan' => (int) $plan->id, 'spaet' => (int) $spaet->id, 'da' => (int) $da->id, 'fehlt' => (int) $fehlt->id, 'weg' => (int) $weg->id]];
+    }
+
+    private function zeitenIds(\Platform\Recruiting\Livewire\Dispo\Events\Show $c): array
+    {
+        return $c->filteredAssignments->pluck('id')->map(fn ($v) => (int) $v)->sort()->values()->all();
+    }
+
+    private function zeitenKomponente(int $eventId): \Platform\Recruiting\Livewire\Dispo\Events\Show
+    {
+        $c = $this->dispoComponent($eventId);
+        $c->zeitenAnsichtUmschalten();
+
+        return $c;
+    }
+
+    public function test_zeiten_ansicht_zeigt_nur_wer_stempeln_kann(): void
+    {
+        [$event, $id] = $this->zeitenWelt();
+
+        $c = $this->dispoComponent((int) $event->id);
+        $this->assertFalse($c->zeitenAnsicht);
+        $this->assertCount(5, $c->filteredAssignments);
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $this->assertTrue($c->zeitenAnsicht);
+        $this->assertSame([$id['plan'], $id['spaet'], $id['da'], $id['fehlt']], $this->zeitenIds($c), 'ohne die verschwundene Zeile');
+        $z = $c->zeitenZeilen;
+        $this->assertSame(['start' => '14:00', 'ende' => '22:00', 'pause' => 30, 'stunden' => '7:30'], array_intersect_key($z[$id['plan']], array_flip(['start', 'ende', 'pause', 'stunden'])));
+        $this->assertArrayNotHasKey($id['weg'], $z);
+    }
+
+    public function test_zeiten_filter_ist_und_ist_nicht_und_abweichung(): void
+    {
+        [$event, $id] = $this->zeitenWelt();
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztStart = ['14:00'];
+        $this->assertSame([$id['plan'], $id['da']], $this->zeitenIds($c));
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztStart = ['14:00'];
+        $c->ztStartNicht = true;
+        $this->assertSame([$id['spaet'], $id['fehlt']], $this->zeitenIds($c));
+        $this->assertSame([['prop' => 'ztStart', 'value' => '14:00', 'label' => 'Start ist nicht: 14:00']], $c->activeRowFilters);
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztEnde = ['22:00'];
+        $c->ztPause = ['30'];
+        $c->ztAbweichung = true;
+        $this->assertSame([$id['spaet']], $this->zeitenIds($c));
+        $this->assertSame(
+            ['Ende: 22:00', 'Pause: 30 Min', 'Weicht vom Plan ab'],
+            array_column($c->activeRowFilters, 'label')
+        );
+
+        // Mit den Spaltenfiltern der grossen Tabelle kombiniert.
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->rowTaetigkeiten = ['Bar'];
+        $c->ztStart = ['14:00'];
+        $this->assertSame([$id['da']], $this->zeitenIds($c));
+
+        // Unsinn aus einer gebastelten Anfrage wirft nichts und filtert nicht.
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztStart = [['x'], null];
+        $this->assertCount(4, $c->filteredAssignments);
+    }
+
+    public function test_zeiten_optionen_zaehlen_im_ausschnitt_der_anderen_filter(): void
+    {
+        [$event] = $this->zeitenWelt();
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $this->assertSame(['14:00' => 2, '14:30' => 1, '' => 1], array_column($c->zeitenOptionen['start'], 'count', 'value'));
+        $this->assertSame(['22:00' => 2, '' => 2], array_column($c->zeitenOptionen['ende'], 'count', 'value'));
+        $this->assertSame(['30 Min', 'noch offen'], array_column($c->zeitenOptionen['pause'], 'label'));
+
+        // Die eigenen Zeiten-Filter engen die Auswahl nicht ein (sonst verschwaende der angehakte Gegenwert).
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztStart = ['14:30'];
+        $this->assertSame(['14:00' => 2, '14:30' => 1, '' => 1], array_column($c->zeitenOptionen['start'], 'count', 'value'));
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->rowTaetigkeiten = ['Bar'];
+        $this->assertSame(['14:00' => 1, '' => 1], array_column($c->zeitenOptionen['start'], 'count', 'value'));
+    }
+
+    public function test_zeiten_chips_entfernen_und_alles_zuruecksetzen(): void
+    {
+        [$event] = $this->zeitenWelt();
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztStart = ['14:00', '14:30'];
+        $c->ztStartNicht = true;
+        $c->ztAbweichung = true;
+
+        $c->removeRowFilter('ztStart', '14:00');
+        $this->assertSame(['14:30'], $c->ztStart);
+        $this->assertTrue($c->ztStartNicht);
+        $c->removeRowFilter('ztStart', '14:30');
+        $this->assertSame([], $c->ztStart);
+        $this->assertFalse($c->ztStartNicht, 'ohne Werte gibt es kein „ist nicht“ mehr');
+        $c->removeRowFilter('ztAbweichung', '1');
+        $this->assertFalse($c->ztAbweichung);
+
+        $c->ztEnde = ['22:00'];
+        $c->ztEndeNicht = true;
+        $c->ztPause = ['30'];
+        $c->ztAbweichung = true;
+        $c->resetRowFilters();
+        $this->assertSame([[], false, [], false, false], [$c->ztEnde, $c->ztEndeNicht, $c->ztPause, $c->ztPauseNicht, $c->ztAbweichung]);
+        $this->assertTrue($c->zeitenAnsicht, 'Filter loeschen verlaesst die Ansicht nicht');
+    }
+
+    public function test_zeiten_filter_gelten_nur_in_der_ansicht_und_verlassen_setzt_sie_zurueck(): void
+    {
+        [$event] = $this->zeitenWelt();
+
+        // Ansicht aus, Filter trotzdem gesetzt (gebastelte Anfrage): die grosse Tabelle bleibt vollstaendig.
+        $c = $this->dispoComponent((int) $event->id);
+        $c->ztStart = ['14:30'];
+        $c->ztAbweichung = true;
+        $this->assertCount(5, $c->filteredAssignments);
+        $this->assertSame([], $c->activeRowFilters);
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztStart = ['14:30'];
+        $c->ztStartNicht = true;
+        $c->ztAbweichung = true;
+        $c->zeitenAnsichtUmschalten();
+        $this->assertFalse($c->zeitenAnsicht);
+        $this->assertSame([[], false, false], [$c->ztStart, $c->ztStartNicht, $c->ztAbweichung]);
+        $this->assertCount(5, $c->filteredAssignments);
+    }
+
+    public function test_zeiten_ansicht_gibt_es_nur_bei_eingeschalteter_zeiterfassung(): void
+    {
+        [$event] = $this->zeitenWelt();
+        $this->schalter->an = false;
+
+        $c = $this->dispoComponent((int) $event->id);
+        $c->zeitenAnsichtUmschalten();
+        $this->assertFalse($c->zeitenAnsicht);
+
+        // Schalter geht aus, waehrend die Ansicht offen ist: sie wirkt nicht mehr.
+        $c = $this->dispoComponent((int) $event->id);
+        $c->zeitenAnsicht = true;
+        $c->ztStart = ['14:30'];
+        $this->assertCount(5, $c->filteredAssignments);
+        $this->assertSame([], $c->zeitenZeilen);
+        $this->assertSame(['start' => [], 'ende' => [], 'pause' => []], $c->zeitenOptionen);
+    }
+
+    /** „Alle ausgecheckten als erledigt markieren“ wirkt auf das, was die Ansicht zeigt — nicht auf mehr. */
+    public function test_sammel_erledigt_in_der_zeiten_ansicht_trifft_nur_die_gefilterten(): void
+    {
+        [$event, $id] = $this->zeitenWelt();
+        $c = $this->zeitenKomponente((int) $event->id);
+        $this->assertSame(2, $c->zeitErledigbar);
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztAbweichung = true;
+        $this->assertSame(1, $c->zeitErledigbar);
+        $c->zeitAlleErledigt();
+
+        $this->assertNotNull(ZeitEintrag::query()->where('bezug_id', $id['spaet'])->first()->gesperrt_at);
+        $this->assertNull(ZeitEintrag::query()->where('bezug_id', $id['plan'])->first()->gesperrt_at, 'nach Plan fertig, aber nicht in der gefilterten Ansicht');
+    }
+
+    public function test_zeiten_sortierung_nach_start_und_ende(): void
+    {
+        [$event, $id] = $this->zeitenWelt();
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->sortRows('start');
+        $reihe = $c->filteredAssignments->pluck('id')->map(fn ($v) => (int) $v)->all();
+        $this->assertSame($id['spaet'], $reihe[2], 'spaetester Start nach den puenktlichen');
+        $this->assertSame($id['fehlt'], $reihe[3], 'ohne Start zuletzt');
+
+        // Neue Anfrage: die Zeilen werden je Anfrage einmal berechnet.
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->sortRows('start');
+        $c->sortRows('start');
+        $this->assertSame('desc', $c->rowSortDir);
+        $this->assertSame($id['fehlt'], (int) $c->filteredAssignments->first()->id, 'absteigend: ohne Start zuerst');
+
+        // Ausserhalb der Ansicht gibt es diese Sortierung nicht; beim Verlassen faellt sie weg.
+        $c->zeitenAnsichtUmschalten();
+        $this->assertSame('', $c->rowSort);
+        $c->sortRows('start');
+        $this->assertSame('', $c->rowSort);
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->sortRows('ende');
+        $reihe = $c->filteredAssignments->pluck('id')->map(fn ($v) => (int) $v)->all();
+        $this->assertEqualsCanonicalizing([$id['da'], $id['fehlt']], array_slice($reihe, 2), 'ohne Ende zuletzt');
+    }
+
+    /** Nach einer Buchung zeigt die Ansicht den neuen Stand (der Zwischenspeicher wird verworfen). */
+    public function test_zeiten_ansicht_zeigt_nach_dem_einchecken_den_neuen_start(): void
+    {
+        [$event, $id] = $this->zeitenWelt();
+        Carbon::setTestNow(Carbon::parse('2026-10-01 14:30', 'Europe/Berlin'));
+        $c = $this->zeitenKomponente((int) $event->id);
+        $this->assertSame('', $c->zeitenZeilen[$id['fehlt']]['start']);
+        $this->assertSame(1, $c->zeitenAbweichend);
+
+        $c->openZeit($id['fehlt']);
+        $c->zeitJetztKommen();
+
+        $this->assertSame('14:30', $c->zeitenZeilen[$id['fehlt']]['start']);
+        $this->assertSame(2, $c->zeitenAbweichend, 'der Zaehler am Schnellfilter zieht mit');
+    }
+
+    /** Zaehler am Knopf „weicht vom Plan ab“: im Ausschnitt aller anderen Filter, der Knopf selbst zaehlt nicht mit. */
+    public function test_zeiten_zaehler_weicht_vom_plan_ab(): void
+    {
+        [$event] = $this->zeitenWelt();
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $this->assertSame(1, $c->zeitenAbweichend);
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztAbweichung = true;
+        $this->assertSame(1, $c->zeitenAbweichend, 'eingeschaltet bleibt die Zahl stehen');
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->rowTaetigkeiten = ['Bar'];
+        $this->assertSame(0, $c->zeitenAbweichend);
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztStart = ['14:00'];
+        $this->assertSame(0, $c->zeitenAbweichend, 'die zu spaete Zeile ist schon weggefiltert');
+
+        $this->assertSame(0, $this->dispoComponent((int) $event->id)->zeitenAbweichend, 'ohne Ansicht keine Zahl');
+    }
+
+    /** Rendert eine Teilvorlage der Veranstaltungsseite echt — @include wird mitgerendert. */
+    private function rendereTeil(string $name, array $vars): string
+    {
+        $compiler = new \Illuminate\View\Compilers\BladeCompiler(new \Illuminate\Filesystem\Filesystem(), sys_get_temp_dir());
+        $basis = dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/';
+        $render = function (string $__datei, array $__vars, object $__env) use ($compiler): string {
+            $__php = $compiler->compileString((string) file_get_contents($__datei));
+            extract($__vars);
+            ob_start();
+            try {
+                eval('?>' . $__php);
+            } finally {
+                $__html = (string) ob_get_clean();
+            }
+
+            return $__html;
+        };
+        $env = new class {
+            use \Illuminate\View\Concerns\ManagesLoops;
+
+            public $render;
+            public string $basis;
+
+            public function make($view, $data = [], $mergeData = [])
+            {
+                $datei = $this->basis . substr((string) $view, strlen('recruiting::livewire.dispo.events.')) . '.blade.php';
+                // Blade reicht dem eingebundenen Teil ALLE Variablen des Aufrufers mit — auch die internen dieses
+                // Helfers ($__php, $__datei …). Die duerfen den eingebundenen Teil nicht ueberschreiben.
+                $vars = array_filter(array_merge($mergeData, $data), fn ($k) => !str_starts_with((string) $k, '__'), ARRAY_FILTER_USE_KEY);
+                $html = ($this->render)($datei, $vars, $this);
+
+                return new class($html) {
+                    public function __construct(private string $html)
+                    {
+                    }
+
+                    public function render(): string
+                    {
+                        return $this->html;
+                    }
+                };
+            }
+        };
+        $env->render = $render;
+        $env->basis = $basis;
+
+        return $render($basis . $name . '.blade.php', $vars, $env);
+    }
+
+    private function zeitenTabelle(\Platform\Recruiting\Livewire\Dispo\Events\Show $c, array $mehr = []): string
+    {
+        return $this->rendereTeil('_zeiten-tabelle', array_merge([
+            'rows' => $c->filteredAssignments,
+            'zeilen' => $c->zeitenZeilen,
+            'optionen' => $c->zeitenOptionen,
+            'filter' => $this->callPrivate($c, 'zeitenFilter'),
+            'abweichend' => $c->zeitenAbweichend,
+            'ueberhang' => [],
+            'nachmeldung' => [],
+            'rowSort' => $c->rowSort,
+            'rowSortDir' => $c->rowSortDir,
+            'leer' => 'Keine Einbuchungen für diese Auswahl.',
+        ], $mehr));
+    }
+
+    public function test_zeiten_tabelle_zeigt_start_ende_pause_stunden_je_zeile(): void
+    {
+        [$event, $id] = $this->zeitenWelt();
+        $this->mensch(901, 'Anna', 'Beispiel');
+        $this->mensch(902, 'Bert', 'Spaet');
+        $c = $this->zeitenKomponente((int) $event->id);
+        $html = $this->zeitenTabelle($c);
+        $text = preg_replace('/\s+/', ' ', strip_tags($html));
+
+        foreach (['Mitarbeiter', 'Tätigkeit', 'Datum', 'Geplant', 'Start', 'Ende', 'Pause', 'Stunden', 'Zustand'] as $kopf) {
+            $this->assertStringContainsString($kopf, $text);
+        }
+        $this->assertStringContainsString('Beispiel, Anna', $text);
+        $this->assertMatchesRegularExpression('/Beispiel, Anna Service 01\.10\.2026 14:00–22:00 14:00 22:00 30 Min 7:30 ausgecheckt/', $text);
+        $this->assertMatchesRegularExpression('/Spaet, Bert Service 01\.10\.2026 14:00–22:00 14:30 22:00 30 Min 7:00 ausgecheckt/', $text);
+        $this->assertStringContainsString('ist da', $text);
+        $this->assertStringContainsString('fehlt noch', $text);
+        // Jede Zeile oeffnet das vorhandene Fenster „Zeit“ — dort gelten Grund, Verlauf und Namens-Pflicht.
+        foreach (['plan', 'spaet', 'da', 'fehlt'] as $k) {
+            $this->assertStringContainsString('wire:click="openZeit(' . $id[$k] . ')"', $html);
+        }
+        $this->assertSame(4, substr_count($html, 'wire:click="openZeit('));
+        // Die Abweichung ist an der Zelle markiert — genau einmal (nur der spaete Start).
+        $this->assertSame(1, substr_count($html, 'data-abweichung="start"'));
+        $this->assertSame(0, substr_count($html, 'data-abweichung="ende"'));
+    }
+
+    public function test_zeiten_tabelle_hat_filter_mit_ist_und_ist_nicht_und_den_schnellfilter(): void
+    {
+        [$event] = $this->zeitenWelt();
+        $c = $this->zeitenKomponente((int) $event->id);
+        $html = $this->zeitenTabelle($c);
+
+        foreach (['ztStart', 'ztEnde', 'ztPause'] as $prop) {
+            $this->assertStringContainsString('wire:model.live="' . $prop . '"', $html);
+            $this->assertStringContainsString("wire:click=\"\$set('" . $prop . "Nicht', true)\"", $html);
+            $this->assertStringContainsString("wire:click=\"\$set('" . $prop . "Nicht', false)\"", $html);
+        }
+        $this->assertStringContainsString('>ist nicht</button>', $html);
+        $this->assertStringContainsString('kein Start', $html);
+        $this->assertStringContainsString("wire:click=\"\$set('ztAbweichung', true)\"", $html);
+        $this->assertMatchesRegularExpression('/Weicht vom Plan ab\s*<span[^>]*>1<\/span>/', $html);
+
+        // Eingeschaltet: der Knopf schaltet wieder aus, „ist nicht“ ist als gewaehlt markiert.
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztAbweichung = true;
+        $c->ztStart = ['14:00'];
+        $c->ztStartNicht = true;
+        $an = $this->zeitenTabelle($c);
+        $this->assertStringContainsString("wire:click=\"\$set('ztAbweichung', false)\"", $an);
+        $this->assertMatchesRegularExpression('/data-nicht="1"[^>]*>ist nicht<\/button>/', $an);
+        $this->assertStringContainsString('Start ist nicht', $an, 'steht am Trichter als Hinweis');
+    }
+
+    public function test_zeiten_tabelle_leer_und_mit_marken(): void
+    {
+        [$event, $id] = $this->zeitenWelt();
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztStart = ['03:00'];
+        $leer = $this->zeitenTabelle($c);
+        $this->assertStringContainsString('Keine Einbuchungen für diese Auswahl.', $leer);
+        $this->assertStringNotContainsString('openZeit(', $leer);
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $mit = $this->zeitenTabelle($c, ['nachmeldung' => [$id['da'] => '22:15']]);
+        $this->assertStringContainsString('Ende gemeldet 22:15', $mit);
+    }
+
+    /** Die grosse Tabelle bekommt KEIN „ist nicht“ — der geteilte Spaltenfilter bleibt dort, wie er war. */
+    public function test_spaltenfilter_ohne_nicht_schalter_bleibt_unveraendert(): void
+    {
+        $html = $this->rendereTeil('_column-filter', [
+            'label' => 'Datum', 'prop' => 'rowDays', 'selected' => [],
+            'options' => [['value' => 'a', 'label' => 'A', 'count' => 1], ['value' => 'b', 'label' => 'B', 'count' => 2]],
+        ]);
+        $this->assertStringContainsString('wire:model.live="rowDays"', $html);
+        $this->assertStringNotContainsString('ist nicht', $html);
+        $this->assertStringNotContainsString('Nicht', $html);
+    }
+
+    /** Verdrahtung in der Seite: Knopf, Umschaltung statt beider Tabellen, Teilvorlage ohne $this. */
+    public function test_zeiten_ansicht_ist_in_der_seite_verdrahtet(): void
+    {
+        $seite = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/show.blade.php');
+        $this->assertStringContainsString('wire:click="zeitenAnsichtUmschalten"', $seite);
+        $this->assertStringContainsString("@include('recruiting::livewire.dispo.events._zeiten-tabelle'", $seite);
+        $this->assertSame(1, substr_count($seite, '@if ($zeitenAn)'), 'eine Weiche: Zeiten-Tabelle ODER Liste und grosse Tabelle');
+        $teil = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/_zeiten-tabelle.blade.php');
+        $this->assertStringNotContainsString('$this->', $teil);
+    }
 }

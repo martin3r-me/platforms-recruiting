@@ -16,6 +16,8 @@
         $zeitNachmeldung = $this->zeitNachmeldungen;
         $zeitDienst = $zeitAktiv ? app(\Platform\Recruiting\Services\Zeit\DispoZeiten::class) : null;
         $zeitErledigbar = $this->zeitErledigbar;
+        // Zeiten-Ansicht (Markus 19.12.2026): schlanke Tabelle mit Start, Ende, Pause statt der grossen Tabelle.
+        $zeitenAn = $zeitAktiv && $zeitenAnsicht;
         $statusLabels = [0 => 'Angebot', 1 => 'Auftrag', 2 => 'Beendet', 3 => 'Storno'];
         $statusClasses = [
             0 => 'bg-gray-100 text-gray-700',
@@ -366,13 +368,17 @@
                         <span>Zeiten erfasst nur der Teamleiter</span>
                     </label>
                 @endif
+                {{-- Zeiten-Ansicht: Start, Ende, Pause und Stunden als eigene Spalten, filterbar (Markus 19.12.2026). --}}
+                <button type="button" wire:click="zeitenAnsichtUmschalten"
+                        class="ml-auto rounded border px-3 py-1.5 text-xs {{ $zeitenAn ? 'border-blue-600 bg-blue-50 font-medium text-blue-700' : 'border-gray-300 text-gray-700 hover:bg-gray-50' }}"
+                        title="{{ $zeitenAn ? 'Zurück zur Liste aller Einbuchungen' : 'Start, Ende, Pause und Stunden als Tabelle – zum Prüfen und Filtern' }}">{{ $zeitenAn ? '← Zurück zur Liste' : 'Zeiten' }}</button>
             </div>
         @endif
         {{-- Nachgemeldete Enden warten auf Freigabe (Markus 16.12.2026): solange ist die Veranstaltung nicht abgeschlossen. --}}
         @if ($zeitAktiv && $zeitNachmeldung !== [])
             <div class="border-b border-amber-200 bg-amber-50 px-4 py-2 text-sm text-amber-900">
                 {{ \Platform\Recruiting\Services\Zeit\ZeitNachmelden::hinweis(count($zeitNachmeldung)) }}
-                <span class="text-xs text-amber-800">In der Spalte „Stempel“ steht „Ende gemeldet“ – dort anklicken.</span>
+                <span class="text-xs text-amber-800">In der Spalte „{{ $zeitenAn ? 'Zustand' : 'Stempel' }}“ steht „Ende gemeldet“ – dort anklicken.</span>
             </div>
         @endif
         @if ($zeitAktiv && $zeitErledigbar > 0)
@@ -383,6 +389,20 @@
                         title="Wirkt auf die aktuell gefilterten Zeilen">Alle ausgecheckten als erledigt markieren ({{ $zeitErledigbar }})</button>
             </div>
         @endif
+        @if ($zeitenAn)
+            @include('recruiting::livewire.dispo.events._zeiten-tabelle', [
+                'rows' => $this->filteredAssignments,
+                'zeilen' => $this->zeitenZeilen,
+                'optionen' => $this->zeitenOptionen,
+                'filter' => $this->zeitenFilterFuerAnsicht(),
+                'abweichend' => $this->zeitenAbweichend,
+                'ueberhang' => $zeitUeberhang,
+                'nachmeldung' => $zeitNachmeldung,
+                'rowSort' => $rowSort,
+                'rowSortDir' => $rowSortDir,
+                'leer' => $rowFilter === '' && trim($rowSearch) === '' && $rfAktiv === [] ? 'Keine Einbuchungen.' : 'Keine Einbuchungen für diese Auswahl.',
+            ])
+        @else
         {{-- Mobil: Crew-Liste statt 9-Spalten-Tabelle — Name, Zeit, Chips, grosser Chat-Knopf.
              Desktop (lg:) rendert unveraendert die Tabelle darunter. --}}
         <div class="divide-y divide-gray-100 lg:hidden">
@@ -638,6 +658,7 @@
             </tbody>
         </table>
         </div>
+        @endif
     </div>
 
     @if ($showSendModal)
