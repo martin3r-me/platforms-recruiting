@@ -66,7 +66,65 @@ class StempeluhrRundungTest extends ZeitTestCase
 
         $this->jetzt('2026-10-01 13:31:00');
         $this->assertSame('ok', $this->uhr()->kommen($this->bezug(), $this->akteur(), Stempeluhr::ART_SELBST));
+        // Vor Schichtbeginn eingecheckt: gespeichert wird der Schichtbeginn (14:00 Ortszeit = 12:00 UTC).
+        $this->assertSame('2026-10-01 12:00:00', $this->eintrag()->kommen_at->format('Y-m-d H:i:s'));
+    }
+
+    /** Markus 19./20.12.2026: vor Schichtbeginn eingecheckt zaehlt ab Schichtbeginn; die echte Zeit bleibt am Verlauf. */
+    public function test_selbst_vor_schichtbeginn_bekommt_den_schichtbeginn(): void
+    {
+        $this->jetzt('2026-10-01 13:40:10');
+        $this->assertSame('ok', $this->uhr()->kommen($this->bezug(), $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST));
+
+        $this->assertSame('2026-10-01 12:00:00', $this->eintrag()->kommen_at->format('Y-m-d H:i:s'));
+        $v = ZeitVerlauf::query()->firstOrFail();
+        $this->assertSame('2026-10-01 12:00:00', $v->neu);
+        $this->assertSame('2026-10-01 11:40:10', $v->created_at->format('Y-m-d H:i:s'), 'die echte Uhrzeit bleibt nachvollziehbar');
+        $this->assertSame('selbst', $v->art);
+    }
+
+    public function test_selbst_nach_schichtbeginn_bekommt_die_gerundete_uhrzeit(): void
+    {
+        $this->jetzt('2026-10-01 15:31:00');
+        $this->assertSame('ok', $this->uhr()->kommen($this->bezug(), $this->akteur(), Stempeluhr::ART_SELBST));
+        $this->assertSame('2026-10-01 13:30:00', $this->eintrag()->kommen_at->format('Y-m-d H:i:s'));
+    }
+
+    /** Auch der Knopf „Jetzt einchecken“ des Teamleiters zieht die Zeit nicht vor — das geht nur von Hand. */
+    public function test_stellvertretend_vor_schichtbeginn_bekommt_ebenfalls_den_schichtbeginn(): void
+    {
+        $this->jetzt('2026-10-01 13:10:00');
+        $this->assertSame('ok', $this->uhr()->kommen($this->bezug(), $this->akteur('user', 5, 'Tina Teamleiterin'), Stempeluhr::ART_STELLVERTRETEND));
+        $this->assertSame('2026-10-01 12:00:00', $this->eintrag()->kommen_at->format('Y-m-d H:i:s'));
+    }
+
+    /** Nach vorne ziehen geht nur von Hand: mit Grund, und im Verlauf stehen alt, neu, wer und warum. */
+    public function test_von_hand_laesst_sich_die_zeit_vor_den_schichtbeginn_ziehen_und_steht_im_verlauf(): void
+    {
+        $uhr = $this->uhr();
+        $this->jetzt('2026-10-01 13:40:00');
+        $uhr->kommen($this->bezug(), $this->akteur('rec_employee', 901, 'Max Muster'), Stempeluhr::ART_SELBST);
+
+        $this->jetzt('2026-10-01 14:30:00');
+        $this->assertSame('ungueltig', $uhr->korrigieren($this->bezug(), $this->akteur('user', 5, 'Tina Teamleiterin (Eventzugang)'), ['kommen_at' => '2026-10-01 11:30:00'], ''), 'ohne Grund geht es nicht');
+        $this->assertSame('ok', $uhr->korrigieren($this->bezug(), $this->akteur('user', 5, 'Tina Teamleiterin (Eventzugang)'), ['kommen_at' => '2026-10-01 11:30:00'], 'Aufbau ab 13:30'));
+
         $this->assertSame('2026-10-01 11:30:00', $this->eintrag()->kommen_at->format('Y-m-d H:i:s'));
+        $v = ZeitVerlauf::query()->orderByDesc('id')->firstOrFail();
+        $this->assertSame('kommen_at', $v->feld);
+        $this->assertSame('2026-10-01 12:00:00', $v->alt);
+        $this->assertSame('2026-10-01 11:30:00', $v->neu);
+        $this->assertSame('korrektur', $v->art);
+        $this->assertSame('Tina Teamleiterin (Eventzugang)', $v->akteur_name);
+        $this->assertSame('Aufbau ab 13:30', $v->grund);
+    }
+
+    public function test_ohne_schichtbeginn_wird_stellvertretend_nur_gerundet(): void
+    {
+        $this->jetzt('2026-10-01 13:40:00');
+        $b = new \Platform\Recruiting\Zeit\ZeitBezug('rec_employee', 901, 'rec_dispo_assignment', 1, '2026-10-01', null, null, self::TEAM);
+        $this->assertSame('ok', $this->uhr()->kommen($b, $this->akteur('user', 5, 'Tina Teamleiterin'), Stempeluhr::ART_STELLVERTRETEND));
+        $this->assertSame('2026-10-01 11:45:00', $this->eintrag()->kommen_at->format('Y-m-d H:i:s'));
     }
 
     public function test_selbst_einchecken_endet_mit_dem_schichtende_stellvertretend_nicht(): void

@@ -192,3 +192,14 @@ Ersetzt die entsprechenden Stellen oben.
 - **Erinnerung:** Eingecheckt und die geplante Schicht ist vorbei → Hinweis in der Stempel-Kachel des Portals.
 
 Offen (nicht gebaut): Kennzeichen „kommt später“ (Folie 14, unbeantwortet), Wäsche-Erfassung mit festen Artikeln (Folie 16), Übergabe an ZAS (Folie 18, Dateiaufbau und Lohnarten mit Olaf).
+
+## Nachtrag 20.12.2026 — Check-in vor Schichtbeginn zählt ab Schichtbeginn
+
+Markus, Mail 19.12. („er kann sich 30 Minuten vor Arbeitsbeginn für den Arbeitsbeginn mit der def. Zeit einchecken. Ausnahme ist, wenn der Teamleiter den Check in macht und die Zeit nach vorne ändert“) und Antwort 20.12. („Ja genau so bitte und nur der TL oder PL/Admin kann die Zeit nach vorne ziehen“).
+
+- **Fenster unverändert:** Check-in ab 30 Minuten vor Schichtbeginn.
+- **Gespeicherte Zeit:** Ein Kommen-Stempel vor Schichtbeginn bekommt den geplanten Schichtbeginn; danach wie bisher die Uhrzeit, gerundet auf die Viertelstunde, nie vor dem Beginn (`ZeitRegeln::kommenGespeichert`). Das gilt für den Stempel des Mitarbeiters und für den Knopf „Jetzt einchecken“ von Teamleiter und Disposition.
+- **Nach vorne ziehen:** nur über die Korrektur von Hand (Teamleiter am Eventzugang, Disposition) — mit Pflicht-Grund; am Eventzugang ist der Name des Teamleiters Pflicht. Im Verlauf stehen alt, neu, wer, wann, Grund.
+- **Echte Uhrzeit:** bleibt der Zeitpunkt der Verlaufszeile. Das Portal zeigt „Eingecheckt um 16:40“ und darunter „Deine Zeit zählt ab 17:00 Uhr (Schichtbeginn).“
+- **Bestand:** `recruiting:zeit-fruehe-checkins --tag=JJJJ-MM-TT [--ausfuehren]` setzt frühe Stempel eines Tages auf den Schichtbeginn (Markus: „Ja bitte auf den Schichtbeginn ziehen“, 18.12.). Von Hand gesetzte, gesperrte und an ZAS übergebene Zeiten bleiben und werden genannt.
+

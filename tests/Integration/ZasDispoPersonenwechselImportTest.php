@@ -768,6 +768,12 @@ class ZasDispoPersonenwechselImportTest extends TestCase
                 return \Carbon\CarbonImmutable::instance($zeit);
             }
 
+            public function kommenGespeichert(?\DateTimeInterface $sollVon, \DateTimeInterface $zeit): \Carbon\CarbonImmutable
+            {
+                return $this->runde($zeit);
+            }
+
+
             public function pauseMinuten(int $anwesendMinuten): int
             {
                 return 0;

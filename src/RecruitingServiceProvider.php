@@ -28,6 +28,7 @@ class RecruitingServiceProvider extends ServiceProvider
                 \Platform\Recruiting\Console\Commands\PersonenZusammenlegen::class,
                 \Platform\Recruiting\Console\Commands\AuscheckErinnerungSenden::class,
                 \Platform\Recruiting\Console\Commands\ZeitNachmeldungenMelden::class,
+                \Platform\Recruiting\Console\Commands\ZeitFrueheCheckins::class,
                 \Platform\Recruiting\Console\Commands\SyncContactPhonesCommand::class,
                 \Platform\Recruiting\Console\Commands\DispatchAutoPilotApplicants::class,
                 \Platform\Recruiting\Console\Commands\EnrichInboxApplicants::class,

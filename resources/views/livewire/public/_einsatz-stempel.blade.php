@@ -35,6 +35,9 @@
     @endif
     @if ($zeile['zustand'] === 'eingecheckt')
         <div class="st-stand">Eingecheckt um {{ $zeile['kommen_echt'] ?? $zeile['kommen'] }}</div>
+        @if (($zeile['kommen_ab'] ?? null) !== null)
+            <div class="st-klein">Deine Zeit zählt ab {{ $zeile['kommen_ab'] }} Uhr (Schichtbeginn).</div>
+        @endif
     @elseif ($stempelZusammen !== '')
         <div class="st-stand">{{ $stempelZusammen }}</div>
         <div class="st-klein">Stimmt etwas nicht? Sag deiner Teamleitung oder der Disposition Bescheid.</div>

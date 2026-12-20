@@ -116,6 +116,12 @@ abstract class ZeitTestCase extends DressTestCase
                 return CarbonImmutable::instance($zeit);
             }
 
+            public function kommenGespeichert(?\DateTimeInterface $sollVon, \DateTimeInterface $zeit): CarbonImmutable
+            {
+                return $this->runde($zeit);
+            }
+
+
             public function pauseMinuten(int $anwesendMinuten): int
             {
                 return $anwesendMinuten > 540 ? 45 : ($anwesendMinuten > 360 ? 30 : 0);

@@ -438,8 +438,13 @@ class PortalStempeln
      * Hintergrund). Gespeichert ist nur die gerundete Zeit; die echte ist der Zeitpunkt der Verlaufszeile des
      * Stempels (siehe Stempeluhr). Null, wenn das Kommen zuletzt von Hand gesetzt wurde oder die Verlaufszeile
      * nicht zur gespeicherten Zeit passt — dann zeigt das Portal die gespeicherte Zeit.
+     *
+     * `ab` (Markus 20.12.2026): der Tipp lag VOR der gespeicherten Zeit, weil ein Check-in vor Schichtbeginn ab
+     * Schichtbeginn zaehlt — dann sagt das Portal dazu, ab wann die Zeit zaehlt. Sonst null.
+     *
+     * @return ?array{uhrzeit:string,ab:?string}
      */
-    private function echtesKommen(?ZeitEintrag $e): ?string
+    private function echtesKommen(?ZeitEintrag $e): ?array
     {
         if ($e === null || $e->kommen_at === null) {
             return null;
@@ -459,11 +464,15 @@ class PortalStempeln
             // Rundungsgrenze, passt die Sekunde davor.
             $soll = $e->kommen_at->getTimestamp();
             $tipp = \Carbon\CarbonImmutable::instance($v->created_at);
-            if ($this->regeln->runde($tipp)->getTimestamp() !== $soll && $this->regeln->runde($tipp->subSecond())->getTimestamp() !== $soll) {
+            $beginn = $e->soll_von_at;
+            if ($this->regeln->kommenGespeichert($beginn, $tipp)->getTimestamp() !== $soll
+                && $this->regeln->kommenGespeichert($beginn, $tipp->subSecond())->getTimestamp() !== $soll) {
                 return null;
             }
+            // Auf den Schichtbeginn gehoben (nicht bloss aufgerundet): nur dann der Zusatz.
+            $gehoben = $beginn !== null && $beginn->getTimestamp() === $soll && $this->regeln->runde($tipp->subSecond())->getTimestamp() < $soll;
 
-            return ZeitAnzeige::uhrzeit($v->created_at);
+            return ['uhrzeit' => ZeitAnzeige::uhrzeit($v->created_at), 'ab' => $gehoben ? ZeitAnzeige::uhrzeit($e->kommen_at) : null];
         } catch (\Throwable) {
             return null;
         }
@@ -484,6 +493,7 @@ class PortalStempeln
         $innerhalb = $spaet === null || $jetzt->lte($spaet);
         $von = ZeitAnzeige::uhrzeit($bezug->sollVon);
         $bis = ZeitAnzeige::uhrzeit($bezug->sollBis);
+        $echt = $zustand === 'eingecheckt' ? $this->echtesKommen($e) : null;
 
         return [
             'assignment_id' => $id,
@@ -493,7 +503,9 @@ class PortalStempeln
             'zustand' => $zustand,
             'kommen' => $kommen === null ? null : ZeitAnzeige::uhrzeit($kommen),
             // Nur fuer „Eingecheckt um …“: die Uhrzeit des Tipps. Gerechnet wird weiter mit `kommen` (gerundet).
-            'kommen_echt' => $zustand === 'eingecheckt' ? $this->echtesKommen($e) : null,
+            'kommen_echt' => $echt['uhrzeit'] ?? null,
+            // Vor Schichtbeginn eingecheckt: ab wann die Zeit zaehlt (der Schichtbeginn). Sonst null.
+            'kommen_ab' => $echt['ab'] ?? null,
             'gehen' => $gehen === null ? null : ZeitAnzeige::uhrzeit($gehen),
             'pause' => $pause,
             'arbeitszeit' => $arbeit === null ? null : ZeitRechner::alsStunden($arbeit),

@@ -9,7 +9,7 @@ use Platform\Recruiting\Zeit\ZeitRegeln;
 /**
  * Rheingedeck-Regeln fuers Stempeln (Spec 2026-11-16 §2.2; Fenster und Rundung nach Markus 17./18.11.2026:
  * Check-in ab 30 Minuten vor Schichtbeginn, Check-out bis 4 Stunden nach dem geplanten Ende,
- * jede Zeit auf die naechste Viertelstunde).
+ * jede Zeit auf die naechste Viertelstunde; seit 20.12.2026 zaehlt ein Check-in vor Schichtbeginn ab Schichtbeginn).
  */
 final class RheingedeckZeitRegeln implements ZeitRegeln
 {
@@ -43,6 +43,22 @@ final class RheingedeckZeitRegeln implements ZeitRegeln
         $sekunden = $z->getTimestamp();
 
         return $z->setTimestamp(intdiv($sekunden + intdiv($schritt, 2), $schritt) * $schritt);
+    }
+
+    /**
+     * Markus 19./20.12.2026: Wer vor Schichtbeginn eincheckt, bekommt den geplanten Schichtbeginn; danach die
+     * gerundete Uhrzeit, nie vor dem Beginn. Frueher zaehlt es nur, wenn Teamleiter oder Disposition die Zeit
+     * von Hand aendern (Korrektur mit Grund).
+     */
+    public function kommenGespeichert(?\DateTimeInterface $sollVon, \DateTimeInterface $zeit): CarbonImmutable
+    {
+        $gerundet = $this->runde($zeit);
+        if ($sollVon === null) {
+            return $gerundet;
+        }
+        $beginn = CarbonImmutable::instance($sollVon);
+
+        return $gerundet->lt($beginn) ? $beginn->setTimezone($gerundet->getTimezone()) : $gerundet;
     }
 
     /** Mehr als 6 Stunden anwesend: 30 Minuten, mehr als 9 Stunden: 45, sonst 0. */

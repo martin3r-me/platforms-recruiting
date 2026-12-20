@@ -64,6 +64,9 @@
             <p class="klein">{{ $zeile['tag'] }}{{ $zeileSoll }}</p>
             @if ($zeile['zustand'] === 'eingecheckt')
                 <p>Eingecheckt um {{ $zeile['kommen_echt'] ?? $zeile['kommen'] }}</p>
+                @if (($zeile['kommen_ab'] ?? null) !== null)
+                    <p class="klein">{{ $duzen ? 'Deine' : 'Ihre' }} Zeit zählt ab {{ $zeile['kommen_ab'] }} Uhr (Schichtbeginn).</p>
+                @endif
             @elseif ($zeileZusammen !== '')
                 <p>{{ $zeileZusammen }}</p>
                 <p class="klein">{{ $stempelHinweis }}</p>

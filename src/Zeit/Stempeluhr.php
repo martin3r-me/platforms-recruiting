@@ -15,8 +15,8 @@ use Illuminate\Database\UniqueConstraintViolationException;
  * Aufrufer rufen die Stempeluhr NICHT innerhalb einer eigenen Transaktion auf —
  * sonst greift die Wiederholung bei Deadlock nicht.
  *
- * Kommen und Gehen werden nach ZeitRegeln::runde() gespeichert (Stempel wie Korrektur); die echte
- * Uhrzeit eines Stempels ist der Zeitpunkt seiner Verlaufszeile.
+ * Kommen und Gehen werden nach ZeitRegeln::runde() gespeichert (Stempel wie Korrektur), ein Kommen-Stempel
+ * nach ZeitRegeln::kommenGespeichert(); die echte Uhrzeit eines Stempels ist der Zeitpunkt seiner Verlaufszeile.
  *
  * Gespeichert wird in der PHP-Standard-Zeitzone. Eindeutig ist das nur, wenn diese
  * keine Sommerzeit kennt (UTC) — genau das ist die Host-App.
@@ -74,8 +74,10 @@ class Stempeluhr
                 return 'schon';
             }
 
-            // Fenster an der echten Uhrzeit geprueft, gespeichert wird gerundet.
-            $this->schreibe($e, $b, ['kommen_at' => $this->gerundet($zeit)], $a, $art, null);
+            // Fenster an der echten Uhrzeit geprueft; gespeichert wird, was die Regeln fuer einen Stempel vorgeben
+            // (gerundet, bei Rheingedeck nie vor dem geplanten Beginn). Die echte Uhrzeit steht am Verlauf.
+            $gespeichert = Carbon::instance($this->regeln->kommenGespeichert($b->sollVon, $zeit))->setTimezone(date_default_timezone_get());
+            $this->schreibe($e, $b, ['kommen_at' => $gespeichert], $a, $art, null);
 
             return 'ok';
         }, 3);

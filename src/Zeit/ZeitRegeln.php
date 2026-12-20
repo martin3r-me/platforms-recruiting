@@ -21,5 +21,11 @@ interface ZeitRegeln
      */
     public function runde(\DateTimeInterface $zeit): CarbonImmutable;
 
+    /**
+     * Die Zeit, die ein Kommen-STEMPEL bekommt (selbst wie stellvertretend; eine Korrektur von Hand laeuft
+     * nur ueber runde()). $sollVon = geplanter Schichtbeginn, null = unbekannt.
+     */
+    public function kommenGespeichert(?\DateTimeInterface $sollVon, \DateTimeInterface $zeit): CarbonImmutable;
+
     public function pauseMinuten(int $anwesendMinuten): int;
 }
