@@ -210,7 +210,25 @@
                 this.$nextTick(() => { try { this.$refs.weiter.focus({ preventScroll: true }); } catch (e) {} });
             }, s.reiter ? 260 : 60));
         },
+        // Zweiter Blick nach dem Zeichnen: die Höhe der Blase steht erst fest, wenn Text und Breite
+        // gesetzt sind. Ragt sie dann noch aus dem Bild, wird sie hereingeholt.
+        klemmen() {
+            var b = this.$refs.blase;
+            if (!b || !this.offen) { return; }
+            var r = b.getBoundingClientRect(), vh = window.innerHeight, rand = 12;
+            if (r.height <= 0) { return; }
+            var t = r.top;
+            if (r.bottom > vh - rand) { t = vh - rand - r.height; }
+            if (t < rand) { t = rand; }
+            if (Math.abs(t - r.top) > 1) {
+                this.blase = this.blase.replace(/(^|;)(top|bottom|transform):[^;]*/g, '$1').replace(/;+/g, ';').replace(/^;/, '') + ';top:' + Math.round(t) + 'px';
+            }
+        },
         messen() {
+            this.messenRoh();
+            this.$nextTick(() => this.klemmen());
+        },
+        messenRoh() {
             var vw = window.innerWidth, vh = window.innerHeight, rand = 12, p = 6;
             var breite = Math.min(340, vw - 2 * rand);
             var el = this.ziel(this.schritt.ziel) || this.ziel(this.schritt.ersatz);
@@ -226,15 +244,22 @@
             this.loch = 'top:' + Math.round(o) + 'px;left:' + Math.round(l) + 'px;width:' + Math.round(re - l) + 'px;height:' + Math.round(u - o) + 'px';
             // Rechner: Seitenleiste links ⇒ Blase rechts daneben. Handy: über oder unter dem Element.
             if (r.left < vw / 3 && r.right + p + 14 + breite <= vw - rand) {
-                var oben = Math.max(rand, Math.min(r.top + r.height / 2 - 90, vh - 260));
+                var hoeheSeite = 260;
+                try { if (this.$refs.blase && this.$refs.blase.offsetHeight > 0) { hoeheSeite = this.$refs.blase.offsetHeight; } } catch (e) {}
+                var oben = Math.max(rand, Math.min(r.top + r.height / 2 - 90, vh - hoeheSeite - rand));
                 this.blase = 'left:' + Math.round(r.right + p + 14) + 'px;top:' + Math.round(oben) + 'px;width:' + breite + 'px';
                 return;
             }
             var links = Math.max(rand, Math.min(r.left + r.width / 2 - breite / 2, vw - breite - rand));
-            var senkrecht = (r.top + r.height / 2 > vh / 2)
-                ? 'bottom:' + Math.round(vh - r.top + p + 10) + 'px'
-                : 'top:' + Math.round(r.bottom + p + 10) + 'px';
-            this.blase = 'left:' + Math.round(links) + 'px;' + senkrecht + ';width:' + breite + 'px';
+            // Die Blase bleibt IMMER ganz im Bild (21.12.2026, Meldung „komme nicht raus, kann nicht
+            // scrollen oder schließen“): ist das gezeigte Element hoch (Vorschuss-Kasten) oder das Handy
+            // klein, lag sie vorher ober- oder unterhalb des Bildschirms — samt „Weiter“ und
+            // „Überspringen“, und die Sperre fing jeden Tipp ab. Lieber liegt sie über dem Element.
+            var hoch = 260;
+            try { if (this.$refs.blase && this.$refs.blase.offsetHeight > 0) { hoch = this.$refs.blase.offsetHeight; } } catch (e) {}
+            var oben2 = (r.top + r.height / 2 > vh / 2) ? r.top - p - 10 - hoch : r.bottom + p + 10;
+            oben2 = Math.max(rand, Math.min(oben2, vh - hoch - rand));
+            this.blase = 'left:' + Math.round(links) + 'px;top:' + Math.round(oben2) + 'px;width:' + breite + 'px';
         },
         weiter() {
             if (this.letzter) { this.ende(); return; }
@@ -270,7 +295,7 @@
         <div class="rg-tour-sperre" :class="loch === '' && 'dunkel'"></div>
         <div class="rg-tour-loch" :class="{ aus: loch === '', glanz: !!schritt.neu }" :style="loch"></div>
 
-        <div class="rg-tour-blase" :class="schritt.neu && 'neu'" role="dialog" aria-modal="true" :aria-label="schritt.titel" :style="blase">
+        <div class="rg-tour-blase" x-ref="blase" :class="schritt.neu && 'neu'" role="dialog" aria-modal="true" :aria-label="schritt.titel" :style="blase">
             <span class="rg-tour-plakette" x-show="schritt.neu" style="display:none">Neu</span>
             <h3 x-text="schritt.titel"></h3>
             <p x-text="schritt.text"></p>

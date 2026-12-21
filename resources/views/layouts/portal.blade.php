@@ -413,6 +413,8 @@
             position: fixed; z-index: 42; background: var(--surface); color: var(--ink);
             border-radius: var(--r-card); box-shadow: 0 6px 20px -6px rgba(0, 0, 0, .35); padding: 16px 16px 14px;
             border-top: 3px solid var(--brand);
+            /* Nie höher als der Bildschirm: sonst lägen „Weiter“ und „Überspringen“ außerhalb (21.12.2026). */
+            max-height: calc(100vh - 24px); max-height: calc(100dvh - 24px); overflow-y: auto; box-sizing: border-box;
         }
         .portal-body .rg-tour-blase h3 { font-family: var(--display); font-weight: 400; font-size: 19px; margin: 0 0 6px }
         .portal-body .rg-tour-blase p { font-size: 14.5px; line-height: 1.5; color: var(--ink-2); margin: 0 }
