@@ -55,7 +55,7 @@ final class ThemenSettingsTest extends TestCase
 
         $r = ApplicantSettingsModal::themenEinstellungen(['comms_ooo_topic_text' => str_repeat('a', ApplicantSettingsModal::THEMEN_TEXT_MAX + 1)]);
         $this->assertNull($r['settings']['comms_ooo_topic_text']);
-        $this->assertArrayHasKey('comms_ooo_topic_text', $r['fehler']);
+        $this->assertStringContainsString('Es gilt der automatische Abwesenheitssatz.', $r['fehler']['comms_ooo_topic_text']);
 
         $this->assertArrayHasKey('comms_ooo_topic_text', \Platform\Recruiting\Models\RecApplicantSettings::DEFAULT_SETTINGS);
         $this->assertStringContainsString('wire:model="settings.comms_ooo_topic_text"', $this->blade());

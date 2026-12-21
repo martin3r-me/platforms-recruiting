@@ -32,6 +32,9 @@ final class OooAutoReplyHandler
 {
     public const SETTINGS_KEY = 'comms_ooo_template_id';
 
+    /** Meta-Grenze fuer den Text einer Nachricht mit Antwort-Knoepfen. */
+    private const THEMEN_TEXT_GRENZE = 1024;
+
     public function __construct(private readonly HoldingTemplateSender $sender) {}
 
     public function handle(CommsChannel $channel, CommsWhatsAppThread $thread, CommsWhatsAppMessage $message): void
@@ -186,12 +189,24 @@ final class OooAutoReplyHandler
             return null;
         }
         $fmt = static fn ($ymd): string => $ymd ? \Carbon\Carbon::parse((string) $ymd)->format('d.m.Y') : '';
-
-        return trim(strtr($text, [
+        $werte = [
             '{von}'       => $fmt($settings->getSetting('comms_ooo_from')),
             '{bis}'       => $fmt($settings->getSetting('comms_ooo_until')),
             '{wieder_da}' => $fmt($settings->getSetting('comms_ooo_back_at')),
-        ]));
+        ];
+        // Pruef-Lauf 21.12.: ein Platzhalter ohne Datum (aktiv heisst nur von +
+        // wieder da, „bis“ darf fehlen) ergaebe „bis  ist HR nicht besetzt“ —
+        // dann lieber der automatische Satz, der diesen Fall kennt.
+        foreach ($werte as $platzhalter => $wert) {
+            if ($wert === '' && str_contains($text, $platzhalter)) {
+                return null;
+            }
+        }
+        $fertig = trim(strtr($text, $werte));
+
+        // Die Daten sind laenger als die Platzhalter; ueber der Meta-Grenze fuer
+        // den Text einer Knopf-Nachricht lehnte Meta die ganze Frage ab.
+        return $fertig === '' || mb_strlen($fertig) > self::THEMEN_TEXT_GRENZE ? null : $fertig;
     }
 
     /** Eine Stelle fuer die Aktiv-Pruefung — handle() und vorspann() duerfen nie auseinanderlaufen. */

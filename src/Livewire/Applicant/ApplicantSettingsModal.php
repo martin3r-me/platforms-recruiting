@@ -461,7 +461,8 @@ class ApplicantSettingsModal extends Component
                 $fehler[$schluessel] = 'Nicht gespeichert: die Adresse muss mit https:// beginnen.';
                 $wert = '';
             } elseif ($wert !== '' && $schluessel !== 'comms_topic_lohn_url' && mb_strlen($wert) > self::THEMEN_TEXT_MAX) {
-                $fehler[$schluessel] = 'Nicht gespeichert: höchstens ' . self::THEMEN_TEXT_MAX . ' Zeichen (' . mb_strlen($wert) . ' eingegeben). Es gilt der Vorgabetext.';
+                $fehler[$schluessel] = 'Nicht gespeichert: höchstens ' . self::THEMEN_TEXT_MAX . ' Zeichen (' . mb_strlen($wert) . ' eingegeben). '
+                    . ($schluessel === 'comms_ooo_topic_text' ? 'Es gilt der automatische Abwesenheitssatz.' : 'Es gilt der Vorgabetext.');
                 $wert = '';
             }
             $settings[$schluessel] = $wert === '' ? null : $wert;

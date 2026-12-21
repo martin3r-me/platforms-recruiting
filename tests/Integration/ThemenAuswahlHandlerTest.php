@@ -432,6 +432,37 @@ final class ThemenAuswahlHandlerTest extends TestCase
         $this->assertStringContainsString('Worum geht es?', $body);
     }
 
+    /** Prüf-Lauf 21.12.: fehlendes Datum, nur Platzhalter, zu lang nach dem Füllen — dann der automatische Satz, nie ein schiefer oder leerer Text. */
+    public function test_eigener_abwesenheitstext_faellt_bei_luecken_auf_den_automatischen_satz_zurueck(): void
+    {
+        $basis = [
+            'comms_topic_enabled' => true,
+            'use_informal_address' => true,
+            'comms_ooo_enabled' => true,
+            'comms_ooo_from' => date('Y-m-d', strtotime('-1 days')),
+            'comms_ooo_back_at' => date('Y-m-d', strtotime('3 days')),
+        ];
+        // „bis“ fehlt (erlaubt), der Text nennt es.
+        $this->einstellungen($basis + ['comms_ooo_topic_text' => 'Von {von} bis {bis} ist HR nicht besetzt.']);
+        $this->assertNull($this->ooo()->themenText(self::TEAM));
+        // „bis“ fehlt, der Text nennt es nicht: gilt.
+        $this->einstellungen($basis + ['comms_ooo_topic_text' => 'Ab {wieder_da} wieder da.']);
+        $this->assertSame('Ab ' . date('d.m.Y', strtotime('3 days')) . ' wieder da.', $this->ooo()->themenText(self::TEAM));
+        // Zu lang nach dem Füllen (Daten sind länger als die Platzhalter).
+        $this->einstellungen($basis + ['comms_ooo_topic_text' => str_repeat('a', 990) . ' {von}{von}{von}{von}{von}{von}{von}']);
+        $this->assertNull($this->ooo()->themenText(self::TEAM));
+        $this->einstellungen($basis + ['comms_ooo_topic_text' => str_repeat('a', 1014) . '{von}']);
+        $this->assertSame(1024, mb_strlen((string) $this->ooo()->themenText(self::TEAM)), 'genau an der Grenze gilt der Text noch');
+
+        // Und im Versand: mit Lücke steht der automatische Satz vor der normalen Frage.
+        $this->einstellungen($basis + ['comms_ooo_topic_text' => 'Bis {bis} nicht besetzt.']);
+        [$thread, $msg] = $this->eingang();
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+        $body = $this->gesendet[0]['interactive']['body']['text'];
+        $this->assertStringStartsWith('Wir sind derzeit nicht erreichbar', $body);
+        $this->assertStringContainsString('Worum geht es?', $body);
+    }
+
     public function test_leerer_abwesenheitstext_laesst_den_automatischen_satz(): void
     {
         $this->einstellungen([

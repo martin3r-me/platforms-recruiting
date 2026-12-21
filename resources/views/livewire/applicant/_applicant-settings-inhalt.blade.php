@@ -1248,7 +1248,7 @@
                             Gilt nur, solange der Abwesenheitsmodus aktiv ist, und ersetzt dann den ganzen Text über der Auswahl.
                             Mitarbeiter mit Themen-Auswahl bekommen diese eine Nachricht statt der Abwesenheits-Vorlage.
                             <span class="font-mono">{von}</span>, <span class="font-mono">{bis}</span> und <span class="font-mono">{wieder_da}</span>
-                            werden mit den Abwesenheitsdaten gefüllt. Leer = automatischer Satz „Wir sind vom … bis … nicht erreichbar“ und darunter die normale Frage.
+                            werden mit den Abwesenheitsdaten gefüllt (fehlt ein verwendetes Datum, gilt der automatische Satz). Leer = automatischer Satz „Wir sind vom … bis … nicht erreichbar“ und darunter die normale Frage.
                         </p>
                     </div>
                     <div>
