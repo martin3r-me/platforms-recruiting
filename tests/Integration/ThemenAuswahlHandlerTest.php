@@ -385,8 +385,8 @@ final class ThemenAuswahlHandlerTest extends TestCase
         $this->assertCount(3, $this->gesendet[0]['interactive']['action']['buttons']);
     }
 
-    /** Sebastian 21.12.2026: der Abwesenheitstext ueber der Auswahl ist vom Team formulierbar und ersetzt dann die ganze Frage. */
-    public function test_eigener_abwesenheitstext_ersetzt_die_ganze_frage_und_fuellt_die_daten(): void
+    /** Sebastian 21.12.2026: der Abwesenheitstext ist vom Team formulierbar und steht anstelle des automatischen Satzes vor der Frage. */
+    public function test_eigener_abwesenheitstext_steht_vor_der_frage_und_fuellt_die_daten(): void
     {
         $tag = fn (int $d) => date('Y-m-d', strtotime("{$d} days"));
         $this->einstellungen([
@@ -405,9 +405,10 @@ final class ThemenAuswahlHandlerTest extends TestCase
 
         $this->assertCount(1, $this->gesendet);
         $this->assertSame(
-            sprintf("Danke! Von %s bis %s ist HR nicht besetzt, ab %s wieder da.\nWähl unten aus.", date('d.m.Y', strtotime('-1 days')), date('d.m.Y', strtotime('1 days')), date('d.m.Y', strtotime('2 days'))),
+            sprintf("Danke! Von %s bis %s ist HR nicht besetzt, ab %s wieder da.\nWähl unten aus.", date('d.m.Y', strtotime('-1 days')), date('d.m.Y', strtotime('1 days')), date('d.m.Y', strtotime('2 days')))
+                . "\n\nEigene Frage ohne Abwesenheit",
             $this->gesendet[0]['interactive']['body']['text'],
-            'weder der automatische Satz noch die normale Frage stehen dabei',
+            'eigener Text, Leerzeile, dann die Frage — der automatische Satz steht nicht dabei',
         );
         $this->assertCount(3, $this->gesendet[0]['interactive']['action']['buttons']);
     }
@@ -461,6 +462,42 @@ final class ThemenAuswahlHandlerTest extends TestCase
         $body = $this->gesendet[0]['interactive']['body']['text'];
         $this->assertStringStartsWith('Wir sind derzeit nicht erreichbar', $body);
         $this->assertStringContainsString('Worum geht es?', $body);
+    }
+
+    /** Eigener Text plus Frage über Metas Grenze: der automatische Satz statt einer abgelehnten Nachricht. */
+    public function test_eigener_abwesenheitstext_plus_frage_zu_lang_nimmt_den_automatischen_satz(): void
+    {
+        $basis = [
+            'comms_topic_enabled' => true,
+            'use_informal_address' => true,
+            'comms_topic_text_ask' => str_repeat('f', 100),
+            'comms_ooo_enabled' => true,
+            'comms_ooo_from' => date('Y-m-d', strtotime('-1 days')),
+            'comms_ooo_back_at' => date('Y-m-d', strtotime('3 days')),
+        ];
+        // 922 + Leerzeile (2) + 100 = 1024: passt genau.
+        $this->einstellungen($basis + ['comms_ooo_topic_text' => str_repeat('a', 922)]);
+        [$thread, $msg] = $this->eingang();
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+        $this->assertSame(str_repeat('a', 922) . "\n\n" . str_repeat('f', 100), $this->gesendet[0]['interactive']['body']['text']);
+    }
+
+    public function test_eigener_abwesenheitstext_ein_zeichen_zu_lang_mit_frage(): void
+    {
+        $this->einstellungen([
+            'comms_topic_enabled' => true,
+            'use_informal_address' => true,
+            'comms_topic_text_ask' => str_repeat('f', 100),
+            'comms_ooo_enabled' => true,
+            'comms_ooo_from' => date('Y-m-d', strtotime('-1 days')),
+            'comms_ooo_back_at' => date('Y-m-d', strtotime('3 days')),
+            'comms_ooo_topic_text' => str_repeat('a', 923),
+        ]);
+        [$thread, $msg] = $this->eingang();
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+        $body = $this->gesendet[0]['interactive']['body']['text'];
+        $this->assertStringStartsWith('Wir sind derzeit nicht erreichbar', $body);
+        $this->assertStringEndsWith(str_repeat('f', 100), $body);
     }
 
     public function test_leerer_abwesenheitstext_laesst_den_automatischen_satz(): void

@@ -1238,17 +1238,19 @@
                         <p class="text-xs text-[var(--ui-muted)] mt-1">Leer = Vorgabetext.</p>
                     </div>
                     <div>
-                        <label class="block text-sm font-medium text-[var(--ui-secondary)] mb-1">Text der Themen-Frage bei Abwesenheit</label>
+                        <label class="block text-sm font-medium text-[var(--ui-secondary)] mb-1">Abwesenheitstext vor der Themen-Frage</label>
                         <textarea wire:model="settings.comms_ooo_topic_text" rows="5"
                                   class="w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] text-sm text-[var(--ui-secondary)] p-2"></textarea>
                         @error('settings.comms_ooo_topic_text')
                             <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
                         @enderror
                         <p class="text-xs text-[var(--ui-muted)] mt-1">
-                            Gilt nur, solange der Abwesenheitsmodus aktiv ist, und ersetzt dann den ganzen Text über der Auswahl.
-                            Mitarbeiter mit Themen-Auswahl bekommen diese eine Nachricht statt der Abwesenheits-Vorlage.
+                            Gilt nur, solange der Abwesenheitsmodus aktiv ist. Der Text steht dann in derselben Nachricht über der
+                            Themen-Frage („Danke für deine Nachricht! Worum geht es? …“) und der Auswahl. Mitarbeiter mit Themen-Auswahl
+                            bekommen diese eine Nachricht statt der Abwesenheits-Vorlage.
                             <span class="font-mono">{von}</span>, <span class="font-mono">{bis}</span> und <span class="font-mono">{wieder_da}</span>
-                            werden mit den Abwesenheitsdaten gefüllt (fehlt ein verwendetes Datum, gilt der automatische Satz). Leer = automatischer Satz „Wir sind vom … bis … nicht erreichbar“ und darunter die normale Frage.
+                            werden mit den Abwesenheitsdaten gefüllt. Leer, ein verwendetes Datum fehlt oder zusammen mit der Frage mehr als
+                            1024 Zeichen = automatischer Satz „Wir sind vom … bis … nicht erreichbar“.
                         </p>
                     </div>
                     <div>

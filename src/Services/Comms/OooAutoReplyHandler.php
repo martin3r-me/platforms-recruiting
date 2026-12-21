@@ -33,7 +33,7 @@ final class OooAutoReplyHandler
     public const SETTINGS_KEY = 'comms_ooo_template_id';
 
     /** Meta-Grenze fuer den Text einer Nachricht mit Antwort-Knoepfen. */
-    private const THEMEN_TEXT_GRENZE = 1024;
+    public const THEMEN_TEXT_GRENZE = 1024;
 
     public function __construct(private readonly HoldingTemplateSender $sender) {}
 
@@ -173,7 +173,8 @@ final class OooAutoReplyHandler
      * Eigener Text der Themen-Frage waehrend der Abwesenheit (Sebastian
      * 21.12.2026: der automatische Satz plus „Danke fuer deine Nachricht“
      * klang „sehr komisch“). Ist er eingetragen UND die Abwesenheit aktiv,
-     * ersetzt er die ganze Frage — eine Nachricht, vom Team formuliert. Die
+     * steht er anstelle des automatischen Satzes vor der normalen Frage — eine
+     * Nachricht, der Abwesenheitsteil vom Team formuliert. Die
      * Platzhalter {von}, {bis}, {wieder_da} werden wie in der Meta-Vorlage mit
      * den Abwesenheitsdaten gefuellt (TT.MM.JJJJ; fehlt ein Datum, bleibt die
      * Stelle leer). null = kein eigener Text oder Abwesenheit nicht aktiv.

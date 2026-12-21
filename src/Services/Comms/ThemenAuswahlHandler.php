@@ -156,10 +156,16 @@ final class ThemenAuswahlHandler
 
         $duzen = PublicAddressStyle::informal($settings->getSetting('use_informal_address'));
         $ooo = $this->ooo ?? app(OooAutoReplyHandler::class);
-        // Eigener Abwesenheitstext (21.12.2026) ersetzt die ganze Frage; sonst
-        // wie bisher: automatischer Satz vor der normalen Frage.
-        $body = $ooo->themenText($teamId)
-            ?? ThemenTexte::frage($duzen, $settings->getSetting('comms_topic_text_ask'), $ooo->vorspann($teamId));
+        // Eigener Abwesenheitstext (Sebastian 21.12.2026: der Wortlaut der
+        // Abwesenheits-Vorlage, „und danach der text dann die themenauswahl“)
+        // steht anstelle des automatischen Satzes VOR der normalen Frage. Wird
+        // beides zusammen laenger als Metas Grenze, gilt der automatische Satz.
+        $frage = $settings->getSetting('comms_topic_text_ask');
+        $eigen = $ooo->themenText($teamId);
+        $body = ThemenTexte::frage($duzen, $frage, $eigen ?? $ooo->vorspann($teamId));
+        if ($eigen !== null && mb_strlen($body) > OooAutoReplyHandler::THEMEN_TEXT_GRENZE) {
+            $body = ThemenTexte::frage($duzen, $frage, $ooo->vorspann($teamId));
+        }
 
         // Vierter Punkt „Link zum Portal“ (12/2026): nur mit Schalter und nur,
         // wenn es fuer diesen Menschen einen Zugang gibt. Ab vier Punkten sendet
