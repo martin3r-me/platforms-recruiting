@@ -1147,7 +1147,8 @@ class Inbox extends Component
 
     /**
      * MA hinter dem offenen Chat: Mitarbeiter-Thread direkt, Bewerber-Thread
-     * ueber die aktive Anstellung dieser Bewerbung (wie InboxQuery::kindOf).
+     * ueber den Mitarbeiter der Zeile (aktive Anstellung dieser Bewerbung, sonst
+     * eindeutig ueber die Nummer — wie InboxQuery::hydrate).
      */
     private function forwardEmployee(): ?\Platform\Recruiting\Models\RecEmployee
     {
@@ -1162,7 +1163,10 @@ class Inbox extends Component
 
         return match ($row->subjectType) {
             'employee' => $query->whereKey($row->subjectId)->first(),
-            'applicant' => $query->where('rec_applicant_id', $row->subjectId)->where('is_active', true)->orderByDesc('id')->first(),
+            // Der Mitarbeiter, den die Zeile zeigt (Anstellung zur Bewerbung, sonst
+            // eindeutig ueber die Nummer — InboxQuery::hydrate). Eine Quelle fuer
+            // Kopf, Ampel und Weiterleitung, damit sie nie auseinanderlaufen (21.12.2026).
+            'applicant' => $row->employeeId !== null ? $query->whereKey($row->employeeId)->first() : null,
             default => null,
         };
     }

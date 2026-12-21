@@ -379,8 +379,8 @@ final class InboxQuery
         );
 
         $filialeOf = $withFiliale
-            ? $this->filialeResolver($teamId, $threads, $aktiveAnstellungen)
-            : static fn (string $contextModel, ?int $contextId): ?int => null;
+            ? $this->filialeResolver($teamId, $threads, $aktiveAnstellungen, array_values(array_unique($maPerNummer)))
+            : static fn (string $contextModel, ?int $contextId, ?int $maPerNummer = null): ?int => null;
 
         // Geschwister je Nummer (letzte 10 Ziffern) zaehlen — nur fuer den Hinweis-Chip.
         $byDigits = [];
@@ -422,6 +422,7 @@ final class InboxQuery
                 'filiale' => $filialeOf(
                     (string) ($thread->context_model ?? ''),
                     $thread->context_model_id ? (int) $thread->context_model_id : null,
+                    $maPerNummer[$id] ?? null,
                 ),
                 ...self::themaFelder($themen[$id] ?? null),
                 'parked' => $parkenAn && self::geparkt($themen[$id] ?? null, $hrAntwort[$id] ?? null),
@@ -525,17 +526,20 @@ final class InboxQuery
      *  - Mitarbeiter-Thread: Kostenstelle am MA, sonst an seiner Stelle;
      *  - Bewerber-Thread mit aktiver Anstellung: die der Anstellung
      *    (dieselbe Zuordnung wie kindOf() → "Mitarbeiter");
+     *  - Bewerber-Thread, dessen Nummer einem aktiven Mitarbeiter gehoert
+     *    (mitarbeiterPerNummer): die dieses Mitarbeiters;
      *  - sonst: Kostenstelle der Stelle an der Bewerbung;
      *  - nicht zugeordnet / nichts ableitbar: null ("ohne Filiale").
      * Drei gebuendelte Abfragen fuer die ganze Grundmenge, nicht je Chat.
      *
      * @param iterable<CommsWhatsAppThread> $threads
-     * @return \Closure(string, ?int): ?int
+     * @param list<int> $perNummer Mitarbeiter-IDs, die ueber die Nummer an einem Bewerber-Chat haengen
+     * @return \Closure(string, ?int, ?int): ?int dritter Wert: Mitarbeiter ueber die Nummer (oder null)
      */
-    private function filialeResolver(int $teamId, iterable $threads, \Illuminate\Support\Collection $aktiveAnstellungen): \Closure
+    private function filialeResolver(int $teamId, iterable $threads, \Illuminate\Support\Collection $aktiveAnstellungen, array $perNummer = []): \Closure
     {
         $applicantIds = [];
-        $employeeIds = [];
+        $employeeIds = $perNummer;
         foreach ($threads as $thread) {
             $id = $thread->context_model_id ? (int) $thread->context_model_id : null;
             if ($id === null) {
@@ -577,9 +581,12 @@ final class InboxQuery
             isset($stelleKst[(int) $ma->rec_position_id]) ? (string) $stelleKst[(int) $ma->rec_position_id] : null,
         );
 
-        return function (string $contextModel, ?int $contextId) use ($mitarbeiter, $anstellungJeBewerbung, $bewerbungStelle, $stelleKst, $block): ?int {
+        return function (string $contextModel, ?int $contextId, ?int $maPerNummer = null) use ($mitarbeiter, $anstellungJeBewerbung, $bewerbungStelle, $stelleKst, $block): ?int {
             if ($contextId === null) {
                 return null;
+            }
+            if ($maPerNummer !== null && $mitarbeiter->has($maPerNummer)) {
+                return $block($mitarbeiter->get($maPerNummer));
             }
             if ($this->isEmployeeContext($contextModel)) {
                 return $block($mitarbeiter->get($contextId));

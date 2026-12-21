@@ -528,6 +528,42 @@ class InboxQueryCompletenessTest extends TestCase
         $this->assertSame($vorher['applicants'], $nachher['applicants']);
     }
 
+    public function test_rg_und_ma_akte_derselben_person_mit_einer_nummer_sind_ein_treffer(): void
+    {
+        $thread = self::bewerbungMitChat(7020, '+49 151 70007020');
+        Capsule::table('rec_employees')->insert([
+            ['id' => 9020, 'uuid' => 'ma-9020', 'team_id' => self::TEAM, 'is_active' => true, 'phone' => '+49 151 70007020', 'person_key' => 'pk-7020'],
+            ['id' => 9021, 'uuid' => 'ma-9021', 'team_id' => self::TEAM, 'is_active' => true, 'phone' => '0151 70007020', 'person_key' => 'pk-7020'],
+        ]);
+
+        $row = self::findRow((new InboxQuery())->page(self::TEAM, new InboxFilter(), 50, 0, self::JETZT)['rows'], $thread);
+
+        $this->assertSame(9020, $row->employeeId, 'Zwei Akten derselben Person (gleicher person_key) sind kein Zweifelsfall.');
+        $this->assertContains($thread, $this->threadIds(new InboxFilter(kind: 'employees')));
+    }
+
+    public function test_filiale_eines_ueber_die_nummer_erkannten_mitarbeiters_ist_die_seiner_akte(): void
+    {
+        // Bewerbung ohne Stelle (= „ohne Filiale“), die Akte traegt Kostenstelle 310 → Filiale 300.
+        $thread = self::bewerbungMitChat(7022, '+49 151 70007022');
+        Capsule::table('rec_employees')->insert([
+            'id' => 9022, 'uuid' => 'ma-9022', 'team_id' => self::TEAM, 'is_active' => true, 'phone' => '+49 151 70007022', 'cost_center' => '310',
+        ]);
+
+        $this->assertContains($thread, $this->threadIds(new InboxFilter(filiale: '300')));
+        $this->assertNotContains($thread, $this->threadIds(new InboxFilter(filiale: 'ohne')));
+    }
+
+    public function test_weiterleitung_und_ampel_nehmen_denselben_mitarbeiter_wie_die_zeile(): void
+    {
+        $inbox = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Livewire/Conversations/Inbox.php');
+        $this->assertStringContainsString(
+            "'applicant' => \$row->employeeId !== null ? \$query->whereKey(\$row->employeeId)->first() : null,",
+            $inbox,
+            'forwardEmployee() muss den Mitarbeiter der Zeile nehmen — sonst zeigt der Kopf einen Mitarbeiter, die Weiterleitung an Dispo kennt ihn aber nicht.',
+        );
+    }
+
     private static function bewerbungMitChat(int $applicantId, string $phone): int
     {
         Capsule::table('rec_applicants')->insert([
