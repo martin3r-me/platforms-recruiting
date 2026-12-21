@@ -510,7 +510,9 @@ class Inbox extends Component
     public function contextChips(): array
     {
         $row = $this->selectedRow;
-        if ($row === null || $row->subjectType !== 'applicant' || $row->subjectId === null) {
+        // Phase, Stelle und Termin gehoeren zum BEWERBER. Ist aus der Bewerbung
+        // schon ein aktiver Mitarbeiter geworden, bleiben sie weg (Sebastian 21.12.2026).
+        if ($row === null || $row->subjectType !== 'applicant' || $row->subjectId === null || $row->employeeId !== null) {
             return [];
         }
 

@@ -368,7 +368,7 @@
                                     @if ($rowOwnerKuerzel !== null)
                                         <span class="rounded bg-gray-100 px-1.5 py-0.5 text-gray-600" title="{{ $rowOwnerName }}">{{ $rowOwnerKuerzel }}</span>
                                     @endif
-                                    @if ($row->subjectType === 'employee')
+                                    @if ($row->employeeId !== null)
                                         <span class="rounded bg-emerald-50 px-1.5 py-0.5 text-emerald-700">MA</span>
                                     @endif
                                     @if ($row->subjectType === 'unassigned')

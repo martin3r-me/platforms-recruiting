@@ -764,6 +764,21 @@ final class InboxQuery
             ->get(['id', 'first_name', 'last_name', 'rec_applicant_id'])
             ->keyBy('id');
 
+        // Bewerbungen, aus denen ein aktiver Mitarbeiter wurde: der Chat haengt
+        // weiter an der Bewerbung (Verlauf, Versand, Zustaendigkeit bleiben),
+        // aber der Kopf soll den MITARBEITER zeigen — MA-Akte statt
+        // Bewerberakte, keine Phase (Sebastian 21.12.2026). Aufsteigend nach
+        // ID, damit bei zwei aktiven Akten die juengste gewinnt — dieselbe
+        // Wahl wie Inbox::forwardEmployee() fuer die Akten-Ampel.
+        $employeeOfApplicant = $applicantIds === [] ? [] : RecEmployee::query()
+            ->where('team_id', $teamId)
+            ->where('is_active', true)
+            ->whereIn('rec_applicant_id', $applicantIds)
+            ->orderBy('id')
+            ->pluck('id', 'rec_applicant_id')
+            ->map(fn ($id) => (int) $id)
+            ->all();
+
         $out = [];
         foreach ($rows as $row) {
             $type = 'unassigned';
@@ -776,6 +791,7 @@ final class InboxQuery
             $secondaryLabel = null;
             $subjectId = $row['context_model_id'];
             $contextLabel = null;
+            $employeeId = null;
 
             // Zeigt die Verknuepfung auf einen Geloeschten, bleibt der Chat
             // "nicht zugeordnet" — sonst kann HR ihn nie von Hand zuordnen
@@ -793,6 +809,7 @@ final class InboxQuery
                 // und der Sprung nur noch verwirrend.
                 $url = $employee ? $this->safeRoute('recruiting.employees.show', ['employee' => $subjectId]) : null;
                 $urlLabel = 'MA-Akte';
+                $employeeId = (int) $subjectId;
 
                 // Wer beides hat, bekommt beides: die urspruengliche Bewerbung
                 // als zweiten Link, statt sie zu verstecken.
@@ -809,6 +826,16 @@ final class InboxQuery
                 $owner = $applicant?->owned_by_user_id;
                 $url = $applicant ? $this->safeRoute('recruiting.applicants.show', ['applicant' => $subjectId]) : null;
                 $urlLabel = 'Bewerberakte';
+
+                $employeeId = $employeeOfApplicant[(int) $subjectId] ?? null;
+                if ($employeeId !== null) {
+                    // Schon Mitarbeiter: die MA-Akte ist das Ziel, die Bewerbung
+                    // bleibt als zweiter Link — wie beim Mitarbeiter-Chat.
+                    $secondaryUrl = $url;
+                    $secondaryLabel = 'Bewerbung';
+                    $url = $this->safeRoute('recruiting.employees.show', ['employee' => $employeeId]);
+                    $urlLabel = 'MA-Akte';
+                }
             } elseif ($row['context_model'] !== '' && !self::isBareContact($row['context_model'])
                 && $row['context_model'] !== RecEmployee::class
                 && !in_array($row['context_model'], [$applicantMorph, RecApplicant::class], true)) {
@@ -838,6 +865,7 @@ final class InboxQuery
                 topicLabel: $this->themaLabel($teamId, $row['topic'] ?? null, $row['topic_dispo_channel_id'] ?? null),
                 topicNote: self::themaVermerk($row['topic_state'] ?? null),
                 followup: $row['followup'] ?? null,
+                employeeId: $employeeId,
             );
         }
 

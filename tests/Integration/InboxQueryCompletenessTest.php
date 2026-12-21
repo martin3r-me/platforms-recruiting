@@ -343,6 +343,128 @@ class InboxQueryCompletenessTest extends TestCase
         $this->assertTrue($ohneKanal['fallback'], 'Team ohne konfiguriertes Konto muss den Rueckfall-Pfad melden.');
     }
 
+    // ── Mitarbeiter hinter einer Bewerbung (Sebastian 21.12.2026) ──────────
+    // Diese Tests legen eigene Zeilen an und stehen deshalb bewusst am ENDE:
+    // die Zaehl-Tests weiter oben rechnen mit den festen Fixtures.
+
+    public function test_chat_an_der_bewerbung_eines_aktiven_mitarbeiters_fuehrt_in_die_ma_akte(): void
+    {
+        $thread = self::bewerbungMitChat(7001, '+49 151 70007001');
+        Capsule::table('rec_employees')->insert([
+            'id' => 9001, 'uuid' => 'ma-9001', 'team_id' => self::TEAM, 'is_active' => true, 'rec_applicant_id' => 7001,
+        ]);
+
+        $row = self::findRow((new InboxQuery())->page(self::TEAM, new InboxFilter(), 50, 0, self::JETZT)['rows'], $thread);
+
+        $this->assertNotNull($row);
+        $this->assertSame(9001, $row->employeeId, 'Der aktive Mitarbeiter hinter der Bewerbung muss an der Zeile stehen.');
+        $this->assertSame('MA-Akte', $row->urlLabel);
+        $this->assertSame('Bewerbung', $row->secondaryLabel, 'Die Bewerbung bleibt als zweiter Link erreichbar.');
+        // Der Chat selbst bleibt, wo er ist: Verlauf, Versand und Zustaendigkeit haengen an der Bewerbung.
+        $this->assertSame('applicant', $row->subjectType);
+        $this->assertSame(7001, $row->subjectId);
+    }
+
+    public function test_bewerbung_mit_inaktivem_mitarbeiter_bleibt_bewerberakte(): void
+    {
+        $thread = self::bewerbungMitChat(7002, '+49 151 70007002');
+        Capsule::table('rec_employees')->insert([
+            'id' => 9002, 'uuid' => 'ma-9002', 'team_id' => self::TEAM, 'is_active' => false, 'rec_applicant_id' => 7002,
+        ]);
+
+        $row = self::findRow((new InboxQuery())->page(self::TEAM, new InboxFilter(), 50, 0, self::JETZT)['rows'], $thread);
+
+        $this->assertNull($row->employeeId);
+        $this->assertSame('Bewerberakte', $row->urlLabel);
+        $this->assertNull($row->secondaryLabel);
+    }
+
+    public function test_mitarbeiter_eines_fremden_teams_zaehlt_nicht(): void
+    {
+        $thread = self::bewerbungMitChat(7003, '+49 151 70007003');
+        Capsule::table('rec_employees')->insert([
+            'id' => 9003, 'uuid' => 'ma-9003', 'team_id' => self::TEAM_OHNE_KANAL, 'is_active' => true, 'rec_applicant_id' => 7003,
+        ]);
+
+        $row = self::findRow((new InboxQuery())->page(self::TEAM, new InboxFilter(), 50, 0, self::JETZT)['rows'], $thread);
+
+        $this->assertNull($row->employeeId);
+        $this->assertSame('Bewerberakte', $row->urlLabel);
+    }
+
+    public function test_reiner_bewerber_hat_keinen_mitarbeiter_an_der_zeile(): void
+    {
+        $row = self::findRow((new InboxQuery())->page(self::TEAM, new InboxFilter(), 50, 0, self::JETZT)['rows'], self::$threadBewerber);
+
+        $this->assertNull($row->employeeId);
+        $this->assertSame('Bewerberakte', $row->urlLabel);
+    }
+
+    public function test_bei_zwei_aktiven_akten_gilt_die_juengste_wie_bei_der_akten_ampel(): void
+    {
+        $thread = self::bewerbungMitChat(7004, '+49 151 70007004');
+        Capsule::table('rec_employees')->insert([
+            ['id' => 9004, 'uuid' => 'ma-9004', 'team_id' => self::TEAM, 'is_active' => true, 'rec_applicant_id' => 7004],
+            ['id' => 9005, 'uuid' => 'ma-9005', 'team_id' => self::TEAM, 'is_active' => true, 'rec_applicant_id' => 7004],
+        ]);
+
+        $row = self::findRow((new InboxQuery())->page(self::TEAM, new InboxFilter(), 50, 0, self::JETZT)['rows'], $thread);
+
+        $this->assertSame(9005, $row->employeeId);
+    }
+
+    public function test_chat_an_der_mitarbeiter_akte_traegt_den_mitarbeiter(): void
+    {
+        Capsule::table('rec_employees')->insert([
+            'id' => 9006, 'uuid' => 'ma-9006', 'team_id' => self::TEAM, 'is_active' => true,
+        ]);
+        $thread = self::createThread(self::$channelId, '+49 151 70007006', \Platform\Recruiting\Models\RecEmployee::class, 9006);
+
+        $row = self::findRow((new InboxQuery())->page(self::TEAM, new InboxFilter(), 50, 0, self::JETZT)['rows'], $thread);
+
+        $this->assertSame('employee', $row->subjectType);
+        $this->assertSame(9006, $row->employeeId);
+        $this->assertSame('MA-Akte', $row->urlLabel);
+    }
+
+    public function test_einzelzeile_eines_chats_kennt_den_mitarbeiter_ebenfalls(): void
+    {
+        $thread = self::bewerbungMitChat(7007, '+49 151 70007007');
+        Capsule::table('rec_employees')->insert([
+            'id' => 9007, 'uuid' => 'ma-9007', 'team_id' => self::TEAM, 'is_active' => true, 'rec_applicant_id' => 7007,
+        ]);
+
+        $row = (new InboxQuery())->rowForThread(CommsWhatsAppThread::findOrFail($thread), self::TEAM, self::JETZT);
+
+        $this->assertSame(9007, $row->employeeId);
+        $this->assertSame('MA-Akte', $row->urlLabel);
+    }
+
+    public function test_kopf_und_liste_richten_sich_nach_dem_mitarbeiter(): void
+    {
+        $inbox = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Livewire/Conversations/Inbox.php');
+        $this->assertStringContainsString(
+            "if (\$row === null || \$row->subjectType !== 'applicant' || \$row->subjectId === null || \$row->employeeId !== null) {",
+            $inbox,
+            'Phase, Stelle und Termin gehoeren zum Bewerber — beim Mitarbeiter bleiben sie weg.',
+        );
+
+        $blade = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/conversations/inbox.blade.php');
+        $this->assertStringContainsString('@if ($row->employeeId !== null)', $blade, 'Die Marke „MA“ in der Liste haengt am Mitarbeiter, nicht an der Verknuepfung des Chats.');
+        $this->assertStringNotContainsString("@if (\$row->subjectType === 'employee')", $blade);
+    }
+
+    private static function bewerbungMitChat(int $applicantId, string $phone): int
+    {
+        Capsule::table('rec_applicants')->insert([
+            'id' => $applicantId, 'uuid' => 'uuid-applicant-' . $applicantId, 'team_id' => self::TEAM,
+            'progress' => 0, 'is_active' => true, 'auto_pilot' => false,
+            'created_at' => date('Y-m-d H:i:s', self::JETZT), 'updated_at' => date('Y-m-d H:i:s', self::JETZT),
+        ]);
+
+        return self::createThread(self::$channelId, $phone, 'rec_applicant', $applicantId);
+    }
+
     /** @return list<int> */
     private function threadIds(InboxFilter $filter): array
     {

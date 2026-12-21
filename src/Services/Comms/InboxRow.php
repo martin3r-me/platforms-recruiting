@@ -47,5 +47,13 @@ final class InboxRow
          * Geloest nur ueber „Erledigt“, nie durch eine Antwort.
          */
         public readonly ?array $followup = null,
+        /**
+         * Aktiver Mitarbeiter hinter dem Chat: beim Mitarbeiter-Chat er selbst,
+         * beim Bewerber-Chat die aktive Anstellung zu dieser Bewerbung (die
+         * juengste, wie bei der Akten-Ampel). null = (noch) kein Mitarbeiter.
+         * Der Chat bleibt dabei an der Bewerbung haengen — das hier steuert nur
+         * die Anzeige (Sebastian 21.12.2026).
+         */
+        public readonly ?int $employeeId = null,
     ) {}
 }
