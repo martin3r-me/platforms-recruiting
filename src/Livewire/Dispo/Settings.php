@@ -217,7 +217,7 @@ class Settings extends Component
     /**
      * Portal als App (Baustein D): Zahlen und Meldungen, nur lesend. Jeder Fehler heisst „leer“.
      *
-     * @return array{als_app:int, push_an:int, push_abgelehnt:int, befreit:int, gruende:array<string,int>, liste:list<array<string,mixed>>}
+     * @return array{als_app:int, push_an:int, push_abgelehnt:int, befreit:int, gruende:array<string,int>, meldungen:int}
      */
     public function portalAppUebersicht(): array
     {
@@ -225,7 +225,7 @@ class Settings extends Component
             return app(\Platform\Recruiting\Services\PortalAppStand::class)->uebersicht($this->teamId());
         } catch (\Throwable) {
             return ['als_app' => 0, 'push_an' => 0, 'push_abgelehnt' => 0, 'befreit' => 0,
-                    'gruende' => array_fill_keys(array_keys(\Platform\Recruiting\Support\PortalAppRegel::GRUENDE), 0), 'liste' => []];
+                    'gruende' => array_fill_keys(array_keys(\Platform\Recruiting\Support\PortalAppRegel::GRUENDE), 0), 'meldungen' => 0];
         }
     }
 

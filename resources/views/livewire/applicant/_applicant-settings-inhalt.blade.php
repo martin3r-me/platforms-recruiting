@@ -1188,7 +1188,7 @@
                                    wire:model="settings.comms_topic_nur_pilot"
                                    class="w-5 h-5 text-[var(--ui-primary)] border-[var(--ui-border)] rounded focus:ring-[var(--ui-primary)]">
                             <div>
-                                <span class="text-sm font-medium text-[var(--ui-secondary)]">Nur für die Pilotgruppe (Mitarbeiter mit neuem Portal)</span>
+                                <span class="text-sm font-medium text-[var(--ui-secondary)]">Nur für Mitarbeiter mit neuem Portal</span>
                                 <p class="text-xs text-[var(--ui-muted)] mt-0.5">
                                     Aus = alle aktiven Mitarbeiter des Teams.
                                 </p>
@@ -1326,7 +1326,7 @@
                                    wire:model="settings.einsatz_pruefung_nur_pilot"
                                    class="w-5 h-5 text-[var(--ui-primary)] border-[var(--ui-border)] rounded focus:ring-[var(--ui-primary)]">
                             <div>
-                                <span class="text-sm font-medium text-[var(--ui-secondary)]">HR-Fälle nur für die Pilotgruppe</span>
+                                <span class="text-sm font-medium text-[var(--ui-secondary)]">HR-Fälle nur für Mitarbeiter mit neuem Portal</span>
                                 <p class="text-xs text-[var(--ui-muted)] mt-0.5">
                                     Aus = für alle eingebuchten Mitarbeiter.
                                 </p>

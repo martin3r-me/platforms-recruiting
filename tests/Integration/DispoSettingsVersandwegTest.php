@@ -303,6 +303,11 @@ class DispoSettingsVersandwegTest extends TestCase
                   'Haben die App', 'Benachrichtigungen an', 'Benachrichtigungen abgelehnt', 'In Ruhe gelassen', 'Noch keine Meldungen.'] as $text) {
             $this->assertStringContainsString($text, $html, $text);
         }
+        // Sebastian 21.12.2026: die Liste der Meldungen steht im HR-Schreibtisch, hier nur Zahl und Verweis.
+        $blade = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/settings.blade.php');
+        $this->assertStringNotContainsString("\$appUebersicht['liste']", $blade);
+        $this->assertStringContainsString("route('recruiting.dashboard.hr-desk', ['tab' => 'mitarbeiter', 'liste' => 'app'])", $blade);
+        $this->assertStringContainsString('recruiting.dashboard.hr-desk', (string) file_get_contents(dirname(__DIR__, 2) . '/routes/web.php'));
     }
 
     /** Sebastian 17.12.2026: Tour abgenommen — Schalter „für alle“, Vorgabe aus, geschuetzt, nur Freigeber. */

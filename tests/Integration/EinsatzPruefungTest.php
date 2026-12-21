@@ -1263,7 +1263,7 @@ final class EinsatzPruefungTest extends TestCase
 
         $this->assertSame(0, RecHrDeskCase::query()->where('rec_employee_id', $alt->id)->count());
         $this->assertSame(1, RecHrDeskCase::query()->where('rec_employee_id', $pilot->id)->count());
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 1 ', $this->letzteAusgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 1 ', $this->letzteAusgabe);
         $this->assertStringContainsString('  MA #'.$alt->id."\n", $this->letzteAusgabe);
         $this->assertStringContainsString('davon 1 neu auf dem HR-Schreibtisch', $this->letzteAusgabe);
     }
@@ -1280,7 +1280,7 @@ final class EinsatzPruefungTest extends TestCase
 
         $this->assertSame(1, RecHrDeskCase::query()->where('rec_employee_id', $alt->id)->count());
         $this->assertSame(1, RecHrDeskCase::query()->where('rec_employee_id', $pilot->id)->count());
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 0 ', $this->letzteAusgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 0 ', $this->letzteAusgabe);
     }
 
     public function test_pilot_sperre_ausdruecklich_an_wirkt_wie_die_vorgabe(): void
@@ -1305,7 +1305,7 @@ final class EinsatzPruefungTest extends TestCase
         $this->laufe('2026-10-01');
 
         $this->assertSame(1, RecHrDeskCase::query()->count());
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 0 ', $this->letzteAusgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 0 ', $this->letzteAusgabe);
     }
 
     /**
@@ -1323,7 +1323,7 @@ final class EinsatzPruefungTest extends TestCase
         $this->laufe('2026-10-01');
 
         $this->assertSame(1, RecHrDeskCase::query()->where('rec_employee_id', $rg->id)->count());
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 0 ', $this->letzteAusgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 0 ', $this->letzteAusgabe);
     }
 
     public function test_pilot_sperre_schwester_nur_ueber_person_key_zaehlt_wie_beim_boten(): void
@@ -1337,7 +1337,7 @@ final class EinsatzPruefungTest extends TestCase
         $this->laufe('2026-10-01');
 
         $this->assertSame(1, RecHrDeskCase::query()->where('rec_employee_id', $ma->id)->count());
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 0 ', $this->letzteAusgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 0 ', $this->letzteAusgabe);
     }
 
     public function test_pilot_sperre_ohne_jede_umgestellte_anstellung_im_umfang_kein_fall(): void
@@ -1351,7 +1351,7 @@ final class EinsatzPruefungTest extends TestCase
         $this->laufe('2026-10-01');
 
         $this->assertSame(0, RecHrDeskCase::query()->count());
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 1 ', $this->letzteAusgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 1 ', $this->letzteAusgabe);
     }
 
     public function test_pilot_sperre_laesst_bestehende_offene_faelle_stehen(): void
@@ -1367,7 +1367,7 @@ final class EinsatzPruefungTest extends TestCase
 
         $this->assertSame(1, RecHrDeskCase::query()->where('status', RecHrDeskCase::STATUS_OPEN)->count(), 'kein Aufraeumen');
         // Der offene Fall verhindert schon den neuen — also nichts zurueckgehalten.
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 0 ', $this->letzteAusgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 0 ', $this->letzteAusgabe);
     }
 
     public function test_pilot_sperre_der_trockenlauf_zaehlt_die_uebersprungenen(): void
@@ -1377,7 +1377,7 @@ final class EinsatzPruefungTest extends TestCase
 
         $this->laufe('2026-10-01', ['--dry-run' => true]);
 
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 1 ', $this->letzteAusgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 1 ', $this->letzteAusgabe);
         $this->assertStringContainsString('davon 0 neu auf dem HR-Schreibtisch', $this->letzteAusgabe);
         $this->assertSame(0, RecHrDeskCase::query()->count());
     }

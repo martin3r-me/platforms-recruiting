@@ -67,7 +67,7 @@ final class ThemenSettingsTest extends TestCase
     {
         $this->assertTrue(RecApplicantSettings::DEFAULT_SETTINGS['comms_topic_nur_pilot']);
         $this->assertMatchesRegularExpression('~<input type="checkbox"[^>]*wire:model="settings\.comms_topic_nur_pilot"~s', $this->blade());
-        $this->assertStringContainsString('Nur für die Pilotgruppe (Mitarbeiter mit neuem Portal)', $this->blade());
+        $this->assertStringContainsString('Nur für Mitarbeiter mit neuem Portal', $this->blade());
         $this->assertStringContainsString('Aus = alle aktiven Mitarbeiter des Teams', $this->blade());
 
         $this->assertFalse(ApplicantSettingsModal::themenEinstellungen(['comms_topic_nur_pilot' => 'false'])['settings']['comms_topic_nur_pilot']);

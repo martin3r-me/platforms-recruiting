@@ -105,7 +105,8 @@ final class PortalAppStandTest extends TestCase
         $this->assertSame('aus', $d->fuer([5])['stand']);
         $this->assertFalse($d->weiterImBrowser(self::TEAM, 5, [5], 'anderes', 'iphone'));
         $d->appGemeldet(self::TEAM, 5, true, 'an');
-        $this->assertSame([], $d->uebersicht(self::TEAM)['liste']);
+        $this->assertSame(0, $d->uebersicht(self::TEAM)['meldungen']);
+        $this->assertSame([], $d->meldungen(self::TEAM));
     }
 
     public function test_frisch_heisst_pflicht(): void
@@ -274,13 +275,41 @@ final class PortalAppStandTest extends TestCase
         $this->assertSame(0, $u['push_abgelehnt'], 'an auf einem Gerät schlägt abgelehnt auf dem anderen');
         $this->assertSame(['finde_nicht' => 1, 'gibt_es_nicht' => 0, 'kein_handy' => 1, 'anderes' => 0], $u['gruende']);
         $this->assertSame(1, $u['befreit']);
-        $this->assertCount(2, $u['liste']);
+        $this->assertSame(2, $u['meldungen']);
+        $this->assertArrayNotHasKey('liste', $u, 'die Liste steht im HR-Schreibtisch, nicht mehr in den Einstellungen');
+
+        $liste = $d->meldungen(self::TEAM);
+        $this->assertCount(2, $liste);
         $this->assertSame(
-            ['name' => 'Erika Muster', 'nummer' => 'MA100', 'grund' => 'Findet das Symbol nicht', 'geraet' => 'iPhone', 'am' => '18.12.2026 11:00', 'befreit' => false],
-            $u['liste'][0],
+            ['employee_id' => 6, 'name' => 'Erika Muster', 'nummer' => 'MA100', 'grund' => 'Findet das Symbol nicht', 'geraet' => 'iPhone', 'am' => '18.12.2026 11:00', 'befreit' => false],
+            $liste[0],
         );
-        $this->assertSame('Tom Beispiel', $u['liste'][1]['name']);
-        $this->assertTrue($u['liste'][1]['befreit']);
-        $this->assertSame('Kein eigenes Handy', $u['liste'][1]['grund']);
+        $this->assertSame('Tom Beispiel', $liste[1]['name']);
+        $this->assertTrue($liste[1]['befreit']);
+        $this->assertSame('Kein eigenes Handy', $liste[1]['grund']);
+
+        // Suche nach Name oder Personalnummer; das fremde Team taucht nie auf.
+        $this->assertSame(['Tom Beispiel'], array_column($d->meldungen(self::TEAM, 'beisp'), 'name'));
+        $this->assertSame(['Erika Muster'], array_column($d->meldungen(self::TEAM, 'ma100'), 'name'));
+        $this->assertSame([], $d->meldungen(self::TEAM, 'fremd'));
+        $this->assertSame([], $d->meldungen(0));
+    }
+
+    /** Sebastian 21.12.2026: die Liste war bei 200 gekappt — im HR-Schreibtisch wird geblaettert, nichts faellt weg. */
+    public function test_meldungen_sind_nicht_gekappt(): void
+    {
+        $this->schalter(true);
+        $akten = [];
+        for ($i = 1; $i <= 230; $i++) {
+            $akten[] = ['id' => 1000 + $i, 'team_id' => self::TEAM, 'rec_person_id' => null, 'first_name' => 'M', 'last_name' => (string) $i, 'personnel_number' => 'RG' . $i];
+        }
+        DB::table('rec_employees')->insert($akten);
+        $d = $this->dienst();
+        foreach ($akten as $a) {
+            $d->weiterImBrowser(self::TEAM, $a['id'], [$a['id']], 'anderes', 'android');
+        }
+
+        $this->assertCount(230, $d->meldungen(self::TEAM));
+        $this->assertSame(230, $d->uebersicht(self::TEAM)['meldungen']);
     }
 }

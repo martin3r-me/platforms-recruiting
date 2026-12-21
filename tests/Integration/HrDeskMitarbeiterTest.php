@@ -167,6 +167,39 @@ final class HrDeskMitarbeiterTest extends TestCase
         $this->assertSame(1, $c->seite);
     }
 
+    /** Sebastian 21.12.2026: die App-Meldungen stehen als eigener Reiter hier, nicht mehr in den Einstellungen. */
+    public function test_app_meldungen_als_eigener_reiter_mit_zahl_suche_und_nur_eigenes_team(): void
+    {
+        $this->assertSame('App-Meldungen', Mitarbeiter::LISTEN['app']);
+        $this->assertSame('Konto-Überblick', Mitarbeiter::LISTEN['pilot']);
+        $this->assertSame(0, (new Mitarbeiter())->zahlen()['app'], 'ohne die Tabellen: leer statt Fehler');
+        Mitarbeiter::zaehlerVergessen(7);
+
+        (require dirname(__DIR__, 2) . '/database/migrations/2026_12_17_000004_create_rec_portal_app_tables.php')->up();
+        $eigene = $this->akte(['team_id' => 7, 'first_name' => 'Erika', 'last_name' => 'Muster']);
+        $fremde = $this->akte(['team_id' => 8, 'first_name' => 'Fremd', 'last_name' => 'Team']);
+        $zeile = fn (int $team, int $akte, string $am) => ['team_id' => $team, 'rec_employee_id' => $akte, 'grund' => 'finde_nicht', 'geraet' => 'iphone', 'created_at' => $am];
+        DB::table('rec_portal_app_meldungen')->insert([
+            $zeile(7, (int) $eigene->id, '2026-12-20 09:00:00'),
+            $zeile(7, (int) $eigene->id, '2026-12-21 09:00:00'),
+            $zeile(8, (int) $fremde->id, '2026-12-21 10:00:00'),
+        ]);
+
+        $c = new Mitarbeiter();
+        $c->zeigeListe('app');
+        $this->assertSame('app', $c->liste);
+        $liste = $c->appMeldungen();
+        $this->assertCount(2, $liste, 'nur das eigene Team');
+        $this->assertSame(['21.12.2026 09:00', '20.12.2026 09:00'], array_column($liste, 'am'), 'neueste zuerst');
+        $this->assertSame((int) $eigene->id, $liste[0]['employee_id']);
+        $this->assertSame('Erika Muster', $liste[0]['name']);
+        $this->assertSame(2, $c->zahlen()['app']);
+
+        $c->suche = 'gibtesnicht';
+        unset($c->appMeldungen);
+        $this->assertSame([], $c->appMeldungen());
+    }
+
     public function test_reiter_und_abzeichen_am_schreibtisch(): void
     {
         $this->mitAntrag();
@@ -312,7 +345,7 @@ final class HrDeskMitarbeiterTest extends TestCase
         $this->person(['locked_at' => now()], $this->akte());
         $c = new Mitarbeiter();
         $index = new Index();
-        $this->assertSame(['antraege' => 1, 'gesperrt' => 1, 'erinnert' => 0, 'pilot' => $c->grundZahlen()['pilot'], 'lohn' => 0], $c->grundZahlen());
+        $this->assertSame(['antraege' => 1, 'gesperrt' => 1, 'erinnert' => 0, 'pilot' => $c->grundZahlen()['pilot'], 'lohn' => 0, 'app' => 0], $c->grundZahlen());
         $this->assertSame(2, $index->mitarbeiterAbzeichen());
 
         // Neue Sperre: zwischengespeichert, die Zahl bleibt (60 s) stehen ...

@@ -22,7 +22,6 @@ class PortalAppStand
 
     /** Zwei Meldungen derselben Person innerhalb dieser Zeit sind ein Doppel-Tipp. */
     private const DOPPELT_SEKUNDEN = 60;
-    private const LISTE_MAX = 200;
 
     public function __construct(private readonly ZeitSchalter $schalter) {}
 
@@ -144,15 +143,16 @@ class PortalAppStand
     }
 
     /**
-     * Nur lesend, fuer die Einstellungen: Zahlen je PERSON und die Meldungen, neueste zuerst.
+     * Nur lesend, fuer die Einstellungen: Zahlen je PERSON und die Anzahl der Meldungen.
+     * Die Meldungen selbst stehen im HR-Schreibtisch (meldungen()) — Sebastian 21.12.2026:
+     * die Einstellungs-Seite soll nicht mit jeder Meldung laenger werden.
      *
-     * @return array{als_app:int, push_an:int, push_abgelehnt:int, befreit:int, gruende:array<string,int>,
-     *               liste:list<array{name:string, nummer:string, grund:string, geraet:string, am:string, befreit:bool}>}
+     * @return array{als_app:int, push_an:int, push_abgelehnt:int, befreit:int, gruende:array<string,int>, meldungen:int}
      */
     public function uebersicht(int $teamId): array
     {
         $leer = ['als_app' => 0, 'push_an' => 0, 'push_abgelehnt' => 0, 'befreit' => 0,
-                 'gruende' => array_fill_keys(array_keys(PortalAppRegel::GRUENDE), 0), 'liste' => []];
+                 'gruende' => array_fill_keys(array_keys(PortalAppRegel::GRUENDE), 0), 'meldungen' => 0];
         try {
             if ($teamId === 0 || !self::tabellenDa()) {
                 return $leer;
@@ -176,11 +176,7 @@ class PortalAppStand
                 }
             }
 
-            $meldungen = DB::table('rec_portal_app_meldungen as m')
-                ->leftJoin('rec_employees as e', 'e.id', '=', 'm.rec_employee_id')
-                ->where('m.team_id', $teamId)
-                ->orderByDesc('m.created_at')->orderByDesc('m.id')
-                ->get(['m.rec_employee_id', 'm.grund', 'm.geraet', 'm.created_at', 'e.rec_person_id', 'e.first_name', 'e.last_name', 'e.personnel_number']);
+            $meldungen = $this->meldungsZeilen($teamId);
             $gruendeJePerson = [];
             foreach ($meldungen as $m) {
                 $gruendeJePerson[self::mensch($m->rec_person_id, (int) $m->rec_employee_id)][] = (string) $m->grund;
@@ -188,18 +184,8 @@ class PortalAppStand
                     $aus['gruende'][$m->grund]++;
                 }
             }
-            $befreit = array_map(static fn (array $g) => PortalAppRegel::befreit($g), $gruendeJePerson);
-            $aus['befreit'] = count(array_filter($befreit));
-            foreach ($meldungen->take(self::LISTE_MAX) as $m) {
-                $aus['liste'][] = [
-                    'name' => trim(($m->first_name ?? '') . ' ' . ($m->last_name ?? '')) ?: '—',
-                    'nummer' => (string) ($m->personnel_number ?? ''),
-                    'grund' => PortalAppRegel::GRUENDE[$m->grund]['kurz'] ?? (string) $m->grund,
-                    'geraet' => PortalAppRegel::GERAETE[$m->geraet] ?? (string) $m->geraet,
-                    'am' => Carbon::parse((string) $m->created_at)->format('d.m.Y H:i'),
-                    'befreit' => $befreit[self::mensch($m->rec_person_id, (int) $m->rec_employee_id)] ?? false,
-                ];
-            }
+            $aus['befreit'] = count(array_filter(array_map(static fn (array $g) => PortalAppRegel::befreit($g), $gruendeJePerson)));
+            $aus['meldungen'] = $meldungen->count();
 
             return $aus;
         } catch (\Throwable $e) {
@@ -207,6 +193,61 @@ class PortalAppStand
 
             return $leer;
         }
+    }
+
+    /**
+     * Alle „Geht bei mir nicht“-Meldungen des Teams, neueste zuerst — fuer den
+     * Reiter „App-Meldungen“ im HR-Schreibtisch (dort wird geblaettert, deshalb
+     * hier keine Obergrenze). Nur lesend; jeder Fehler heisst „leer“.
+     *
+     * @return list<array{employee_id:int, name:string, nummer:string, grund:string, geraet:string, am:string, befreit:bool}>
+     */
+    public function meldungen(int $teamId, string $suche = ''): array
+    {
+        try {
+            if ($teamId === 0 || !self::tabellenDa()) {
+                return [];
+            }
+            $meldungen = $this->meldungsZeilen($teamId);
+            $gruendeJePerson = [];
+            foreach ($meldungen as $m) {
+                $gruendeJePerson[self::mensch($m->rec_person_id, (int) $m->rec_employee_id)][] = (string) $m->grund;
+            }
+            $suche = mb_strtolower(trim($suche));
+            $aus = [];
+            foreach ($meldungen as $m) {
+                $name = trim(($m->first_name ?? '') . ' ' . ($m->last_name ?? '')) ?: '—';
+                $nummer = (string) ($m->personnel_number ?? '');
+                if ($suche !== '' && !str_contains(mb_strtolower($name . ' ' . $nummer), $suche)) {
+                    continue;
+                }
+                $aus[] = [
+                    'employee_id' => (int) $m->rec_employee_id,
+                    'name' => $name,
+                    'nummer' => $nummer,
+                    'grund' => PortalAppRegel::GRUENDE[$m->grund]['kurz'] ?? (string) $m->grund,
+                    'geraet' => PortalAppRegel::GERAETE[$m->geraet] ?? (string) $m->geraet,
+                    'am' => Carbon::parse((string) $m->created_at)->format('d.m.Y H:i'),
+                    'befreit' => PortalAppRegel::befreit($gruendeJePerson[self::mensch($m->rec_person_id, (int) $m->rec_employee_id)]),
+                ];
+            }
+
+            return $aus;
+        } catch (\Throwable $e) {
+            self::warnen('recruiting.portal_app.meldungen_fehlgeschlagen', $e);
+
+            return [];
+        }
+    }
+
+    /** Meldungen des Teams mit der Akte dazu, neueste zuerst. */
+    private function meldungsZeilen(int $teamId): \Illuminate\Support\Collection
+    {
+        return DB::table('rec_portal_app_meldungen as m')
+            ->leftJoin('rec_employees as e', 'e.id', '=', 'm.rec_employee_id')
+            ->where('m.team_id', $teamId)
+            ->orderByDesc('m.created_at')->orderByDesc('m.id')
+            ->get(['m.rec_employee_id', 'm.grund', 'm.geraet', 'm.created_at', 'e.rec_person_id', 'e.first_name', 'e.last_name', 'e.personnel_number']);
     }
 
     /** @param list<int> $employeeIds @return list<string> */

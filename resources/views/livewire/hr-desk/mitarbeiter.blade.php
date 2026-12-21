@@ -192,7 +192,7 @@
             <div class="overflow-x-auto rounded-lg border border-[var(--ui-border)] bg-white">
                 <table class="min-w-full text-sm">
                     <thead class="bg-[var(--ui-muted-5)] text-left text-xs uppercase text-[var(--ui-muted)]">
-                        <tr><th class="px-3 py-2">Person</th><th class="px-3 py-2">im Pilot seit</th><th class="px-3 py-2">Konto</th><th class="px-3 py-2">registriert</th><th class="px-3 py-2">letzte Anmeldung</th><th class="px-3 py-2">altes Portal zuletzt</th></tr>
+                        <tr><th class="px-3 py-2">Person</th><th class="px-3 py-2">im neuen Portal seit</th><th class="px-3 py-2">Konto</th><th class="px-3 py-2">registriert</th><th class="px-3 py-2">letzte Anmeldung</th><th class="px-3 py-2">altes Portal zuletzt</th></tr>
                     </thead>
                     <tbody class="divide-y divide-gray-100">
                         @foreach ($zeilen as $z)
@@ -214,6 +214,42 @@
                 </table>
             </div>
             @include('recruiting::livewire.hr-desk.partials.seiten', ['anzahl' => $this->seitenAnzahl($pilot['zeilen'])])
+        @endif
+    @endif
+
+    @if ($liste === 'app')
+        @php
+            $alle = $this->appMeldungen;
+            $zeilen = $this->seitenZeilen($alle);
+        @endphp
+        <p class="mb-3 text-xs text-[var(--ui-muted)]">Wer am Handy bei der Aufforderung zur App „Geht bei mir nicht“ gewählt hat, neueste zuerst. Nur zur Ansicht, hier ist nichts abzuarbeiten. „In Ruhe gelassen“ heißt: dreimal gemeldet oder kein eigenes Handy.</p>
+        @if ($zeilen === [])
+            <div class="rounded-lg border border-dashed border-[var(--ui-border)]/40 py-12 text-center text-sm text-[var(--ui-muted)]">Keine Meldungen.</div>
+        @else
+            <div class="overflow-x-auto rounded-lg border border-[var(--ui-border)] bg-white">
+                <table class="min-w-full text-sm">
+                    <thead class="bg-[var(--ui-muted-5)] text-left text-xs uppercase text-[var(--ui-muted)]">
+                        <tr><th class="px-3 py-2">Mitarbeiter</th><th class="px-3 py-2">Grund</th><th class="px-3 py-2">Gerät</th><th class="px-3 py-2">Wann</th><th class="px-3 py-2">In Ruhe gelassen</th></tr>
+                    </thead>
+                    <tbody class="divide-y divide-gray-100">
+                        @foreach ($zeilen as $i => $z)
+                            <tr wire:key="app-{{ $i }}-{{ $z['employee_id'] }}">
+                                <td class="px-3 py-2">
+                                    <a href="{{ route('recruiting.employees.show', ['employee' => $z['employee_id']]) }}" class="font-semibold text-blue-700 hover:underline">{{ $z['name'] }}</a>
+                                    @if ($z['nummer'] !== '')
+                                        <span class="ml-1 text-xs text-[var(--ui-muted)]">{{ $z['nummer'] }}</span>
+                                    @endif
+                                </td>
+                                <td class="px-3 py-2">{{ $z['grund'] }}</td>
+                                <td class="px-3 py-2">{{ $z['geraet'] }}</td>
+                                <td class="px-3 py-2 whitespace-nowrap">{{ $z['am'] }}</td>
+                                <td class="px-3 py-2">{{ $z['befreit'] ? 'ja' : 'nein' }}</td>
+                            </tr>
+                        @endforeach
+                    </tbody>
+                </table>
+            </div>
+            @include('recruiting::livewire.hr-desk.partials.seiten', ['anzahl' => $this->seitenAnzahl($alle)])
         @endif
     @endif
 

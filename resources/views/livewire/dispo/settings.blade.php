@@ -417,34 +417,14 @@
             </div>
         </div>
 
-        @if ($appUebersicht['liste'] === [])
+        @if ($appUebersicht['meldungen'] === 0)
             <p class="text-xs text-gray-500">Noch keine Meldungen.</p>
         @else
-            <div class="overflow-x-auto">
-                <table class="min-w-full text-xs">
-                    <thead>
-                        <tr class="text-left text-gray-500">
-                            <th class="py-1 pr-3 font-medium">Mitarbeiter</th>
-                            <th class="py-1 pr-3 font-medium">Grund</th>
-                            <th class="py-1 pr-3 font-medium">Gerät</th>
-                            <th class="py-1 pr-3 font-medium">Wann</th>
-                            <th class="py-1 font-medium">In Ruhe gelassen</th>
-                        </tr>
-                    </thead>
-                    <tbody>
-                        @foreach ($appUebersicht['liste'] as $appZeile)
-                            <tr class="border-t border-gray-100">
-                                <td class="py-1 pr-3">{{ $appZeile['name'] }} @if ($appZeile['nummer'] !== '')<span class="text-gray-400">{{ $appZeile['nummer'] }}</span>@endif</td>
-                                <td class="py-1 pr-3">{{ $appZeile['grund'] }}</td>
-                                <td class="py-1 pr-3">{{ $appZeile['geraet'] }}</td>
-                                <td class="py-1 pr-3">{{ $appZeile['am'] }}</td>
-                                <td class="py-1">{{ $appZeile['befreit'] ? 'ja' : 'nein' }}</td>
-                            </tr>
-                        @endforeach
-                    </tbody>
-                </table>
-            </div>
-            <p class="text-xs text-gray-500">Nur zur Ansicht, hier ist nichts abzuarbeiten.</p>
+            <p class="text-xs text-gray-500">
+                {{ $appUebersicht['meldungen'] }} {{ $appUebersicht['meldungen'] === 1 ? 'Meldung' : 'Meldungen' }}.
+                Wer was gemeldet hat, steht im
+                <a href="{{ route('recruiting.dashboard.hr-desk', ['tab' => 'mitarbeiter', 'liste' => 'app']) }}" class="text-blue-700 hover:underline">HR-Schreibtisch unter Mitarbeiter → App-Meldungen</a>.
+            </p>
         @endif
     </div>
     @endif

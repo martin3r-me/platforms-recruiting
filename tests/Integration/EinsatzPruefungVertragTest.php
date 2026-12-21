@@ -297,7 +297,7 @@ final class EinsatzPruefungVertragTest extends TestCase
 
         $this->assertSame([$pilot->id], $this->vertragsFaelle()->pluck('rec_employee_id')->map(fn ($id) => (int) $id)->all());
         $this->assertStringContainsString('2 Buchungen geprüft, 2 ohne Vertrag, 1 Fälle neu', $ausgabe);
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 1 ', $ausgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 1 ', $ausgabe);
         $this->assertStringContainsString('  MA #' . $alt->id . "\n", $ausgabe);
     }
 
@@ -312,7 +312,7 @@ final class EinsatzPruefungVertragTest extends TestCase
         $ausgabe = $this->laufe('2026-10-09');
 
         $this->assertCount(2, $this->vertragsFaelle());
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 0 ', $ausgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 0 ', $ausgabe);
     }
 
     public function test_pilot_sperre_trockenlauf_zaehlt_den_uebersprungenen_vertragsfall(): void
@@ -324,7 +324,7 @@ final class EinsatzPruefungVertragTest extends TestCase
 
         $this->assertCount(0, $this->vertragsFaelle());
         $this->assertStringContainsString('0 Fälle neu', $ausgabe);
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 1 ', $ausgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 1 ', $ausgabe);
     }
 
     public function test_pilot_sperre_verschiebt_keinen_bestehenden_fall(): void
@@ -346,7 +346,7 @@ final class EinsatzPruefungVertragTest extends TestCase
         $this->assertSame(RecHrDeskCase::STATUS_OPEN, $alt->fresh()->status, 'unberuehrt');
         $this->assertCount(1, $this->vertragsFaelle());
         $this->assertStringContainsString('0 Fälle neu, 0 Fälle geschlossen.', $ausgabe);
-        $this->assertStringContainsString('Nicht im Pilot, übersprungen: 1 ', $ausgabe);
+        $this->assertStringContainsString('Nicht im neuen Portal, übersprungen: 1 ', $ausgabe);
     }
 
     public function test_pilot_sperre_neue_einstellung_ist_im_fenster_verdrahtet(): void
@@ -354,7 +354,7 @@ final class EinsatzPruefungVertragTest extends TestCase
         $this->assertTrue(RecApplicantSettings::DEFAULT_SETTINGS[PortalVorlagen::EINSATZ_PRUEFUNG_NUR_PILOT]);
         $blade = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/applicant/_applicant-settings-inhalt.blade.php');
         $this->assertMatchesRegularExpression('~<input type="checkbox"[^>]*wire:model="settings\.einsatz_pruefung_nur_pilot"~s', $blade);
-        $this->assertStringContainsString('HR-Fälle nur für die Pilotgruppe', $blade);
+        $this->assertStringContainsString('HR-Fälle nur für Mitarbeiter mit neuem Portal', $blade);
         $this->assertStringContainsString('Aus = für alle eingebuchten Mitarbeiter.', $blade);
         $modal = (string) file_get_contents(dirname(__DIR__, 2) . '/src/Livewire/Applicant/ApplicantSettingsModal.php');
         $this->assertStringContainsString('$this->settings[PortalVorlagen::EINSATZ_PRUEFUNG_NUR_PILOT] = PilotKreis::sperreAn(', $modal);

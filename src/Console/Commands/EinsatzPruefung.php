@@ -1369,7 +1369,7 @@ class EinsatzPruefung extends Command
         // Pilot-Sperre: wer einen HR-Fall bekommen HAETTE, aber keine
         // umgestellte Anstellung hat. Gezaehlt je Mensch, Kennungen statt Namen.
         $this->line(sprintf(
-            'Nicht im Pilot, übersprungen: %d (HR-Fall nicht angelegt — Schalter „HR-Fälle nur für die Pilotgruppe").',
+            'Nicht im neuen Portal, übersprungen: %d (HR-Fall nicht angelegt — Schalter „HR-Fälle nur für Mitarbeiter mit neuem Portal").',
             count($nichtImPilot),
         ));
         if ($nichtImPilot !== []) {

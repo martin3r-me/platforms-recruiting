@@ -36,8 +36,10 @@ class Mitarbeiter extends Component
         'antraege' => 'Konto-Anträge',
         'gesperrt' => 'Gesperrt',
         'erinnert' => 'Erinnert, aber keine Reaktion',
-        'pilot'    => 'Pilot-Überblick',
+        // Schluessel bleibt 'pilot' (gespeicherte Links); seit 21.12.2026 sind alle im neuen Portal.
+        'pilot'    => 'Konto-Überblick',
         'lohn'     => 'Lohn prüfen',
+        'app'      => 'App-Meldungen',
     ];
 
     /** Geschlossene Liste: Aktion => Modal-Titel. */
@@ -201,13 +203,20 @@ class Mitarbeiter extends Component
         return $this->listen()->pilot($this->teamId(), $this->suche, $this->pilotFilter);
     }
 
+    /** „Geht bei mir nicht“-Meldungen zur App (Sebastian 21.12.2026: raus aus den Einstellungen). Nur lesend. */
+    #[Computed]
+    public function appMeldungen(): array
+    {
+        return app(\Platform\Recruiting\Services\PortalAppStand::class)->meldungen($this->teamId(), $this->suche);
+    }
+
     /**
      * Zahl je Unter-Reiter ohne Suche — teuer (vier volle Listen), deshalb je
      * Team ZAEHLER_SEKUNDEN im Cache und nach jeder Aktion (von jedem HR-
      * Benutzer des Teams) geleert. Gesperrt hier ohne Drossel: deren
      * Cache-Abfrage nur bei offenem Reiter (Spec §3.2).
      *
-     * @return array{antraege:int, gesperrt:int, erinnert:int, pilot:int, lohn:int}
+     * @return array{antraege:int, gesperrt:int, erinnert:int, pilot:int, lohn:int, app:int}
      */
     public function grundZahlen(): array
     {
@@ -222,6 +231,7 @@ class Mitarbeiter extends Component
                 'erinnert' => count($l->erinnert($teamId)),
                 'pilot'    => $l->pilot($teamId)['zahlen']['alle'],
                 'lohn'     => count($this->lohnUngefiltert()),
+                'app'      => count(app(\Platform\Recruiting\Services\PortalAppStand::class)->meldungen($teamId)),
             ];
         });
     }
