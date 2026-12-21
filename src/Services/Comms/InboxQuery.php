@@ -372,6 +372,12 @@ final class InboxQuery
             true,
         );
 
+        $maPerNummer = $this->mitarbeiterPerNummer(
+            $teamId,
+            $threads->map(fn ($t) => [(int) $t->id, (string) ($t->context_model ?? ''), $t->context_model_id ? (int) $t->context_model_id : null, (string) $t->remote_phone_number])->all(),
+            $employeeApplicantIds,
+        );
+
         $filialeOf = $withFiliale
             ? $this->filialeResolver($teamId, $threads, $aktiveAnstellungen)
             : static fn (string $contextModel, ?int $contextId): ?int => null;
@@ -406,7 +412,9 @@ final class InboxQuery
                 ),
                 'siblings' => max(0, count($byDigits[$digits] ?? []) - 1),
                 'last_message_at' => self::lastMessageAt($inboundAt, $thread->last_outbound_at?->getTimestamp()),
-                'kind' => $this->kindOf(
+                // Bewerber-Chat, dessen Nummer einem aktiven Mitarbeiter gehoert,
+                // zaehlt wie die Bewerbung mit Anstellung zu „Mitarbeiter“.
+                'kind' => isset($maPerNummer[$id]) ? 'employee' : $this->kindOf(
                     (string) ($thread->context_model ?? ''),
                     $thread->context_model_id ? (int) $thread->context_model_id : null,
                     $employeeApplicantIds,
@@ -612,6 +620,52 @@ final class InboxQuery
         return 'other';
     }
 
+    /**
+     * Aktiver Mitarbeiter je Bewerber-Chat ueber die NUMMER — fuer Bewerbungen
+     * ohne eigene aktive Anstellung (Akte aus dem ZAS-Import, andere Bewerbung
+     * derselben Person). Derselbe Weg und dieselbe Vorsicht wie die Akten-Ampel
+     * im Chat-Kopf: nur ein eindeutiger aktiver Mitarbeiter zaehlt, bei zwei
+     * verschiedenen Personen mit derselben Nummer wird nicht geraten.
+     * Ein Fehler hier darf die Liste nie kosten — dann gilt „kein Treffer“.
+     *
+     * @param list<array{0: int, 1: string, 2: ?int, 3: string}> $threads je Chat: [thread_id, context_model, context_model_id, Nummer]
+     * @param array<int, mixed> $mitAnstellung Bewerber-IDs mit aktiver Anstellung (als Schluessel) — die brauchen die Suche nicht
+     * @return array<int, int> thread_id => employee_id
+     */
+    private function mitarbeiterPerNummer(int $teamId, array $threads, array $mitAnstellung): array
+    {
+        $nummern = [];
+        foreach ($threads as [$threadId, $contextModel, $contextId, $phone]) {
+            if ($contextId === null || !$this->isApplicantContext($contextModel) || isset($mitAnstellung[$contextId])) {
+                continue;
+            }
+            $n = \Platform\Recruiting\Services\Zas\Dispo\DispoPhoneMatcher::normalize($phone);
+            if ($n !== null) {
+                $nummern[$threadId] = $n;
+            }
+        }
+        if ($nummern === []) {
+            return [];
+        }
+
+        try {
+            $jeNummer = app(EmployeeSenderResolver::class)->resolveMany(array_values(array_unique($nummern)), $teamId);
+        } catch (\Throwable $e) {
+            self::melde($e);
+
+            return [];
+        }
+
+        $out = [];
+        foreach ($nummern as $threadId => $n) {
+            if (isset($jeNummer[$n])) {
+                $out[$threadId] = $jeNummer[$n];
+            }
+        }
+
+        return $out;
+    }
+
     /** @see hydrate() — dieselbe Zwei-Alias-Pruefung (Morph-Map ODER volle Klasse). */
     private function isApplicantContext(string $contextModel): bool
     {
@@ -779,6 +833,14 @@ final class InboxQuery
             ->map(fn ($id) => (int) $id)
             ->all();
 
+        // Ohne Anstellung zur Bewerbung: der eindeutige aktive Mitarbeiter mit
+        // dieser Nummer — nur fuer die Zeilen dieser Seite.
+        $maPerNummer = $this->mitarbeiterPerNummer(
+            $teamId,
+            array_map(fn (array $row) => [(int) $row['thread_id'], (string) $row['context_model'], $row['context_model_id'], (string) $row['phone']], $rows),
+            $employeeOfApplicant,
+        );
+
         $out = [];
         foreach ($rows as $row) {
             $type = 'unassigned';
@@ -827,7 +889,7 @@ final class InboxQuery
                 $url = $applicant ? $this->safeRoute('recruiting.applicants.show', ['applicant' => $subjectId]) : null;
                 $urlLabel = 'Bewerberakte';
 
-                $employeeId = $employeeOfApplicant[(int) $subjectId] ?? null;
+                $employeeId = $employeeOfApplicant[(int) $subjectId] ?? $maPerNummer[(int) $row['thread_id']] ?? null;
                 if ($employeeId !== null) {
                     // Schon Mitarbeiter: die MA-Akte ist das Ziel, die Bewerbung
                     // bleibt als zweiter Link — wie beim Mitarbeiter-Chat.

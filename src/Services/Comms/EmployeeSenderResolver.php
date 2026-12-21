@@ -67,6 +67,68 @@ class EmployeeSenderResolver
     }
 
     /**
+     * Dieselbe Entscheidung fuer VIELE Nummern auf einmal (Kommunikations-Liste,
+     * 21.12.2026): die aktiven Mitarbeiter werden einmal geladen statt je Nummer.
+     * Im Ergebnis stehen nur eindeutige Treffer; mehrdeutig oder unbekannt fehlt.
+     *
+     * @param list<string> $phones Roh-Nummern, beliebig geschrieben
+     * @return array<string, int> normalisierte Nummer (DispoPhoneMatcher) => employee_id
+     */
+    public function resolveMany(array $phones, int $teamId): array
+    {
+        $gesucht = [];
+        foreach ($phones as $phone) {
+            $n = DispoPhoneMatcher::normalize((string) $phone);
+            if ($n !== null) {
+                $gesucht[$n] = (string) $phone;
+            }
+        }
+        if ($gesucht === []) {
+            return [];
+        }
+
+        $rows = RecEmployee::query()
+            ->where('team_id', $teamId)
+            ->where('is_active', true)
+            ->whereNotNull('phone')
+            ->where('phone', '!=', '')
+            ->get(['id', 'phone', 'person_key']);
+
+        // Je gesuchter Nummer die Treffer sammeln.
+        $treffer = [];
+        $personKeyById = [];
+        foreach ($rows as $row) {
+            $n = DispoPhoneMatcher::normalize((string) $row->phone);
+            if ($n === null || !isset($gesucht[$n])) {
+                continue;
+            }
+            $treffer[$n][(int) $row->id] = (string) $row->phone;
+            if ((string) $row->person_key !== '') {
+                $personKeyById[(int) $row->id] = (string) $row->person_key;
+            }
+        }
+
+        // Gruppen nur dort aufloesen, wo eine Nummer mehrere Akten trifft.
+        $mehrfach = [];
+        foreach ($treffer as $ids) {
+            if (count($ids) > 1) {
+                $mehrfach = [...$mehrfach, ...array_keys($ids)];
+            }
+        }
+        $groups = $mehrfach !== [] ? app(DispoIdentityResolver::class)->groupsFor($mehrfach) : [];
+
+        $out = [];
+        foreach ($treffer as $n => $phonesById) {
+            $r = self::decide($gesucht[$n], $phonesById, $groups, $personKeyById);
+            if ($r['status'] === self::EMPLOYEE && $r['employee_id'] !== null) {
+                $out[$n] = (int) $r['employee_id'];
+            }
+        }
+
+        return $out;
+    }
+
+    /**
      * Reine Entscheidung (ohne DB), damit sie im Unit-Test greifbar ist.
      *
      * @param array<int, string>     $phonesById    employee_id => Roh-Telefonnummer

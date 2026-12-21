@@ -454,6 +454,80 @@ class InboxQueryCompletenessTest extends TestCase
         $this->assertStringNotContainsString("@if (\$row->subjectType === 'employee')", $blade);
     }
 
+    // ── Mitarbeiter ueber die Nummer (wie die Akten-Ampel) ─────────────────
+
+    public function test_bewerber_chat_mit_nummer_eines_aktiven_mitarbeiters_gilt_als_mitarbeiter(): void
+    {
+        // Akte ohne Bezug zur Bewerbung (z. B. aus dem ZAS-Import), Nummer anders geschrieben.
+        $thread = self::bewerbungMitChat(7010, '+49 151 70007010');
+        Capsule::table('rec_employees')->insert([
+            'id' => 9010, 'uuid' => 'ma-9010', 'team_id' => self::TEAM, 'is_active' => true, 'phone' => '0151 70007010',
+        ]);
+
+        $row = self::findRow((new InboxQuery())->page(self::TEAM, new InboxFilter(), 50, 0, self::JETZT)['rows'], $thread);
+        $this->assertSame(9010, $row->employeeId);
+        $this->assertSame('MA-Akte', $row->urlLabel);
+        $this->assertSame('Bewerbung', $row->secondaryLabel);
+        $this->assertSame('applicant', $row->subjectType, 'Der Chat bleibt an der Bewerbung.');
+
+        $this->assertContains($thread, $this->threadIds(new InboxFilter(kind: 'employees')), 'Reiter „Mitarbeiter“ muss ihn zeigen.');
+        $this->assertNotContains($thread, $this->threadIds(new InboxFilter(kind: 'applicants')), 'Reiter „Bewerber“ darf ihn nicht mehr zeigen.');
+
+        $einzel = (new InboxQuery())->rowForThread(CommsWhatsAppThread::findOrFail($thread), self::TEAM, self::JETZT);
+        $this->assertSame(9010, $einzel->employeeId, 'Die Kopfzeile des offenen Chats muss dasselbe sagen wie die Liste.');
+    }
+
+    public function test_nummer_zweier_verschiedener_mitarbeiter_wird_nicht_geraten(): void
+    {
+        $thread = self::bewerbungMitChat(7011, '+49 151 70007011');
+        Capsule::table('rec_employees')->insert([
+            ['id' => 9011, 'uuid' => 'ma-9011', 'team_id' => self::TEAM, 'is_active' => true, 'phone' => '+49 151 70007011'],
+            ['id' => 9012, 'uuid' => 'ma-9012', 'team_id' => self::TEAM, 'is_active' => true, 'phone' => '+49 151 70007011'],
+        ]);
+
+        $row = self::findRow((new InboxQuery())->page(self::TEAM, new InboxFilter(), 50, 0, self::JETZT)['rows'], $thread);
+        $this->assertNull($row->employeeId);
+        $this->assertSame('Bewerberakte', $row->urlLabel);
+        $this->assertContains($thread, $this->threadIds(new InboxFilter(kind: 'applicants')));
+    }
+
+    public function test_nummer_eines_inaktiven_mitarbeiters_zaehlt_nicht(): void
+    {
+        $thread = self::bewerbungMitChat(7013, '+49 151 70007013');
+        Capsule::table('rec_employees')->insert([
+            'id' => 9013, 'uuid' => 'ma-9013', 'team_id' => self::TEAM, 'is_active' => false, 'phone' => '+49 151 70007013',
+        ]);
+
+        $row = self::findRow((new InboxQuery())->page(self::TEAM, new InboxFilter(), 50, 0, self::JETZT)['rows'], $thread);
+        $this->assertNull($row->employeeId);
+        $this->assertContains($thread, $this->threadIds(new InboxFilter(kind: 'applicants')));
+    }
+
+    public function test_anstellung_zur_bewerbung_geht_vor_der_nummer(): void
+    {
+        $thread = self::bewerbungMitChat(7014, '+49 151 70007014');
+        Capsule::table('rec_employees')->insert([
+            ['id' => 9014, 'uuid' => 'ma-9014', 'team_id' => self::TEAM, 'is_active' => true, 'phone' => '+49 151 70007014', 'rec_applicant_id' => null],
+            ['id' => 9015, 'uuid' => 'ma-9015', 'team_id' => self::TEAM, 'is_active' => true, 'phone' => null, 'rec_applicant_id' => 7014],
+        ]);
+
+        $row = self::findRow((new InboxQuery())->page(self::TEAM, new InboxFilter(), 50, 0, self::JETZT)['rows'], $thread);
+        $this->assertSame(9015, $row->employeeId);
+    }
+
+    public function test_zaehler_der_reiter_folgen_der_nummer(): void
+    {
+        $vorher = (new InboxQuery())->counts(self::TEAM, self::JETZT);
+        self::bewerbungMitChat(7016, '+49 151 70007016');
+        Capsule::table('rec_employees')->insert([
+            'id' => 9016, 'uuid' => 'ma-9016', 'team_id' => self::TEAM, 'is_active' => true, 'phone' => '+49 151 70007016',
+        ]);
+        $nachher = (new InboxQuery())->counts(self::TEAM, self::JETZT);
+
+        $this->assertSame($vorher['employees'] + 1, $nachher['employees']);
+        $this->assertSame($vorher['applicants'], $nachher['applicants']);
+    }
+
     private static function bewerbungMitChat(int $applicantId, string $phone): int
     {
         Capsule::table('rec_applicants')->insert([
@@ -631,6 +705,8 @@ class InboxQueryCompletenessTest extends TestCase
             [$own, 'database/migrations/2026_05_21_000006_add_cost_center_to_rec_positions.php'],
             // Filial-Filter (16.10.2026): Kostenstelle am MA / an der Stelle, Stelle an der Bewerbung.
             [$own, 'database/migrations/2026_07_07_000001_add_cost_center_to_rec_employees.php'],
+            // Mitarbeiter ueber die Nummer (21.12.2026): EmployeeSenderResolver liest person_key.
+            [$own, 'database/migrations/2026_09_10_000001_add_person_key_to_rec_employees.php'],
             [$own, 'database/migrations/2026_08_18_000001_add_rec_position_id_to_rec_applicants.php'],
             [$crm, 'database/migrations/2026_01_14_000003_create_comms_channels_table.php'],
             [$crm, 'database/migrations/2026_02_12_100001_create_comms_whatsapp_threads_table.php'],
