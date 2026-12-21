@@ -44,6 +44,23 @@ final class ThemenSettingsTest extends TestCase
         $this->assertStringContainsString('{PUNKTE}', $blade);
     }
 
+    /** 21.12.2026: eigener Text der Themen-Frage bei Abwesenheit — gespeichert, getrimmt, zu lang wird verworfen. */
+    public function test_abwesenheitstext_der_themen_frage_wird_gespeichert_und_begrenzt(): void
+    {
+        $r = ApplicantSettingsModal::themenEinstellungen(['comms_ooo_topic_text' => "  HR ist bis {bis} nicht besetzt.  "]);
+        $this->assertSame('HR ist bis {bis} nicht besetzt.', $r['settings']['comms_ooo_topic_text']);
+        $this->assertSame([], $r['fehler']);
+
+        $this->assertNull(ApplicantSettingsModal::themenEinstellungen(['comms_ooo_topic_text' => '   '])['settings']['comms_ooo_topic_text']);
+
+        $r = ApplicantSettingsModal::themenEinstellungen(['comms_ooo_topic_text' => str_repeat('a', ApplicantSettingsModal::THEMEN_TEXT_MAX + 1)]);
+        $this->assertNull($r['settings']['comms_ooo_topic_text']);
+        $this->assertArrayHasKey('comms_ooo_topic_text', $r['fehler']);
+
+        $this->assertArrayHasKey('comms_ooo_topic_text', \Platform\Recruiting\Models\RecApplicantSettings::DEFAULT_SETTINGS);
+        $this->assertStringContainsString('wire:model="settings.comms_ooo_topic_text"', $this->blade());
+    }
+
     public function test_save_begrenzt_ruhezeit_und_normalisiert_den_schalter(): void
     {
         // Ausgefuehrt statt Quelltext-Suche (Schlussreview m5); das Speichern

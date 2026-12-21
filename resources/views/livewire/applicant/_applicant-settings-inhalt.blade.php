@@ -1238,6 +1238,20 @@
                         <p class="text-xs text-[var(--ui-muted)] mt-1">Leer = Vorgabetext.</p>
                     </div>
                     <div>
+                        <label class="block text-sm font-medium text-[var(--ui-secondary)] mb-1">Text der Themen-Frage bei Abwesenheit</label>
+                        <textarea wire:model="settings.comms_ooo_topic_text" rows="5"
+                                  class="w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] text-sm text-[var(--ui-secondary)] p-2"></textarea>
+                        @error('settings.comms_ooo_topic_text')
+                            <p class="text-xs text-red-600 mt-1">{{ $message }}</p>
+                        @enderror
+                        <p class="text-xs text-[var(--ui-muted)] mt-1">
+                            Gilt nur, solange der Abwesenheitsmodus aktiv ist, und ersetzt dann den ganzen Text über der Auswahl.
+                            Mitarbeiter mit Themen-Auswahl bekommen diese eine Nachricht statt der Abwesenheits-Vorlage.
+                            <span class="font-mono">{von}</span>, <span class="font-mono">{bis}</span> und <span class="font-mono">{wieder_da}</span>
+                            werden mit den Abwesenheitsdaten gefüllt. Leer = automatischer Satz „Wir sind vom … bis … nicht erreichbar“ und darunter die normale Frage.
+                        </p>
+                    </div>
+                    <div>
                         <label class="block text-sm font-medium text-[var(--ui-secondary)] mb-1">Text Lohn — mit offenen Punkten</label>
                         <textarea wire:model="settings.comms_topic_text_lohn_offen" rows="3"
                                   class="w-full rounded-lg border border-[var(--ui-border)] bg-[var(--ui-surface)] text-sm text-[var(--ui-secondary)] p-2"></textarea>

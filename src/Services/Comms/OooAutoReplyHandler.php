@@ -166,6 +166,34 @@ final class OooAutoReplyHandler
         return $text . '.';
     }
 
+    /**
+     * Eigener Text der Themen-Frage waehrend der Abwesenheit (Sebastian
+     * 21.12.2026: der automatische Satz plus „Danke fuer deine Nachricht“
+     * klang „sehr komisch“). Ist er eingetragen UND die Abwesenheit aktiv,
+     * ersetzt er die ganze Frage — eine Nachricht, vom Team formuliert. Die
+     * Platzhalter {von}, {bis}, {wieder_da} werden wie in der Meta-Vorlage mit
+     * den Abwesenheitsdaten gefuellt (TT.MM.JJJJ; fehlt ein Datum, bleibt die
+     * Stelle leer). null = kein eigener Text oder Abwesenheit nicht aktiv.
+     */
+    public function themenText(int $teamId): ?string
+    {
+        $settings = RecApplicantSettings::getOrCreateForTeam($teamId);
+        if (!$this->istAktiv($settings)) {
+            return null;
+        }
+        $text = trim((string) $settings->getSetting('comms_ooo_topic_text'));
+        if ($text === '') {
+            return null;
+        }
+        $fmt = static fn ($ymd): string => $ymd ? \Carbon\Carbon::parse((string) $ymd)->format('d.m.Y') : '';
+
+        return trim(strtr($text, [
+            '{von}'       => $fmt($settings->getSetting('comms_ooo_from')),
+            '{bis}'       => $fmt($settings->getSetting('comms_ooo_until')),
+            '{wieder_da}' => $fmt($settings->getSetting('comms_ooo_back_at')),
+        ]));
+    }
+
     /** Eine Stelle fuer die Aktiv-Pruefung — handle() und vorspann() duerfen nie auseinanderlaufen. */
     private function istAktiv(RecApplicantSettings $settings): bool
     {

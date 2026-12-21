@@ -194,6 +194,10 @@ class RecApplicantSettings extends Model
         'comms_ooo_from' => null,
         'comms_ooo_until' => null,
         'comms_ooo_back_at' => null,
+        // Eigener Text der Themen-Frage waehrend der Abwesenheit (21.12.2026):
+        // ersetzt dann die ganze Frage. {von}, {bis}, {wieder_da} = Daten.
+        // null = wie bisher automatischer Satz + normale Frage.
+        'comms_ooo_topic_text' => null,
         // Team-Timezone fuer datumsbasierte Features (OOO "heute"-Berechnung).
         // null = Fallback Europe/Berlin (aufgeloest NUR in TeamClock, nie an
         // Call-Sites). Bewusst noch nicht im Einstellungen-Modal editierbar.

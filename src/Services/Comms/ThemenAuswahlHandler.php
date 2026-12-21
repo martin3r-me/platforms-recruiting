@@ -155,8 +155,11 @@ final class ThemenAuswahlHandler
         }
 
         $duzen = PublicAddressStyle::informal($settings->getSetting('use_informal_address'));
-        $vorspann = ($this->ooo ?? app(OooAutoReplyHandler::class))->vorspann($teamId);
-        $body = ThemenTexte::frage($duzen, $settings->getSetting('comms_topic_text_ask'), $vorspann);
+        $ooo = $this->ooo ?? app(OooAutoReplyHandler::class);
+        // Eigener Abwesenheitstext (21.12.2026) ersetzt die ganze Frage; sonst
+        // wie bisher: automatischer Satz vor der normalen Frage.
+        $body = $ooo->themenText($teamId)
+            ?? ThemenTexte::frage($duzen, $settings->getSetting('comms_topic_text_ask'), $ooo->vorspann($teamId));
 
         // Vierter Punkt „Link zum Portal“ (12/2026): nur mit Schalter und nur,
         // wenn es fuer diesen Menschen einen Zugang gibt. Ab vier Punkten sendet

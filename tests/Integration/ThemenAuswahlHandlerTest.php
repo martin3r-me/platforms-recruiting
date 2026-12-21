@@ -385,6 +385,66 @@ final class ThemenAuswahlHandlerTest extends TestCase
         $this->assertCount(3, $this->gesendet[0]['interactive']['action']['buttons']);
     }
 
+    /** Sebastian 21.12.2026: der Abwesenheitstext ueber der Auswahl ist vom Team formulierbar und ersetzt dann die ganze Frage. */
+    public function test_eigener_abwesenheitstext_ersetzt_die_ganze_frage_und_fuellt_die_daten(): void
+    {
+        $tag = fn (int $d) => date('Y-m-d', strtotime("{$d} days"));
+        $this->einstellungen([
+            'comms_topic_enabled' => true,
+            'use_informal_address' => true,
+            'comms_topic_text_ask' => 'Eigene Frage ohne Abwesenheit',
+            'comms_ooo_enabled' => true,
+            'comms_ooo_from' => $tag(-1),
+            'comms_ooo_until' => $tag(1),
+            'comms_ooo_back_at' => $tag(2),
+            'comms_ooo_topic_text' => "  Danke! Von {von} bis {bis} ist HR nicht besetzt, ab {wieder_da} wieder da.\nWähl unten aus.  ",
+        ]);
+        [$thread, $msg] = $this->eingang();
+
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+
+        $this->assertCount(1, $this->gesendet);
+        $this->assertSame(
+            sprintf("Danke! Von %s bis %s ist HR nicht besetzt, ab %s wieder da.\nWähl unten aus.", date('d.m.Y', strtotime('-1 days')), date('d.m.Y', strtotime('1 days')), date('d.m.Y', strtotime('2 days'))),
+            $this->gesendet[0]['interactive']['body']['text'],
+            'weder der automatische Satz noch die normale Frage stehen dabei',
+        );
+        $this->assertCount(3, $this->gesendet[0]['interactive']['action']['buttons']);
+    }
+
+    public function test_eigener_abwesenheitstext_gilt_nur_bei_aktiver_abwesenheit(): void
+    {
+        $this->einstellungen([
+            'comms_topic_enabled' => true,
+            'use_informal_address' => true,
+            'comms_ooo_enabled' => false,
+            'comms_ooo_from' => date('Y-m-d', strtotime('-1 days')),
+            'comms_ooo_back_at' => date('Y-m-d', strtotime('2 days')),
+            'comms_ooo_topic_text' => 'HR ist nicht besetzt.',
+        ]);
+        $this->assertNull($this->ooo()->themenText(self::TEAM));
+        [$thread, $msg] = $this->eingang();
+
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+
+        $body = $this->gesendet[0]['interactive']['body']['text'];
+        $this->assertStringNotContainsString('HR ist nicht besetzt.', $body);
+        $this->assertStringContainsString('Worum geht es?', $body);
+    }
+
+    public function test_leerer_abwesenheitstext_laesst_den_automatischen_satz(): void
+    {
+        $this->einstellungen([
+            'comms_ooo_enabled' => true,
+            'comms_ooo_from' => date('Y-m-d', strtotime('-1 days')),
+            'comms_ooo_back_at' => date('Y-m-d', strtotime('3 days')),
+            'comms_ooo_topic_text' => "  \n ",
+        ]);
+
+        $this->assertNull($this->ooo()->themenText(self::TEAM));
+        $this->assertNotNull($this->ooo()->vorspann(self::TEAM));
+    }
+
     public function test_vorspann_ist_null_ohne_aktive_abwesenheit(): void
     {
         $this->einstellungen(['comms_ooo_enabled' => false, 'comms_ooo_from' => '2026-01-01', 'comms_ooo_back_at' => '2099-01-01']);
