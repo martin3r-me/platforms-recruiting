@@ -25,6 +25,16 @@ final class ThemenTexteTest extends TestCase
         $mit = ThemenTexte::frage(true, null, 'Wir sind bis 20.10. nicht erreichbar.');
         $this->assertStringStartsWith('Wir sind bis 20.10. nicht erreichbar.', $mit);
         $this->assertStringContainsString('Worum geht es', $mit);
+        $this->assertStringContainsString('Danke für deine Nachricht!', $mit, 'beim automatischen Satz bleibt der Dank');
+
+        // 21.12.2026: steht der eigene Abwesenheitstext davor, dankt die Vorgabe nicht ein zweites Mal.
+        $this->assertSame(
+            "Vielen Dank für deine Nachricht! HR ist nicht besetzt.\n\nWorum geht es? Wähl unten aus, dann landet dein Anliegen gleich dort, wo du richtig bist.",
+            ThemenTexte::frage(true, null, 'Vielen Dank für deine Nachricht! HR ist nicht besetzt.', true),
+        );
+        $this->assertStringEndsWith("\n\nWorum geht es? Wählen Sie unten aus, dann landet Ihr Anliegen gleich an der richtigen Stelle.", ThemenTexte::frage(false, null, 'HR ist nicht besetzt.', true));
+        $this->assertSame("X\n\nDanke, was gibt's?", ThemenTexte::frage(true, "Danke, was gibt's?", 'X', true), 'ein eigener Team-Text bleibt unverändert');
+        $this->assertSame(ThemenTexte::frage(true, null, null), 'Danke für deine Nachricht! Worum geht es? Wähl unten aus, dann landet dein Anliegen gleich dort, wo du richtig bist.');
     }
 
     public function test_team_text_ueberschreibt_die_vorgabe(): void

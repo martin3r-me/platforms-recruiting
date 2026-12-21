@@ -413,6 +413,27 @@ final class ThemenAuswahlHandlerTest extends TestCase
         $this->assertCount(3, $this->gesendet[0]['interactive']['action']['buttons']);
     }
 
+    /** Sebastian 21.12.2026: „doppelt gemoppelt“ — nach dem eigenen Abwesenheitstext beginnt die Vorgabe-Frage ohne Dank. */
+    public function test_nach_eigenem_abwesenheitstext_dankt_die_vorgabe_frage_nicht_noch_einmal(): void
+    {
+        $this->einstellungen([
+            'comms_topic_enabled' => true,
+            'use_informal_address' => true,
+            'comms_ooo_enabled' => true,
+            'comms_ooo_from' => date('Y-m-d', strtotime('-1 days')),
+            'comms_ooo_back_at' => date('Y-m-d', strtotime('2 days')),
+            'comms_ooo_topic_text' => 'Vielen Dank für deine Nachricht! HR ist nicht besetzt.',
+        ]);
+        [$thread, $msg] = $this->eingang();
+
+        $this->assertSame('gesendet', $this->handler()->beiEingang($this->kanal, $thread, $msg));
+
+        $this->assertSame(
+            "Vielen Dank für deine Nachricht! HR ist nicht besetzt.\n\nWorum geht es? Wähl unten aus, dann landet dein Anliegen gleich dort, wo du richtig bist.",
+            $this->gesendet[0]['interactive']['body']['text'],
+        );
+    }
+
     public function test_eigener_abwesenheitstext_gilt_nur_bei_aktiver_abwesenheit(): void
     {
         $this->einstellungen([

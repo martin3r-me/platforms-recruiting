@@ -67,11 +67,17 @@ final class ThemenTexte
         return array_values(array_filter(self::knoepfe(), static fn (array $k) => $k['id'] !== 'topic_lohn'));
     }
 
-    public static function frage(bool $duzen, ?string $teamText, ?string $oooVorspann): string
+    /**
+     * $ohneDank (Sebastian 21.12.2026: „doppelt gemoppelt“): steht der eigene
+     * Abwesenheitstext des Teams davor, hat der schon gedankt — die Vorgabe
+     * beginnt dann mit „Worum geht es?“. Ein eigener Team-Text bleibt, wie er ist.
+     */
+    public static function frage(bool $duzen, ?string $teamText, ?string $oooVorspann, bool $ohneDank = false): string
     {
-        $text = self::oderVorgabe($teamText, $duzen
-            ? 'Danke für deine Nachricht! Worum geht es? Wähl unten aus, dann landet dein Anliegen gleich dort, wo du richtig bist.'
-            : 'Danke für Ihre Nachricht! Worum geht es? Wählen Sie unten aus, dann landet Ihr Anliegen gleich an der richtigen Stelle.');
+        $dank = $ohneDank ? '' : ($duzen ? 'Danke für deine Nachricht! ' : 'Danke für Ihre Nachricht! ');
+        $text = self::oderVorgabe($teamText, $dank . ($duzen
+            ? 'Worum geht es? Wähl unten aus, dann landet dein Anliegen gleich dort, wo du richtig bist.'
+            : 'Worum geht es? Wählen Sie unten aus, dann landet Ihr Anliegen gleich an der richtigen Stelle.'));
         $vorspann = trim((string) $oooVorspann);
 
         return $vorspann === '' ? $text : $vorspann . "\n\n" . $text;

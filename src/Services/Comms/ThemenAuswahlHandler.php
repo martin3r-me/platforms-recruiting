@@ -162,7 +162,7 @@ final class ThemenAuswahlHandler
         // beides zusammen laenger als Metas Grenze, gilt der automatische Satz.
         $frage = $settings->getSetting('comms_topic_text_ask');
         $eigen = $ooo->themenText($teamId);
-        $body = ThemenTexte::frage($duzen, $frage, $eigen ?? $ooo->vorspann($teamId));
+        $body = ThemenTexte::frage($duzen, $frage, $eigen ?? $ooo->vorspann($teamId), $eigen !== null);
         if ($eigen !== null && mb_strlen($body) > OooAutoReplyHandler::THEMEN_TEXT_GRENZE) {
             $body = ThemenTexte::frage($duzen, $frage, $ooo->vorspann($teamId));
         }
