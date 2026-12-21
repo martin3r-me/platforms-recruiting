@@ -19,6 +19,9 @@ final class DispoZeitenListe
 {
     public const FELDER = ['start', 'ende', 'pause'];
 
+    /** Hoechstarbeitszeit je Tag in Minuten — nur zum Markieren, gesperrt wird damit nichts. */
+    public const ZEHN_STUNDEN = 600;
+
     private const LEER_TEXT = ['start' => 'kein Start', 'ende' => 'kein Ende', 'pause' => 'noch offen'];
 
     public function __construct(private ZeitRegeln $regeln)
@@ -43,11 +46,13 @@ final class DispoZeitenListe
         $pause = null;
         $vonHand = false;
         $stunden = null;
+        $minuten = null;
         if ($anwesend !== null) {
             $gesetzt = $e->pause_minuten === null ? null : (int) $e->pause_minuten;
             $pause = ZeitRechner::pauseMinuten($gesetzt, $anwesend, $this->regeln);
             $vonHand = $gesetzt !== null && $gesetzt !== $this->regeln->pauseMinuten($anwesend);
-            $stunden = ZeitRechner::alsStunden((int) ZeitRechner::arbeitsMinuten($anwesend, $pause));
+            $minuten = (int) ZeitRechner::arbeitsMinuten($anwesend, $pause);
+            $stunden = ZeitRechner::alsStunden($minuten);
         }
 
         // Verglichen wird der Zeitpunkt, nicht die Uhrzeit: 01:00 am falschen Tag ist eine Abweichung.
@@ -74,6 +79,9 @@ final class DispoZeitenListe
             'pause' => $pause,
             'pause_von_hand' => $vonHand,
             'stunden' => $stunden,
+            // Arbeitszeit ohne Pause in Minuten (fuer die Summe); ueber 10 Stunden = mehr als 600 (Markus 21.12.2026).
+            'minuten' => $minuten,
+            'ueber_zehn' => $minuten !== null && $minuten > self::ZEHN_STUNDEN,
             'zustand' => $this->nichtAusgecheckt($a, $e, $jetzt) ? 'vergessen' : ($e?->zustand() ?? 'offen'),
             'gesperrt' => $e?->istGesperrt() ?? false,
             'abweichung' => $abweichung,
@@ -122,6 +130,10 @@ final class DispoZeitenListe
             if ($drin === (bool) ($filter[$feld . '_nicht'] ?? false)) {
                 return false;
             }
+        }
+
+        if (($filter['ueber_zehn'] ?? false) && !($zeile['ueber_zehn'] ?? false)) {
+            return false;
         }
 
         return !($filter['abweichung'] ?? false) || $zeile['abweichung'] !== [];

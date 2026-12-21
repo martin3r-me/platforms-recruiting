@@ -273,4 +273,29 @@ class DispoZeitenListeTest extends ZeitTestCase
         $this->assertFalse($this->liste()->nichtAusgecheckt($a, $e, new \DateTimeImmutable('2026-10-02 02:59:00 UTC')));
         $this->assertTrue($this->liste()->nichtAusgecheckt($a, $e, new \DateTimeImmutable('2026-10-02 03:01:00 UTC')));
     }
+
+    /** Markus 21.12.2026: „was passiert, wenn der Mitarbeiter über 10h gearbeitet hat“ — sichtbar machen. Gezaehlt wird Arbeitszeit ohne Pause. */
+    public function test_ueber_zehn_stunden_arbeitszeit_wird_markiert(): void
+    {
+        // 14:00–00:45 = 10:45 anwesend, 45 Min Pause (ueber 9 Std.) = 10:00 Arbeitszeit: genau 10 ist erlaubt.
+        $a = $this->einbuchung();
+        $genau = $this->liste()->zeile($a, $this->eintrag($a, ['kommen_at' => '2026-10-01 12:00:00', 'gehen_at' => '2026-10-01 22:45:00']));
+        $this->assertSame(600, $genau['minuten']);
+        $this->assertSame('10:00', $genau['stunden']);
+        $this->assertFalse($genau['ueber_zehn']);
+
+        $b = $this->einbuchung(['rec_employee_id' => 902]);
+        $drueber = $this->liste()->zeile($b, $this->eintrag($b, ['kommen_at' => '2026-10-01 12:00:00', 'gehen_at' => '2026-10-01 23:00:00']));
+        $this->assertSame(615, $drueber['minuten']);
+        $this->assertTrue($drueber['ueber_zehn']);
+
+        $c = $this->einbuchung(['rec_employee_id' => 903]);
+        $offen = $this->liste()->zeile($c, $this->eintrag($c, ['kommen_at' => '2026-10-01 12:00:00']));
+        $this->assertNull($offen['minuten']);
+        $this->assertFalse($offen['ueber_zehn']);
+
+        $z = ['genau' => $genau, 'drueber' => $drueber, 'offen' => $offen];
+        $this->assertSame(['drueber'], $this->treffer($z, ['ueber_zehn' => true]));
+        $this->assertSame(['genau', 'drueber', 'offen'], $this->treffer($z, ['ueber_zehn' => false]));
+    }
 }

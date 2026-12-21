@@ -5,6 +5,7 @@
      Vertragsfrei: keine $this-Aufrufe. Erwartet
        $rows (Einbuchungen, schon gefiltert und sortiert), $zeilen (ID => DispoZeitenListe::zeile),
        $optionen (start/ende/pause => Auswahlwerte), $filter (Show::zeitenFilter), $abweichend (Zahl am Schnellfilter),
+       $ueberZehn (Zahl am Schnellfilter „Über 10 Stunden“), $summe (Stunden der angezeigten Zeilen, „24:45“),
        $ueberhang (ID => RecZeitUeberhang), $nachmeldung (ID => H:i), $rowSort, $rowSortDir, $leer (Text ohne Zeilen),
        $spalten (Filter der grossen Tabelle: days/taetigkeiten/stempel = Auswahlwerte, rowDays/rowTaetigkeiten/rowStempel = Auswahl).
      „nichtProp“ wird JEDEM Filter ausdruecklich mitgegeben (null = ohne Umschalter): Blade reicht eingebundenen Teilen
@@ -21,6 +22,11 @@
             class="rounded-full border px-2.5 py-1 {{ $filter['abweichung'] ? 'border-amber-500 bg-amber-50 font-medium text-amber-800' : 'border-gray-200 text-gray-600 hover:bg-gray-50' }}"
             title="Zeigt nur, wo Start oder Ende nicht zur geplanten Schicht passen oder die Pause von Hand geändert wurde">Weicht vom Plan ab
         <span class="tabular-nums opacity-60">{{ $abweichend }}</span></button>
+    {{-- Markus 21.12.2026: „was passiert, wenn der Mitarbeiter über 10h gearbeitet hat“ — sichtbar und filterbar. --}}
+    <button type="button" wire:click="$set('ztUeberZehn', {{ $filter['ueber_zehn'] ? 'false' : 'true' }})"
+            class="rounded-full border px-2.5 py-1 {{ $filter['ueber_zehn'] ? 'border-red-500 bg-red-50 font-medium text-red-700' : 'border-gray-200 text-gray-600 hover:bg-gray-50' }}"
+            title="Zeigt nur, wer mehr als 10 Stunden gearbeitet hat (Arbeitszeit ohne Pause)">Über 10 Stunden
+        <span class="tabular-nums opacity-60">{{ $ueberZehn }}</span></button>
     <span class="hidden sm:inline">Zum Ändern eine Zeile anklicken.</span>
 </div>
 {{-- Mindesthoehe wie bei der grossen Tabelle: die Filter-Menues im Kopf wuerden bei wenigen Zeilen sonst abgeschnitten. --}}
@@ -82,7 +88,7 @@
                             {{ $z['pause'] }} Min
                         @endif
                     </td>
-                    <td class="px-4 py-2 whitespace-nowrap tabular-nums font-medium">{{ $z['stunden'] ?? '—' }}</td>
+                    <td class="px-4 py-2 whitespace-nowrap tabular-nums font-medium">@if ($z['ueber_zehn'])<span data-ueber-zehn class="rounded bg-red-100 px-1 text-red-700" title="Mehr als 10 Stunden Arbeitszeit">{{ $z['stunden'] }}</span>@else{{ $z['stunden'] ?? '—' }}@endif</td>
                     <td class="px-4 py-2 whitespace-nowrap text-xs {{ $ztFarbe[$z['zustand']] ?? 'text-gray-400' }}">
                         @if ($z['gesperrt'])<span title="Erledigt und gesperrt">🔒</span> @endif{{ $ztZustand[$z['zustand']] ?? $z['zustand'] }}
                         @if ($ztUe !== null && $ztUe->entscheidung === null)
@@ -97,5 +103,14 @@
                 <tr><td colspan="9" class="px-4 py-8 text-center text-gray-500">{{ $leer }}</td></tr>
             @endforelse
         </tbody>
+        @if (count($rows) > 0)
+            <tfoot class="border-t border-gray-200 text-gray-700">
+                <tr>
+                    <td colspan="7" class="px-4 py-2 text-right text-xs text-gray-500">Summe der angezeigten Zeilen</td>
+                    <td class="px-4 py-2 whitespace-nowrap tabular-nums font-semibold">{{ $summe }}</td>
+                    <td></td>
+                </tr>
+            </tfoot>
+        @endif
     </table>
 </div>

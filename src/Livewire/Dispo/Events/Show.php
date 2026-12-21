@@ -1056,6 +1056,9 @@ class Show extends Component
     /** Schnellfilter: nur Zeilen, deren Start, Ende oder Pause vom Plan abweicht. */
     public bool $ztAbweichung = false;
 
+    /** Schnellfilter: nur Zeilen mit mehr als 10 Stunden Arbeitszeit (Markus 21.12.2026). */
+    public bool $ztUeberZehn = false;
+
     private const ZEITEN_FILTER = ['ztStart' => 'start', 'ztEnde' => 'ende', 'ztPause' => 'pause'];
     private const ZEITEN_TITEL = ['start' => 'Start', 'ende' => 'Ende', 'pause' => 'Pause'];
 
@@ -1134,6 +1137,9 @@ class Show extends Component
             if ($filter['abweichung']) {
                 $out[] = ['prop' => 'ztAbweichung', 'value' => '1', 'label' => 'Weicht vom Plan ab'];
             }
+            if ($filter['ueber_zehn']) {
+                $out[] = ['prop' => 'ztUeberZehn', 'value' => '1', 'label' => 'Über 10 Stunden'];
+            }
         }
 
         return $out;
@@ -1142,8 +1148,8 @@ class Show extends Component
     /** Einen einzelnen Chip entfernen. */
     public function removeRowFilter(string $prop, string $value): void
     {
-        if ($prop === 'ztAbweichung') {
-            $this->ztAbweichung = false;
+        if ($prop === 'ztAbweichung' || $prop === 'ztUeberZehn') {
+            $this->{$prop} = false;
 
             return;
         }
@@ -1188,7 +1194,7 @@ class Show extends Component
                 $this->rowSortDir = 'asc';
             }
         }
-        unset($this->filteredAssignments, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitErledigbar, $this->rowFilterCounts, $this->rowStempelOptions);
+        unset($this->filteredAssignments, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitenUeberZehn, $this->zeitenSumme, $this->zeitErledigbar, $this->rowFilterCounts, $this->rowStempelOptions);
     }
 
     /** Wirkt die Zeiten-Ansicht? Nur eingeschaltet UND bei laufender Zeiterfassung. */
@@ -1206,6 +1212,7 @@ class Show extends Component
         $this->ztPause = [];
         $this->ztPauseNicht = false;
         $this->ztAbweichung = false;
+        $this->ztUeberZehn = false;
     }
 
     /** Nur Textwerte — die Felder sind oeffentlich, eine gebastelte Anfrage kann alles hineinlegen. */
@@ -1228,8 +1235,36 @@ class Show extends Component
             $out[$feld . '_nicht'] = (bool) $this->{$prop . 'Nicht'};
         }
         $out['abweichung'] = (bool) $this->ztAbweichung;
+        $out['ueber_zehn'] = (bool) $this->ztUeberZehn;
 
         return $out;
+    }
+
+    /** Zahl am Knopf „Über 10 Stunden“ — unter den angezeigten Zeilen (wie zeitenAbweichend). */
+    #[Computed]
+    public function zeitenUeberZehn(): int
+    {
+        if (!$this->zeitenAn()) {
+            return 0;
+        }
+        $zeilen = $this->zeitenZeilen;
+
+        return $this->filteredAssignments->filter(fn ($a) => $zeilen[(int) $a->id]['ueber_zehn'] ?? false)->count();
+    }
+
+    /** Summe der Stunden (Arbeitszeit ohne Pause) der angezeigten Zeilen, „24:45“. Wer nicht ausgecheckt ist, zaehlt nicht. */
+    #[Computed]
+    public function zeitenSumme(): string
+    {
+        $summe = 0;
+        if ($this->zeitenAn()) {
+            $zeilen = $this->zeitenZeilen;
+            foreach ($this->filteredAssignments as $a) {
+                $summe += (int) ($zeilen[(int) $a->id]['minuten'] ?? 0);
+            }
+        }
+
+        return \Platform\Recruiting\Zeit\ZeitRechner::alsStunden($summe);
     }
 
     /** Dieselben Filter fuer die Vorlage (dort gibt es keinen Zugriff auf private Methoden). */
@@ -2522,7 +2557,7 @@ class Show extends Component
         $frisch = $dienst->stand($dienst->fenster($a, false));
         if ($frisch !== $this->zeitStand) {
             $this->zeitFormFuellen($a, true);
-            unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster);
+            unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitenUeberZehn, $this->zeitenSumme, $this->zeitEintraege, $this->zeitFenster);
             $this->zeitMeldung = 'Der Eintrag wurde inzwischen geändert – bitte prüfen und erneut speichern.';
 
             return;
@@ -2697,7 +2732,7 @@ class Show extends Component
         $frisch = $dienst->stand($dienst->fenster($a, false));
         if ($frisch !== $this->zeitStand) {
             $this->zeitFormFuellen($a, true);
-            unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar);
+            unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitenUeberZehn, $this->zeitenSumme, $this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar);
             $this->zeitMeldung = 'Der Eintrag wurde inzwischen geändert – bitte prüfen und erneut speichern.';
 
             return;
@@ -2725,10 +2760,10 @@ class Show extends Component
 
             return;
         }
-        unset($this->filteredAssignments, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend);
+        unset($this->filteredAssignments, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitenUeberZehn, $this->zeitenSumme);
         $dienst = app(\Platform\Recruiting\Services\Zeit\DispoZeiten::class);
         $n = $dienst->alleErledigt($this->filteredAssignments, $akteur);
-        unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar, $this->filteredAssignments, $this->rowStempelOptions, $this->rowFilterCounts);
+        unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitenUeberZehn, $this->zeitenSumme, $this->zeitEintraege, $this->zeitFenster, $this->zeitErledigbar, $this->filteredAssignments, $this->rowStempelOptions, $this->rowFilterCounts);
         $this->zeitHinweis = $n === 0
             ? 'Keine ausgecheckten Einträge zu markieren.'
             : ($n === 1 ? '1 Eintrag als erledigt markiert.' : $n . ' Einträge als erledigt markiert.');
@@ -2991,7 +3026,7 @@ class Show extends Component
     private function zeitNachSchreiben(RecDispoAssignment $a, string $status, string $aktion = 'speichern'): void
     {
         // Auch die gefilterten Zeilen und Zaehler: der Stempel-Filter haengt am Zustand, der sich gerade geaendert hat.
-        unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitEintraege, $this->zeitFenster, $this->filteredAssignments, $this->rowStempelOptions, $this->zeitErledigbar, $this->rowFilterCounts, $this->zeitUeberhaenge, $this->zeitNachmeldungen);
+        unset($this->zeitVergessen, $this->zeitenZeilen, $this->zeitenOptionen, $this->zeitenAbweichend, $this->zeitenUeberZehn, $this->zeitenSumme, $this->zeitEintraege, $this->zeitFenster, $this->filteredAssignments, $this->rowStempelOptions, $this->zeitErledigbar, $this->rowFilterCounts, $this->zeitUeberhaenge, $this->zeitNachmeldungen);
         $this->zeitMeldung = match (true) {
             $status === 'ok' => null,
             $status === 'keine' => 'Dazu gibt es keine offene Nachmeldung mehr.',

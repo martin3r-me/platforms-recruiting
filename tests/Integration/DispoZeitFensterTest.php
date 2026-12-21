@@ -1335,6 +1335,8 @@ class DispoZeitFensterTest extends ZeitTestCase
             'optionen' => $c->zeitenOptionen,
             'filter' => $this->callPrivate($c, 'zeitenFilter'),
             'abweichend' => $c->zeitenAbweichend,
+            'ueberZehn' => $c->zeitenUeberZehn,
+            'summe' => $c->zeitenSumme,
             'ueberhang' => [],
             'nachmeldung' => [],
             'spalten' => [
@@ -1586,5 +1588,65 @@ class DispoZeitFensterTest extends ZeitTestCase
         // Schalter aus: nichts.
         $this->schalter->an = false;
         $this->assertSame([], $this->dispoComponent((int) $event->id)->zeitVergessen);
+    }
+
+    /** Markus 21.12.2026 (ueber 10 Stunden) + Summe der Stunden unter der Tabelle. */
+    public function test_zeiten_ansicht_markiert_ueber_zehn_stunden_und_zeigt_die_summe(): void
+    {
+        [$event, $id] = $this->zeitenWelt();
+        // Noch jemand mit 14:00–01:00 = 11 Std. anwesend, 45 Min Pause = 10:15.
+        $lang = $this->einbuchung($event, ['rec_employee_id' => 908, 'taetigkeit' => 'Bar']);
+        $this->eintrag($lang, ['kommen_at' => '2026-10-01 12:00:00', 'gehen_at' => '2026-10-01 23:00:00']);
+        $this->mensch(908, 'Lars', 'Lang');
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $this->assertSame(1, $c->zeitenUeberZehn);
+        // plan 7:30 + spaet 7:00 + lang 10:15 = 24:45; wer nicht ausgecheckt ist, zaehlt nicht.
+        $this->assertSame('24:45', $c->zeitenSumme);
+        $html = $this->zeitenTabelle($c);
+        $this->assertSame(1, substr_count($html, 'data-ueber-zehn'));
+        $this->assertMatchesRegularExpression('/data-ueber-zehn[^>]*>10:15</', $html);
+        $this->assertMatchesRegularExpression('/Über 10 Stunden\s*<span[^>]*>1<\/span>/', $html);
+        $this->assertStringContainsString("wire:click=\"\$set('ztUeberZehn', true)\"", $html);
+        $this->assertMatchesRegularExpression('/Summe.*?24:45/s', strip_tags($html));
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztUeberZehn = true;
+        $this->assertSame([(int) $lang->id], $this->zeitenIds($c));
+        $this->assertSame('10:15', $c->zeitenSumme, 'die Summe gilt fuer die angezeigten Zeilen');
+        $this->assertSame(1, $c->zeitenUeberZehn);
+        $this->assertSame([['prop' => 'ztUeberZehn', 'value' => '1', 'label' => 'Über 10 Stunden']], $c->activeRowFilters);
+        $this->assertStringContainsString("wire:click=\"\$set('ztUeberZehn', false)\"", $this->zeitenTabelle($c));
+        $c->removeRowFilter('ztUeberZehn', '1');
+        $this->assertFalse($c->ztUeberZehn);
+
+        $c = $this->zeitenKomponente((int) $event->id);
+        $c->ztUeberZehn = true;
+        $c->resetRowFilters();
+        $this->assertFalse($c->ztUeberZehn);
+        $c->ztUeberZehn = true;
+        $c->zeitenAnsichtUmschalten();
+        $this->assertFalse($c->ztUeberZehn);
+
+        // Ohne Ansicht: nichts.
+        $c = $this->dispoComponent((int) $event->id);
+        $c->ztUeberZehn = true;
+        $this->assertCount(6, $c->filteredAssignments);
+        $this->assertSame(0, $c->zeitenUeberZehn);
+        $this->assertSame('0:00', $c->zeitenSumme);
+
+        // Niemand ausgecheckt: Summe 0:00, keine Marke.
+        $leer = $this->event();
+        $this->einbuchung($leer, ['rec_employee_id' => 909]);
+        $c = $this->zeitenKomponente((int) $leer->id);
+        $this->assertSame('0:00', $c->zeitenSumme);
+        $this->assertSame(0, substr_count($this->zeitenTabelle($c), 'data-ueber-zehn'));
+    }
+
+    public function test_seite_reicht_summe_und_ueber_zehn_an_die_zeiten_tabelle(): void
+    {
+        $seite = (string) file_get_contents(dirname(__DIR__, 2) . '/resources/views/livewire/dispo/events/show.blade.php');
+        $this->assertStringContainsString("'ueberZehn' => \$this->zeitenUeberZehn,", $seite);
+        $this->assertStringContainsString("'summe' => \$this->zeitenSumme,", $seite);
     }
 }

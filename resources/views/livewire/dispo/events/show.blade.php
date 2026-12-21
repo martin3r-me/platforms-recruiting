@@ -399,6 +399,8 @@
                 'optionen' => $this->zeitenOptionen,
                 'filter' => $this->zeitenFilterFuerAnsicht(),
                 'abweichend' => $this->zeitenAbweichend,
+                'ueberZehn' => $this->zeitenUeberZehn,
+                'summe' => $this->zeitenSumme,
                 'ueberhang' => $zeitUeberhang,
                 'nachmeldung' => $zeitNachmeldung,
                 'spalten' => [
