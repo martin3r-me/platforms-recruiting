@@ -109,6 +109,12 @@
 
         /* --- Anmeldung: im Entwurf nicht enthalten, im Geist des Entwurfs --- */
         .portal-body .card.login { padding: 17px; display: flex; flex-direction: column; gap: 15px }
+        /* 21.12.2026 (Einladung an alle): .scroll ist eine Flex-Spalte und .card hat
+           overflow:hidden — damit darf die Karte unter ihre Inhaltshoehe schrumpfen.
+           War die Seite hoeher als das Handy (Hinweis oben, Fehlermeldung, drei Wege
+           unten), wurde die Karte abgeschnitten und der Knopf „Anmelden“ bzw. „Konto
+           anlegen“ war weg. Nichts schrumpft, die Seite rollt. */
+        .portal-body .screen.anmeldung .scroll > * { flex-shrink: 0 }
         .portal-body .feld { display: flex; flex-direction: column; gap: 6px }
         .portal-body .feld .n { font-size: 13px; font-weight: 600; color: var(--ink-2) }
         .portal-body .feld input, .portal-body .feld select {
